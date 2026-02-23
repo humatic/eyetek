@@ -1,6 +1,6 @@
 # Eyetek Common Package
 
-Python package containing common classes, utilities, and schema to be shared between the core Eyetek projects.
+Python package containing common classes, utilities, and schema shared between the Eyetek services.
 
 
 ## Install
