@@ -1,6 +1,6 @@
 # Eyetek Demo Package
 
-
+A Qt-powered user interface for demoing the core Eyetek functionality.
 
 
 ## Install
