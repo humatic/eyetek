@@ -1,6 +1,6 @@
 # Eyetek Server Package
 
-
+The core Eyetek backend server package.
 
 
 ## Install
