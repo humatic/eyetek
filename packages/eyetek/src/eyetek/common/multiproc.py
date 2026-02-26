@@ -1,16 +1,14 @@
-import argparse
 import logging
 import multiprocessing as mp
 import rich
+import signal
 import sys
 import threading
-import time
 import zmq
 
-from contextlib import contextmanager
-from multiprocessing.managers import SharedMemoryManager
+from contextlib import contextmanager, ExitStack
 
-from .logging import config_logging_to_queue
+from .logging import config_logging_to_queue, multiproc_logging
 from .utils import keep_running
 from .zmq import ZmqManager
 
@@ -18,37 +16,71 @@ from .zmq import ZmqManager
 logger = logging.getLogger(__name__)
 
 
+class BadInput(Exception):
+    pass
+
+
 class BaseProcMethod:
 
-    def __init__(self, log_queue=None, stop_event=None):
-        config_logging_to_queue(log_queue=log_queue)  # prioritize this
+    def __init__(self, stop_event=None):
         self._stop_event = stop_event
 
     @classmethod
-    def get_proc_target(cls):
+    def _get_target(cls, thread=True):
         """
-        Return a wrapper method for using with `mp.Process(target=...)`.
+        Return a wrapper method for using with threading or multiprocessing.
         """
-        def target(*args, **kwargs):
+        def target(*args, log_queue=None, **kwargs):
+
+            # Threads should use the primary thread's logging config.
+            # Only subprocs should reconfigure to use the logging queue.
+            # If this is a subproc, then logging config is the first thing
+            # we need to do.
+            if log_queue and not thread:
+                config_logging_to_queue(log_queue)
+
+            # Disable CTRL-C handling for subprocs. It can interfere with
+            # other preferred shutdown mechanisms.
+            if not thread:
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+            # Instantiate and call the method
             method = cls(*args, **kwargs)
             method()
+
         return target
 
     @classmethod
     def start_proc(cls, *args, **kwargs):
-        target = cls.get_proc_target()
+        logger.debug('Starting %s subprocess', cls.__name__)
+        target = cls._get_target(thread=False)
         proc = mp.Process(target=target, args=args, kwargs=kwargs)
         proc.start()
         return proc
 
+    @classmethod
+    def start_thread(cls, *args, **kwargs):
+        logger.debug('Starting %s thread', cls.__name__)
+        target = cls._get_target(thread=True)
+        thread = threading.Thread(target=target, args=args, kwargs=kwargs)
+        thread.start()
+        return thread
+
     def keep_running(self):
         return keep_running(self._stop_event)
 
-    def __call__(self):
+    def __call__(self, *args, **kwargs):
+        cls_name = type(self).__name__
         try:
-            self.run()
+            self.run(*args, **kwargs)
         except KeyboardInterrupt:
-            pass
+            # We don't want to see this message from subprocesses.
+            # If the SIGINT signal is being propagated to subprocs, then
+            # there's a chance that the `stop_event` (preferred mechanism)
+            # will lock up and cause hanging.
+            logger.debug('CTRL-C caught by %s', cls_name)
+        except Exception:
+            logger.exception('Unhandled exception in %s', cls_name)
 
     def run(self, *args, **kwargs):
         raise NotImplementedError
@@ -57,156 +89,111 @@ class BaseProcMethod:
 class ZmqProcMethod(BaseProcMethod):
 
     def __call__(self):
-        try:
-            with ZmqManager() as zmq_mgr:
-                self.run(zmq_mgr)
-        except KeyboardInterrupt:
-            pass
-
-
-
-
-
-
-
-
+        with ZmqManager() as zmq_mgr:
+            super().__call__(zmq_mgr)
 
 
 @contextmanager
-def single_instance(port=None, zmq_context=None):
+def single_instance(zmq_mgr, port):
 
-    # Create a new ZMQ context if one is not supplied by calling proc
-    own_zmq_context = not zmq_context
-    if own_zmq_context:
-        logger.debug('Creating ZMQ context')
-        zmq_context = zmq.Context()
-
-    # Bind a socket as an easy way to guarantee that out daemon is the
-    # only daemon running on the host machine
-    port = port or SINGLETON_PORT
-    logger.debug(f'Binding singleton port: {port}')
-    socket = zmq_context.socket(zmq.REQ)
+    # Bind a socket as an easy way to guarantee that this program instance
+    # is the only one running on the host machine
+    addr = f'tcp://127.0.0.1:{port}'
+    logger.debug('Asserting singleton on port %s', port)
     try:
-        socket.bind(f'tcp://127.0.0.1:{port}')
+        zmq_mgr.bind('REQ', addr)
     except zmq.error.ZMQError:
-        raise BadInput('Daemon already running in another process')
-    else:
+        raise BadInput('Singleton already running elsewhere')
+    yield
+
+
+@contextmanager
+def join_later(thread_or_proc, timeout=None):
+    try:
         yield
     finally:
-        logger.debug('Closing singleton socket')
-        socket.close(0)
-        if own_zmq_context:
-            logger.debug('Terminating ZMQ context')
-            zmq_context.term()
-
-
-
-class CameraManagerThread(threading.Thread):
-
-    def __init__(self):
-        super().__init__(daemon=True, name='camera-manager')
-        self._stopping = False
-
-    def stop(self):
-        self._stopping = True
-
-    def run(self):
-        while not self._stopping:
-            time.sleep(1)
-            print('cam')
-        print('stopped')
-
-
-class BaseArbiter:
-    pass
-
-
-class BadInput(Exception):
-    pass
+        thread_or_proc.join(timeout)
 
 
 class MainProgram:
 
-    def parse_args(self):
-        return None
+    def __init__(self):
+        self._stop_event = mp.Event()
+        self._stack = None  # ExitStack
+        self._log_queue = None
+        self._zmq_mgr = None
+        self._join_timeout = None
 
-    def config_logger(self, args):
-        pass
+    def __call__(self):
+        sys.exit(self._run())
 
-    def run(self, args):
-        pass
+    def _start_zmq_manager(self):
+        self._zmq_mgr = self._stack.enter_context(ZmqManager(auto_term=True))
 
     def _run(self):
 
-        # Parse user args
-        args = self.parse_args()
+        with ExitStack() as stack:
+            self._stack = stack
 
-        # Configure logging
-        self.config_logger(args)
+            # Parse user args
+            args = self.parse_args()
 
-        # Run main program
-        try:
-            sys.exit(self.run(args))
-        except BadInput as e:
-            logger.error(e)
-            rich.print(f'[red]{e}')
-            sys.exit(3)
-        except KeyboardInterrupt:
-            sys.exit(2)
-        except Exception:
-            logger.exception('Unhandled exception raised')
-            sys.exit(1)
+            # Configure logging
+            self.config_logger(args=args)
 
-    def __call__(self):
-        self._run()
+            # Start up ZMQ manager
+            self._start_zmq_manager()
 
+            # Run main program
+            try:
+                return self.run(self._zmq_mgr, args=args)
+            except BadInput as e:
+                logger.error(e)
+                rich.print(f'[red]{e}')
+                return 3
+            except KeyboardInterrupt:
+                return 2
+            except Exception:
+                logger.exception('Unhandled exception raised')
+                return 1
+            finally:
+                self._stop_event.set()
 
-class TestProgram(MainProgram):
+    def run(self, zmq_mgr, args=None):
+        raise NotImplementedError
 
-    def run(self, args):
-        t = CameraManagerThread()
-        t.start()
+    def config_logger(self, args=None):
+        verbose = getattr(args, 'verbose', True)
+        self._log_queue = self._stack.enter_context(
+            multiproc_logging(
+                verbose=verbose,
+                file_name='main.log',
+                app_dir='/home/rtaylor/Desktop/log_temp',
+                ))
 
-        try:
-            while True:
-                time.sleep(0.1)
-        finally:
-            t.stop()
-            t.join()
+    def parse_args(self):
+        return None
 
+    def single_instance(self, port):
+        self._stack.enter_context(single_instance(self._zmq_mgr, port))
 
-if __name__ == '__main__':
-    # main = TestProgram()
-    # main()
+    def _start_thread_or_proc(self, start_meth, *args, **kwargs):
+        obj = start_meth(
+            *args,
+            log_queue=self._log_queue,
+            stop_event=self._stop_event,
+            **kwargs,
+            )
+        self._stack.enter_context(
+            join_later(obj, timeout=self._join_timeout))
+        return obj
 
+    def start_thread(self, meth_cls, *args, **kwargs):
+        assert issubclass(meth_cls, BaseProcMethod)
+        start = meth_cls.start_thread
+        return self._start_thread_or_proc(start, *args, **kwargs)
 
-    from pydantic import BaseModel, TypeAdapter
-
-    class User(BaseModel):
-        id: int
-        name: str
-        num: bytes
-
-
-    user = User(id=1, name="Test User", num=0x0012343232)
-
-    # Use TypeAdapter to get bytes directly
-    user_bytes = TypeAdapter(User).dump_json(user)
-
-    print(f"Serialized bytes: {user_bytes}")
-    print(f"Type: {type(user_bytes)}", len(user_bytes))
-
-
-    import pickle
-    from pydantic import BaseModel
-
-
-    # Serialize the object to a bytes object
-    user_bytes = pickle.dumps(user)
-
-    print(f"Serialized bytes: {user_bytes}")
-    print(f"Type: {type(user_bytes)}", len(user_bytes))
-
-    # To deserialize back to a Pydantic object
-    deserialized_user = pickle.loads(user_bytes)
-    print(f"Deserialized object: {deserialized_user}")
+    def start_proc(self, meth_cls, *args, **kwargs):
+        assert issubclass(meth_cls, BaseProcMethod)
+        start = meth_cls.start_proc
+        return self._start_thread_or_proc(start, *args, **kwargs)

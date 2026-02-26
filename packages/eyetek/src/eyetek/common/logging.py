@@ -99,7 +99,8 @@ def deserialize_record(record_bytes):
 def config_logging_to_queue(log_queue):
     """
     Configure the root logger to route all log records to a multiprocessing
-    or threading queue, to be processed later by a listener.
+    or threading queue, to be processed later by a listener. Call this from
+    sub-processes in a multiprocessing environment.
     """
 
     # Reset root logger
@@ -131,6 +132,8 @@ def handle_queued_log_records(log_queue, timeout=0.1):
             logging.getLogger(record.name).handle(record)
         except QueueEmpty:
             pass
+        except KeyboardInterrupt:
+            break
         except Exception:
             print('Exception while handling log record:', file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
@@ -144,24 +147,26 @@ def multiproc_logging(*args, **kwargs):
 
     # Main process logging configuration
     config_logging(*args, **kwargs)
+    _logger = logging.getLogger(__name__)
+    _logger.debug('Starting log queue')
 
     # Multiprocess queue for logging records
-    queue = mp.Queue()
+    log_queue = mp.Queue()
 
     # Start listener thread
     thread = threading.Thread(
         target=handle_queued_log_records,
-        kwargs=dict(log_queue=queue),
+        args=[log_queue],
         daemon=True,
         )
     thread.start()
 
     # Yield control to calling process
     try:
-        yield queue
+        yield log_queue
     finally:
 
         # Shutdown logging stuff
-        logging.debug('Shutting down logging queue')
-        queue.put_nowait(None)  # signal to exit
+        _logger.debug('Stopping log queue')
+        log_queue.put_nowait(None)  # signal to exit
         thread.join()
