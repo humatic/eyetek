@@ -127,8 +127,11 @@ class MainProgram:
     def __call__(self):
         sys.exit(self._run())
 
+    def enter_context(self, obj):
+        return self._stack.enter_context(obj)
+
     def _start_zmq_manager(self):
-        self._zmq_mgr = self._stack.enter_context(ZmqManager(auto_term=True))
+        self._zmq_mgr = self.enter_context(ZmqManager(auto_term=True))
 
     def _run(self):
 
@@ -164,7 +167,7 @@ class MainProgram:
 
     def config_logger(self, args=None):
         verbose = getattr(args, 'verbose', True)
-        self._log_queue = self._stack.enter_context(
+        self._log_queue = self.enter_context(
             multiproc_logging(
                 verbose=verbose,
                 file_name='main.log',
@@ -175,7 +178,7 @@ class MainProgram:
         return None
 
     def single_instance(self, port):
-        self._stack.enter_context(single_instance(self._zmq_mgr, port))
+        self.enter_context(single_instance(self._zmq_mgr, port))
 
     def _start_thread_or_proc(self, start_meth, *args, **kwargs):
         obj = start_meth(
@@ -184,7 +187,7 @@ class MainProgram:
             stop_event=self._stop_event,
             **kwargs,
             )
-        self._stack.enter_context(
+        self.enter_context(
             join_later(obj, timeout=self._join_timeout))
         return obj
 
