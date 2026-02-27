@@ -1,11 +1,17 @@
+import cv2 as cv
+import cv2_enumerate_cameras as cv_enum_cams
 import logging
+import numpy as np
 # import rich
+import struct
 import time
 
-# from contextlib import ExitStack, contextmanager
-# from multiprocessing.managers import SharedMemoryManager
+from collections import namedtuple
+from contextlib import contextmanager
+from cv2.videoio_registry import getBackendName
 
 from eyetek.common.multiproc import ZmqProcMethod
+from eyetek.common.shared_mem import ShmBuffer
 
 
 logger = logging.getLogger(__name__)
@@ -15,21 +21,242 @@ CAMERA_SINK_ADDR = 'ipc://camera-sink.ipc'
 CAMERA_PUB_ADDR = 'ipc://camera-pub.ipc'
 
 
+# camera index (1)
+# backend index (2)
+CAMERA_UID_FORMAT = '<BH'
+
+# timestamp (8)
+CAMERA_FRAME_TIMESTAMP_FORMAT = '<Q'
+
+# buffer index (4)
+# timestamp (8)
+# rows (2)
+# columns (2)
+# channels (1)
+CAMERA_FRAME_HEADER_FORMAT = '<IQHHB'
+
+
+# We need an efficient means to share the camera's video stream with other
+# processes. This means creating a shared memory buffer for each camera,
+# capable of holding up to N image frames at a time for that camera.
+# Precomputing a precise size for the buffer based on the camera specs is
+# cumbersome, so instead we just create a large buffer and fill it as much
+# as possible. Let's aim to support 1-2 seconds worth of 3-channel frames.
+# Note that OpenCV's default frame size is 640x480, even if the webcam
+# supports higher resolutions.
+DEFAULT_CAMERA_BUFFER_SIZE = 100*640*480*3  # bytes
+
+
+CameraInfo = namedtuple('CameraInfo', [
+    'index',         # Camera index for the selected backend
+    'name',          # Human-readable device name
+    'backend_code',  # OpenCV backend code
+    'backend_name',  # OpenCV backend name
+    'path',          # Device path (macOS: uniqueID)
+    'vid',           # USB Vendor ID (if available)
+    'pid',           # USB Product ID (if available)
+    ])
+
+
+def list_opencv_cameras(allow_dups=True):
+
+    logger.debug('Scanning for available cameras')
+
+    # Enumerating by backend results in cleaner indices
+    cameras = []
+    for i in cv_enum_cams.supported_backends:
+        for info in cv_enum_cams.enumerate_cameras(i):
+            cameras.append(CameraInfo(
+                index=info.index,
+                name=info.name,
+                backend_code=info.backend,
+                backend_name=getBackendName(info.backend),
+                path=info.path,
+                vid=info.vid,
+                pid=info.pid,
+                ))
+
+    # Prefer V4L2 on Linux and MSMF on Windows (move them to beginning)
+    preferred = {cv.CAP_V4L2, cv.CAP_MSMF}
+    cameras = sorted(cameras, key=lambda x: x.backend_code not in preferred)
+
+    # Log all results
+    for info in cameras:
+        logger.debug('Available camera: %s', info)
+
+    # Optionally filter out duplicates (leaving preferred backends)
+    if not allow_dups:
+        seen = set()
+        def filter_(info):  # noqa: E306
+            if info.path in seen:
+                return False
+            else:
+                seen.add(info.path)
+                return True
+        cameras = list(filter(filter_, cameras))
+
+    return cameras
+
+
+class ShmCameraBuffer(ShmBuffer):
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault('size', DEFAULT_CAMERA_BUFFER_SIZE)
+        super().__init__(**kwargs)
+        self._buf_idx = 0
+        # self._reset_np_arr()
+
+    # def _reset_np_arr(self):
+    #     self._np_arr = None
+    #     self._np_idx = 0
+
+    # def __enter__(self):
+    #     ret = super().__enter__()
+    #     self._reset_np_arr()
+    #     self._np_arr = self.as_ndarray()
+    #     return ret
+
+    # def __exit__(self, *args):
+    #     self._reset_np_arr()
+    #     super().__exit__(*args)
+
+    def add_frame(self, frame, timestamp):
+        assert isinstance(timestamp, int)
+
+        # Get frame and timestamp bytes
+        ts = struct.pack(CAMERA_FRAME_TIMESTAMP_FORMAT, timestamp)
+        data = frame.flatten().data  # memoryview
+
+        # Check if new data will fit
+        size = len(ts) + len(data)
+        assert size <= self.size
+        if self.size - self._buf_idx < size:
+            # Reset the index; not enough space to fit frame and timestamp
+            self._buf_idx = 0
+
+        # Flash frame and timestamp bytes to buffer
+        i = self._buf_idx
+        self.data.buf[i:i+len(ts)] = ts
+        self.data.buf[i+len(ts):i+size] = data.tobytes()
+
+        # Update index
+        self._buf_idx = i + size
+
+        return i
+
+
+def pack_frame_header(shm_id, *args):
+    return struct.pack(CAMERA_FRAME_HEADER_FORMAT, *args) + shm_id.encode()
+
+
+def unpack_frame_header(buf):
+    buf, shm_id = buf[:17], buf[17:]
+    args = struct.unpack(CAMERA_FRAME_HEADER_FORMAT, buf)
+    return (shm_id.decode(), *args)
+
+
+def pack_camera_uid(cam_idx, backend):
+    return struct.pack(CAMERA_UID_FORMAT, cam_idx, backend)
+
+
+def unpack_camera_uid(buf):
+    return struct.unpack(CAMERA_UID_FORMAT, buf)
+
+
+@contextmanager
+def open_camera(index, backend=cv.CAP_ANY):
+    cap = cv.VideoCapture(index, backend)
+    if not cap.isOpened():
+        raise RuntimeError('Cannot open camera')
+    try:
+        yield cap
+    finally:
+        # When everything done, release the capture
+        cap.release()
+        # cv.destroyAllWindows()
+
+
+@contextmanager
+def open_video_writer(cap, out_path):
+    if not out_path.endswith('.avi'):
+        out_path += '.avi'
+    width = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
+    fps = int(cap.get(cv.CAP_PROP_FPS))
+    writer = cv.VideoWriter(
+        out_path, cv.VideoWriter_fourcc(*'XVID'), fps, (width, height))
+    try:
+        # Use `writer.write(frame)`
+        yield writer
+    finally:
+        writer.release()
+
+
 class CameraWorker(ZmqProcMethod):
 
-    def __init__(self, *args, cam_id=None, **kwargs):
+    def __init__(self, *args, cam_info=None, shm_id=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.cam_id = cam_id
+        assert isinstance(cam_info, CameraInfo)
+        assert isinstance(shm_id, str)
+        self.cam_info = cam_info
+        self.shm_id = shm_id
 
     def run(self, zmq_mgr):
 
         socket = zmq_mgr.connect('PUB', CAMERA_SINK_ADDR)
 
-        while self.keep_running():
+        logger.debug('Connecting to shared camera buffer: %s', self.shm_id)
+        with ShmCameraBuffer(create=False, name=self.shm_id) as cam_shm:
 
-            time.sleep(1)
-            cam_id = f'cam-{self.cam_id}'.encode()
-            socket.send_multipart([cam_id, b'frame'])
+            # Get shared memory as a Numpy array
+            cam_buf = cam_shm.as_ndarray()
+            assert cam_buf.ndim == 1 and len(cam_buf) == cam_shm.size
+            assert cam_buf.dtype == np.uint8
+
+            cam_idx = self.cam_info.index
+            backend = self.cam_info.backend_code
+            cam_uid = pack_camera_uid(cam_idx, backend)
+
+            logger.debug(
+                'Connecting to camera %i (%s) with backend %i (%s)',
+                cam_idx,
+                self.cam_info.name,
+                backend,
+                self.cam_info.backend_name,
+                )
+            with open_camera(cam_idx, backend) as cap:
+
+                W = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
+                H = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
+                fps = int(cap.get(cv.CAP_PROP_FPS))
+                logger.debug('Camera connected: %ix%i @ %sfps', W, H, fps)
+
+                while self.keep_running():
+
+                    # Wait until stream ready
+                    if not cap.isOpened():
+                        time.sleep(0.1)
+                        continue
+
+                    # Capture frame-by-frame
+                    ret, frame = cap.read()
+                    now = time.time_ns()  # integer nanoseconds
+                    if not ret:
+                        # TODO: reconnect? signal to main process to restart?
+                        logging.warning(
+                            'Could not grab frames from camera %i.%i',
+                            backend, cam_idx)
+                        break
+                    assert frame.dtype == np.uint8 and frame.ndim == 3
+                    assert frame.shape[2] < 256
+
+                    rows, cols, chans = frame.shape
+                    buf_idx = cam_shm.add_frame(frame, now)
+
+                    header = pack_frame_header(
+                        self.shm_id, buf_idx, now, rows, cols, chans)
+
+                    socket.send_multipart([cam_uid, header])
 
         logger.debug('Exiting camera worker')
 

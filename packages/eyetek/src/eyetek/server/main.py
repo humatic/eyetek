@@ -11,6 +11,9 @@ from .camera import (
     CAMERA_PUB_ADDR,
     CameraWorker,
     CameraManager,
+    ShmCameraBuffer,
+    unpack_frame_header,
+    list_opencv_cameras,
     )
 from .landmarker import LandmarkWorker
 
@@ -23,14 +26,26 @@ SINGLETON_PORT = 81234
 
 class ServerProgram(MainProgram):
 
+    def create_camera_buffer(self):
+        shm = self.enter_context(ShmCameraBuffer(create=True))
+        logging.debug('Created shared camera buffer: %s', shm.name)
+        return shm
+
     def run(self, zmq_mgr, args=None):
 
         self.single_instance(SINGLETON_PORT)
 
         self.start_thread(CameraManager)
         self.start_proc(LandmarkWorker)
-        for i in range(3):
-            self.start_proc(CameraWorker, cam_id=i)
+
+        # List available cameras
+        cameras = list_opencv_cameras(allow_dups=False)
+
+        print(cameras)
+
+        for i, info in enumerate(cameras):
+            shm = self.create_camera_buffer()
+            self.start_proc(CameraWorker, cam_info=info, shm_id=shm.name)
 
         socket = zmq_mgr.connect(zmq.SUB, CAMERA_PUB_ADDR)
         # socket = zmq_mgr.bind(zmq.SUB, CAMERA_SINK_ADDR)
@@ -38,65 +53,14 @@ class ServerProgram(MainProgram):
 
         while True:
             if socket.poll(1000):
-                msg = socket.recv_multipart()
-                print(msg)
+                parts = socket.recv_multipart()
+                cam_id, header = parts
 
+                header = unpack_frame_header(header)
 
-# def test():
-
-#     log_kwargs = dict(
-#         verbose=True,
-#         file_name='main.log',
-#         app_dir='/home/rtaylor/Desktop/log_temp',
-#         )
-
-#     with multiproc_logging(**log_kwargs) as log_queue:
-
-#         stop_event = mp.Event()
-#         shared_kwargs = dict(
-#             log_queue=log_queue,
-#             stop_event=stop_event,
-#             )
-
-#         thread_arr = [
-#             CameraManager.start_thread(**shared_kwargs),
-#             # CameraManager.start_proc(**shared_kwargs),
-#             ]
-
-#         proc_arr = []
-#         for i in range(3):
-#             proc = CameraWorker.start_proc(cam_id=i, **shared_kwargs)
-#             proc_arr.append(proc)
-
-#         proc_arr += [
-#             LandmarkWorker.start_proc(**shared_kwargs)
-#             ]
-
-#         try:
-#             with ZmqManager() as zmq_mgr:
-#                 socket = zmq_mgr.connect(zmq.SUB, CAMERA_PUB_ADDR)
-#                 # socket = zmq_mgr.bind(zmq.SUB, CAMERA_SINK_ADDR)
-#                 socket.setsockopt(zmq.SUBSCRIBE, b'')
-
-#                 while True:
-#                     if socket.poll(1000):
-#                         msg = socket.recv_multipart()
-#                         print(msg)
-
-#         except KeyboardInterrupt:
-#             pass
-
-#         finally:
-#             stop_event.set()
-#             for thread in thread_arr:
-#                 thread.join()
-#             for proc in proc_arr:
-#                 proc.join()
-
-#     print('DONE')
+                print(cam_id, header)
 
 
 if __name__ == '__main__':
-    # test()
     prog = ServerProgram()
     prog()

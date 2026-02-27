@@ -44,6 +44,8 @@ class CameraLandmarkers:
 
     def register(self, cam_id):
 
+        # TODO: landmarker.__enter__() returns self, so don't need managers
+
         face_landmarker_mgr = None
         face_landmarker = None
         if self.face:
