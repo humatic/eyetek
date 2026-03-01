@@ -20,6 +20,39 @@ class BadInput(Exception):
     pass
 
 
+class ProcMethodTarget:
+
+    """
+    Wrapper that executes a BaseProcMethod subclass in a new thread or subproc.
+    Responsible for executing critical sections of code prior to instantiating
+    method class. Note that this class supports pickling (whereas a locally
+    scoped ad-hoc methods may not), a possible requirement when spawning new
+    subprocesses.
+    """
+
+    def __init__(self, proc_cls, thread=True):
+        self.proc_cls = proc_cls
+        self.thread = thread
+
+    def __call__(self, *args, log_queue=None, **kwargs):
+
+        # Threads should use the primary thread's logging config.
+        # Only subprocs should reconfigure to use the logging queue.
+        # If this is a subproc, then logging config is the first thing
+        # we need to do.
+        if log_queue and not self.thread:
+            config_logging_to_queue(log_queue)
+
+        # Disable CTRL-C handling for subprocs. It can interfere with
+        # other preferred shutdown mechanisms.
+        if not self.thread:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+        # Instantiate and call the method
+        method = self.proc_cls(*args, **kwargs)
+        method()
+
+
 class BaseProcMethod:
 
     def __init__(self, stop_event=None):
@@ -30,25 +63,7 @@ class BaseProcMethod:
         """
         Return a wrapper method for using with threading or multiprocessing.
         """
-        def target(*args, log_queue=None, **kwargs):
-
-            # Threads should use the primary thread's logging config.
-            # Only subprocs should reconfigure to use the logging queue.
-            # If this is a subproc, then logging config is the first thing
-            # we need to do.
-            if log_queue and not thread:
-                config_logging_to_queue(log_queue)
-
-            # Disable CTRL-C handling for subprocs. It can interfere with
-            # other preferred shutdown mechanisms.
-            if not thread:
-                signal.signal(signal.SIGINT, signal.SIG_IGN)
-
-            # Instantiate and call the method
-            method = cls(*args, **kwargs)
-            method()
-
-        return target
+        return ProcMethodTarget(cls, thread=thread)
 
     @classmethod
     def start_proc(cls, *args, **kwargs):
@@ -117,6 +132,8 @@ def join_later(thread_or_proc, timeout=None):
 
 class MainProgram:
 
+    # TODO: inherit from ExitStackServer?
+
     def __init__(self):
         self._stop_event = mp.Event()
         self._stack = None  # ExitStack
@@ -125,7 +142,8 @@ class MainProgram:
         self._join_timeout = None
 
     def __call__(self):
-        sys.exit(self._run())
+        # Note: Don't wrap in sys.exit(). Allow consumer to manage that.
+        return self._run()
 
     def enter_context(self, obj):
         return self._stack.enter_context(obj)
@@ -160,6 +178,7 @@ class MainProgram:
                 logger.exception('Unhandled exception raised')
                 return 1
             finally:
+                logger.debug('Firing stop event')
                 self._stop_event.set()
 
     def run(self, zmq_mgr, args=None):

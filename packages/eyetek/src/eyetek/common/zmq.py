@@ -41,6 +41,8 @@ def zmq_socket(type_, addr, context=None, bind=False, linger=None):
 
 class ZmqManager:
 
+    # TODO: inherit from ExitStackServer?
+
     """
     Helper for managing a ZMQ environment consisting of multiple sockets.
     """
@@ -90,6 +92,11 @@ class ZmqManager:
     def connect(self, type_, addr, **kwargs):
         kwargs['bind'] = False
         return self._new_socket(type_, addr, **kwargs)
+
+    def subscribe(self, addr, filter_=b''):
+        socket = self.connect(zmq.SUB, addr)
+        socket.setsockopt(zmq.SUBSCRIBE, b'')
+        return socket
 
     def get_poller(self, *sockets, flags=zmq.POLLIN):
         poller = zmq.Poller()
