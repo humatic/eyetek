@@ -2,7 +2,7 @@ import logging
 import multiprocessing as mp
 import rich
 import signal
-import sys
+# import sys
 import threading
 import zmq
 
@@ -193,7 +193,13 @@ class MainProgram:
                 app_dir='/home/rtaylor/Desktop/log_temp',
                 ))
 
+    def get_arg_parser(self):
+        return None
+
     def parse_args(self):
+        parser = self.get_arg_parser()
+        if parser:
+            return parser.parse_args()
         return None
 
     def single_instance(self, port):

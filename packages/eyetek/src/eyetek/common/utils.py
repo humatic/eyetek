@@ -1,4 +1,9 @@
+import logging
+
 from contextlib import ExitStack
+
+
+logger = logging.getLogger(__name__)
 
 
 def keep_running(stop_event):

@@ -24,9 +24,10 @@ class ShmBuffer:
 
     def __exit__(self, *args):
         if self.data:
+            logger.debug('Closing handle to shared memory: %s', self.data.name)
             self.data.close()
             if self._create:
-                logger.debug('Unlinking shared memory: %s', self.data.name)
+                logger.debug('Deleting shared memory: %s', self.data.name)
                 self.data.unlink()
         self.data = None
 
