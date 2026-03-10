@@ -20,8 +20,10 @@ from eyetek.common.utils import ExitStackServer
 logger = logging.getLogger(__name__)
 
 
-CAMERA_SINK_ADDR = 'ipc://camera-sink.ipc'
-CAMERA_PUB_ADDR = 'ipc://camera-pub.ipc'
+# CAMERA_SINK_ADDR = 'ipc://camera-sink.ipc'
+# CAMERA_PUB_ADDR = 'ipc://camera-pub.ipc'
+CAMERA_SINK_ADDR = 'tcp://127.0.0.1:81110'
+CAMERA_PUB_ADDR = 'tcp://127.0.0.1:81111'
 
 
 # camera index (1)
@@ -91,6 +93,16 @@ def list_opencv_cameras(filter_dups=True):
     if filter_dups:
         seen = set()
         def filter_(info):  # noqa: E306
+
+            # TODO: on windows, the MSMF/DSHOW paths are not strict dups, but
+            # there it should be possible to remove them. For now just remove
+            # the DSHOW cameras.
+            if info.backend_code == cv.CAP_DSHOW:
+                return False
+            if 'Surface Camera Rear' in info.name:
+                # TODO: another hack
+                return False
+
             if info.path in seen:
                 return False
             else:
@@ -282,10 +294,10 @@ class CameraWorker(ZmqProcMethod):
                 )
             with open_camera(cam_idx, backend) as cap:
 
-                # cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*'MJPG'))
-                # cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
-                # cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
-                # cap.set(cv.CAP_PROP_FPS, 30)
+                cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*'MJPG'))
+                cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
+                cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
+                cap.set(cv.CAP_PROP_FPS, 30)
 
                 W = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
                 H = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
