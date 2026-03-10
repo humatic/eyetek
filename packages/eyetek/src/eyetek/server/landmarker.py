@@ -9,14 +9,24 @@ import time
 
 from eyetek.common.multiproc import ZmqProcMethod
 
-
-from eyetek.sandbox.apps.mediapipe import (
-    ThrottledFaceLandmarker,
-    ThrottledPoseLandmarker,
+from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
+from .camera import (
+    CameraFrameServer,
+    unpack_camera_uid,
+    unpack_frame_header,
+    )
+from .mediapipe import (
+    cv_to_mp,
+    get_face_landmarker,
+    get_pose_landmarker,
     )
 
 
 logger = logging.getLogger(__name__)
+
+
+RESULT_TYPE_FACE = 1
+RESULT_TYPE_POSE = 2
 
 
 class CameraLandmarkers:
@@ -27,8 +37,7 @@ class CameraLandmarkers:
         self.timeout = timeout
         self._landmarkers = {}  # camera => loaded landmarker models
         self._last_call = {}    # camera => timestamp
-        self._face_queue = queue.Queue()
-        self._pose_queue = queue.Queue()
+        self._queue = queue.Queue()
 
     def __enter__(self):
         return self
@@ -36,76 +45,67 @@ class CameraLandmarkers:
     def __exit__(self, *args):
         self.cleanup(force=True, exit_args=args)
 
-    def _face_callback(self, *args):
-        self._face_queue.put_nowait(args)
+    def _callback(self, *args):
+        self._queue.put_nowait(args)
 
-    def _pose_callback(self, *args):
-        self._pose_queue.put_nowait(args)
+    def register(self, cam_uid):
 
-    def register(self, cam_id):
-
-        # TODO: landmarker.__enter__() returns self, so don't need managers
-
-        face_landmarker_mgr = None
-        face_landmarker = None
+        face_marker = None
         if self.face:
-            def face_callback(*args):
-                self._face_callback((cam_id, *args))
-            face_landmarker_mgr = ThrottledFaceLandmarker(face_callback)
-            face_landmarker = face_landmarker_mgr.__enter__()
+            def callback(*args):
+                self._callback(RESULT_TYPE_FACE, cam_uid, *args)
+            # Note: landmarker.__enter__() returns self
+            face_marker = get_face_landmarker(callback).__enter__()
 
-        pose_landmarker_mgr = None    
-        pose_landmarker = None
+        pose_marker = None
         if self.pose:
-            def pose_callback(*args):
-                self._pose_callback((cam_id, *args))
-            pose_landmarker_mgr = ThrottledPoseLandmarker(pose_callback)
-            pose_landmarker = pose_landmarker_mgr.__enter__()
+            def callback(*args):
+                self._callback(RESULT_TYPE_POSE, cam_uid, *args)
+            # Note: landmarker.__enter__() returns self
+            pose_marker = get_pose_landmarker(callback).__enter__()
 
-        tup = (
-            face_landmarker,
-            pose_landmarker,
-            face_landmarker_mgr,
-            pose_landmarker_mgr,
-            )
-        self._landmarkers[cam_id] = tup
+        tup = (face_marker, pose_marker)
+        self._landmarkers[cam_uid] = tup
 
         return tup
 
     def cleanup(self, force=False, exit_args=None):
-        cam_ids = self._landmarkers.keys() | self._last_call.keys()
+        cam_uids = self._landmarkers.keys() | self._last_call.keys()
         now = time.perf_counter()
         exit_args = exit_args or (None, None, None)  # __exit__(args)
-        for id_ in cam_ids:
+        for id_ in cam_uids:
             t = self._last_call.get(id_, 0)
             if force or (t + self.timeout <= now):
                 # Exit landmarker contexts
                 self._last_call.pop(id_, 0)
-                tup = self._landmarkers.pop(id_, None)
-                if tup:
-                    for mgr in tup[2:]:
-                        if mgr:
-                            mgr.__exit__(*exit_args)
+                markers = self._landmarkers.pop(id_, [])
+                for m in markers:
+                    if m:
+                        m.__exit__(*exit_args)
 
-    def get(self, cam_id):
-        tup = self._landmarkers.get(cam_id)
+    def get(self, cam_uid):
+        tup = self._landmarkers.get(cam_uid)
         if tup is None:
-            tup = self._register(cam_id)
+            tup = self.register(cam_uid)
         return tup
 
-    def detect_async(self, cam_id, *args):
+    def detect_async(self, cam_uid, *args):
 
         # Get loaded landmarkers
-        face_landmarker, pose_landmarker = self.get(cam_id)[:2]
+        face_marker, pose_marker = self.get(cam_uid)
 
-        # Send image data to perform face/ pose landmarking
-        if face_landmarker and face_landmarker.is_ready():
-            face_landmarker.detect_async(*args)
-        if pose_landmarker and pose_landmarker.is_ready():
-            pose_landmarker.detect_async(*args)
+        # Send image data to perform face/ pose landmarking.
+        # Note: According to the mediapipe docs for detect_async: To lower the
+        # overall latency, face/ pose landmarker may drop the input images if
+        # needed. In other words, it's not guaranteed to have output per input
+        # image.
+        if face_marker:
+            face_marker.detect_async(*args)
+        if pose_marker:
+            pose_marker.detect_async(*args)
 
         # Track current time for auto-cleanup
-        self._last_call[cam_id] = time.perf_counter()
+        self._last_call[cam_uid] = time.perf_counter()
 
 
 class LandmarkWorker(ZmqProcMethod):
@@ -114,15 +114,54 @@ class LandmarkWorker(ZmqProcMethod):
         super().__init__(*args, **kwargs)
         self.face = face
         self.pose = pose
-        self._cleanup_timeout = 30  # seconds
 
     def run(self, zmq_mgr):
 
-        with CameraLandmarkers(face=self.face, pose=self.pose) as landmarkers:
-            while self.keep_running():
+        cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
 
-                # Get latest frames and corresponding landmarkers
-                # Instantiate new landmarks for new cameras if needed
-                # Cleanup unused landmarkers after
+        with CameraFrameServer() as frame_server:
 
-                pass
+            with CameraLandmarkers(face=self.face, pose=self.pose) as landmarkers:  # noqa: E501
+
+                # Start thread to handle output queue
+                # thr = LandmarkOutputHandler.start_thread(
+                #     stop_event=self._stop_event)
+
+                while self.keep_running():
+
+                    if cam_socket.poll(200):
+
+                        # Receive latest camera frame message
+                        cam_uid, header = cam_socket.recv_multipart()
+                        cam_uid = unpack_camera_uid(cam_uid)
+                        header = unpack_frame_header(header)
+
+                        # Get frame timestamp in milliseconds
+                        assert len(header) == 6
+                        frame_ts = header[2]  # nanoseconds
+                        frame_ts_ms = int(frame_ts / 1e6)
+
+                        # Retrieve frame data from shared memory
+                        frame = frame_server.get_frame(header)
+
+                        # Pass frame to landmarkers
+                        mp_frame = cv_to_mp(frame)
+                        landmarkers.detect_async(
+                            cam_uid, mp_frame, frame_ts_ms)
+
+                    # Cleanup unused landmarkers after
+                    landmarkers.cleanup()
+
+
+class LandmarkOutputHandler(ZmqProcMethod):
+
+    def run(self, zmq_mgr):
+
+        socket = zmq_mgr.bind('PUB', LANDMARK_PUB_ADDR)
+
+        while self.keep_running():
+
+            time.sleep(1)
+            print('here')
+
+        logger.debug('Exiting landmark output handler')

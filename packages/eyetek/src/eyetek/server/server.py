@@ -4,6 +4,8 @@ import logging
 import sys
 
 from eyetek.common.multiproc import MainProgram
+
+from .addresses import SINGLETON_PORT
 from .camera import (
     CAMERA_PUB_ADDR,
     CameraWorker,
@@ -18,9 +20,6 @@ from .landmarker import LandmarkWorker
 logger = logging.getLogger(__name__)
 
 
-SINGLETON_PORT = 81234
-
-
 class ServerMixin:
 
     def create_camera_buffer(self):
@@ -30,18 +29,24 @@ class ServerMixin:
 
     def init_server(self, zmq_mgr):
 
+        # Assert single instance of server
         self.single_instance(SINGLETON_PORT)
-
-        self.start_thread(CameraManager)
-        self.start_proc(LandmarkWorker)
 
         # List available cameras
         cameras = list_opencv_cameras()
         # print(cameras)
 
+        # Start camera procs and camera manager thread
+        self.start_thread(CameraManager)
         for i, info in enumerate(cameras):
+            # Note that the buffer should be started BEFORE any consumers,
+            # otherwise we may see multiproc "resource_tracker" warnings
+            # during shutdown due to bad order of operations.
             shm = self.create_camera_buffer()
             self.start_proc(CameraWorker, cam_info=info, shm_id=shm.name)
+
+        # Start mediapipe-based landmarker
+        self.start_proc(LandmarkWorker)
 
 
 class ServerProgram(ServerMixin, MainProgram):

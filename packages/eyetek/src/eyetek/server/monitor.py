@@ -1,3 +1,4 @@
+import argparse
 import cv2
 import logging
 # import numpy as np
@@ -10,11 +11,13 @@ from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout, QWidget
 
 from eyetek.common.multiproc import MainProgram, ZmqProcMethod
 
+from . import __version__
+from .addresses import CAMERA_PUB_ADDR
 from .camera import (
-    CAMERA_PUB_ADDR,
     unpack_frame_header,
     unpack_camera_uid,
     CameraFrameServer,
+    list_opencv_cameras,
     )
 from .server import ServerMixin
 
@@ -112,7 +115,27 @@ def sigint_handler(*args):
 
 class MonitorProgram(ServerMixin, MainProgram):
 
+    def get_arg_parser(self):
+
+        parser = argparse.ArgumentParser('eyetek-monitor')
+        parser.add_argument(
+            '--list-cameras',
+            action='store_true',
+            help='list all available cameras and exit')
+        parser.add_argument(
+            '-v', '--verbose',
+            action='store_true',
+            help='enable verbose output')
+        parser.add_argument('--version', action='version', version=__version__)
+
+        return parser
+
     def run(self, zmq_mgr, args=None):
+
+        if args.list_cameras:
+            for info in list_opencv_cameras():
+                print(info)
+            return
 
         signal.signal(signal.SIGINT, sigint_handler)
 

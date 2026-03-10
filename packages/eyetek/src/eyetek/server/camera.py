@@ -16,14 +16,10 @@ from eyetek.common.multiproc import ZmqProcMethod
 from eyetek.common.shared_mem import ShmBuffer
 from eyetek.common.utils import ExitStackServer
 
+from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
+
 
 logger = logging.getLogger(__name__)
-
-
-# CAMERA_SINK_ADDR = 'ipc://camera-sink.ipc'
-# CAMERA_PUB_ADDR = 'ipc://camera-pub.ipc'
-CAMERA_SINK_ADDR = 'tcp://127.0.0.1:81110'
-CAMERA_PUB_ADDR = 'tcp://127.0.0.1:81111'
 
 
 # camera index (1)
@@ -304,6 +300,7 @@ class CameraWorker(ZmqProcMethod):
                 fps = int(cap.get(cv.CAP_PROP_FPS))
                 logger.debug('Camera connected: %ix%i @ %sfps', W, H, fps)
 
+                prev_now = None
                 read_attempts = 0
                 while self.keep_running():
 
@@ -323,6 +320,11 @@ class CameraWorker(ZmqProcMethod):
                             continue
                     assert frame.dtype == np.uint8 and frame.ndim == 3
                     assert frame.shape[2] < 256
+
+                    # Sanity check that timestamps are unique
+                    if now == prev_now:
+                        logger.warning('Duplicate camera frame timestamp')
+                    prev_now = now
 
                     rows, cols, chans = frame.shape
                     try:
