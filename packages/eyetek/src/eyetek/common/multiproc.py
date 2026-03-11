@@ -6,10 +6,10 @@ import signal
 import threading
 import zmq
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager
 
 from .logging import config_logging_to_queue, multiproc_logging
-from .utils import keep_running
+from .utils import keep_running, ExitStackServer
 from .zmq import ZmqManager
 
 
@@ -30,8 +30,10 @@ class ProcMethodTarget:
     subprocesses.
     """
 
-    def __init__(self, proc_cls, thread=True):
-        self.proc_cls = proc_cls
+    def __init__(self, meth_cls, thread=True):
+        if not issubclass(meth_cls, BaseProcMethod):
+            raise TypeError('BaseProcMethod subclass expected')
+        self.meth_cls = meth_cls
         self.thread = thread
 
     def __call__(self, *args, log_queue=None, **kwargs):
@@ -49,37 +51,83 @@ class ProcMethodTarget:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
 
         # Instantiate and call the method
-        method = self.proc_cls(*args, **kwargs)
+        method = self.meth_cls(*args, **kwargs)
         method()
 
 
-class BaseProcMethod:
+def start_proc(meth_cls, *args, **kwargs):
+    if 'stop_event' not in kwargs:
+        raise ValueError('stop_event required for child process')
+    if 'log_queue' not in kwargs:
+        raise ValueError('log_queue required for child process')
+    logger.debug('Starting %s subprocess', meth_cls.__name__)
+    target = ProcMethodTarget(meth_cls, thread=False)
+    proc = mp.Process(
+        target=target, daemon=True, args=args, kwargs=kwargs)
+    proc.start()
+    return proc
 
-    def __init__(self, stop_event=None):
+
+def start_thread(meth_cls, *args, **kwargs):
+    if 'stop_event' not in kwargs:
+        raise ValueError('stop_event required for thread')
+    logger.debug('Starting %s thread', meth_cls.__name__)
+    target = ProcMethodTarget(meth_cls, thread=True)
+    thread = threading.Thread(
+        target=target, daemon=True, args=args, kwargs=kwargs)
+    thread.start()
+    return thread
+
+
+@contextmanager
+def join_later(thread_or_proc, timeout=None):
+    try:
+        yield
+    finally:
+        logger.debug(
+            'Joining %s (alive=%s code=%s)',
+            thread_or_proc.name,
+            thread_or_proc.is_alive(),
+            getattr(thread_or_proc, 'exitcode', 'n/a'),
+            )
+        thread_or_proc.join(timeout)
+        logger.debug('%s joined', thread_or_proc.name)
+
+
+class MultiprocMixin(ExitStackServer):
+
+    """
+    Mixin to handle lifecycle management of child processes and/ or threads.
+    """
+
+    def __init__(self, *args, join_timeout=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._join_timeout = join_timeout
+
+    def start_thread_or_proc(self, start_meth, *args, **kwargs):
+        obj = start_meth(*args, **kwargs)
+        self.enter_context(
+            join_later(obj, timeout=self._join_timeout))
+        return obj
+
+    def start_thread(self, meth_cls, *args, **kwargs):
+        return self.start_thread_or_proc(
+            start_thread, meth_cls, *args, **kwargs)
+
+    def start_proc(self, meth_cls, *args, **kwargs):
+        return self.start_thread_or_proc(
+            start_proc, meth_cls, *args, **kwargs)
+
+
+class BaseProcMethod(MultiprocMixin):
+
+    def __init__(self, *args, stop_event=None, **kwargs):
+        super().__init__(*args, **kwargs)
         self._stop_event = stop_event
 
-    @classmethod
-    def _get_target(cls, thread=True):
-        """
-        Return a wrapper method for using with threading or multiprocessing.
-        """
-        return ProcMethodTarget(cls, thread=thread)
-
-    @classmethod
-    def start_proc(cls, *args, **kwargs):
-        logger.debug('Starting %s subprocess', cls.__name__)
-        target = cls._get_target(thread=False)
-        proc = mp.Process(target=target, args=args, kwargs=kwargs)
-        proc.start()
-        return proc
-
-    @classmethod
-    def start_thread(cls, *args, **kwargs):
-        logger.debug('Starting %s thread', cls.__name__)
-        target = cls._get_target(thread=True)
-        thread = threading.Thread(target=target, args=args, kwargs=kwargs)
-        thread.start()
-        return thread
+    def start_thread_or_proc(self, *args, **kwargs):
+        kwargs.setdefault('stop_event', self._stop_event)
+        return super().start_thread_or_proc(*args, **kwargs)
 
     def keep_running(self):
         return keep_running(self._stop_event)
@@ -122,39 +170,35 @@ def single_instance(zmq_mgr, port):
     yield
 
 
-@contextmanager
-def join_later(thread_or_proc, timeout=None):
-    try:
-        yield
-    finally:
-        thread_or_proc.join(timeout)
+class MainProgram(MultiprocMixin):
 
-
-class MainProgram:
-
-    # TODO: inherit from ExitStackServer?
-
-    def __init__(self):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self._stop_event = mp.Event()
-        self._stack = None  # ExitStack
         self._log_queue = None
         self._zmq_mgr = None
-        self._join_timeout = None
 
     def __call__(self):
         # Note: Don't wrap in sys.exit(). Allow consumer to manage that.
         return self._run()
 
-    def enter_context(self, obj):
-        return self._stack.enter_context(obj)
+    def start_thread_or_proc(self, *args, **kwargs):
+        kwargs.setdefault('stop_event', self._stop_event)
+        kwargs.setdefault('log_queue', self._log_queue)
+        return super().start_thread_or_proc(*args, **kwargs)
 
     def _start_zmq_manager(self):
         self._zmq_mgr = self.enter_context(ZmqManager(auto_term=True))
 
     def _run(self):
 
-        with ExitStack() as stack:
-            self._stack = stack
+        # The default fork start method on Linux can lead to issues with
+        # child processes hanging upon join. Using the spawn method seems
+        # to solves this as it starts a clean interpreter process.
+        if mp.get_start_method() != 'spawn':
+            raise RuntimeError('Use "spawn" start method from __main__')
+
+        with self.new_exit_stack():
 
             # Parse user args
             args = self.parse_args()
@@ -189,8 +233,8 @@ class MainProgram:
         self._log_queue = self.enter_context(
             multiproc_logging(
                 verbose=verbose,
-                file_name='main.log',
-                app_dir='/home/rtaylor/Desktop/log_temp',
+                # file_name='main.log',
+                # app_dir='/home/rtaylor/Desktop/log_temp',
                 ))
 
     def get_arg_parser(self):
@@ -204,24 +248,3 @@ class MainProgram:
 
     def single_instance(self, port):
         self.enter_context(single_instance(self._zmq_mgr, port))
-
-    def _start_thread_or_proc(self, start_meth, *args, **kwargs):
-        obj = start_meth(
-            *args,
-            log_queue=self._log_queue,
-            stop_event=self._stop_event,
-            **kwargs,
-            )
-        self.enter_context(
-            join_later(obj, timeout=self._join_timeout))
-        return obj
-
-    def start_thread(self, meth_cls, *args, **kwargs):
-        assert issubclass(meth_cls, BaseProcMethod)
-        start = meth_cls.start_thread
-        return self._start_thread_or_proc(start, *args, **kwargs)
-
-    def start_proc(self, meth_cls, *args, **kwargs):
-        assert issubclass(meth_cls, BaseProcMethod)
-        start = meth_cls.start_proc
-        return self._start_thread_or_proc(start, *args, **kwargs)

@@ -1,6 +1,6 @@
 import logging
 
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ class ExitStackServer:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._stack = None
+        self._stack = None  # ExitStack
 
     def __enter__(self):
         if self._stack:
@@ -39,11 +39,17 @@ class ExitStackServer:
             self._stack.__exit__(*args)
         self._stack = None
 
-    def start(self):
+    @contextmanager
+    def new_exit_stack(self):
+        with self:
+            yield self
+
+    def start_exit_stack(self):
         self.__enter__()
 
-    def stop(self, *args):
-        self.__exit__(None, None, None)
+    def stop_exit_stack(self, *args):
+        args = args or (None, None, None)
+        self.__exit__(*args)
 
     def enter_context(self, obj):
         if not self._stack:

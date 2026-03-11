@@ -76,7 +76,7 @@ class ZmqManager:
         if self.auto_term:
             logger.debug('Terminating ZMQ context')
             self.context.term()
-            self.context = None
+        self.context = None
 
     def _new_socket(self, *args, **kwargs):
         if not self._stack:
@@ -95,7 +95,7 @@ class ZmqManager:
 
     def subscribe(self, addr, filter_=b''):
         socket = self.connect(zmq.SUB, addr)
-        socket.setsockopt(zmq.SUBSCRIBE, b'')
+        socket.setsockopt(zmq.SUBSCRIBE, filter_)
         return socket
 
     def get_poller(self, *sockets, flags=zmq.POLLIN):
