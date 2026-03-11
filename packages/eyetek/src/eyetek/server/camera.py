@@ -173,6 +173,12 @@ class CameraFrameServer(ExitStackServer):
         super().__init__()
         self._shm_cache = {}
 
+    def start(self):
+        self.start_exit_stack()
+
+    def stop(self):
+        self.stop_exit_stack()
+
     def has_shm(self, shm_id):
         return shm_id in self._shm_cache
 

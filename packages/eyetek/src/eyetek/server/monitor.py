@@ -1,6 +1,7 @@
 import argparse
 import cv2
 import logging
+import multiprocessing as mp
 # import numpy as np
 import signal
 import sys
@@ -151,7 +152,6 @@ class MonitorProgram(ServerMixin, MainProgram):
 
 
 def main():
-    # import multiprocessing as mp
-    # mp.set_start_method('spawn')  # fix for USB hub?
+    mp.set_start_method('spawn')
     prog = MonitorProgram()
     sys.exit(prog())

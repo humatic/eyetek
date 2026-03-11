@@ -43,6 +43,7 @@ class CameraLandmarkers:
         return self
 
     def __exit__(self, *args):
+        logger.debug('Closing landmarkers')
         self.cleanup(force=True, exit_args=args)
 
     def _callback(self, *args):
@@ -117,40 +118,44 @@ class LandmarkWorker(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
+        with self.new_exit_stack():
 
-        with CameraFrameServer() as frame_server:
+            cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
 
-            with CameraLandmarkers(face=self.face, pose=self.pose) as landmarkers:  # noqa: E501
+            frame_server = self.enter_context(CameraFrameServer())
 
-                # Start thread to handle output queue
-                # thr = LandmarkOutputHandler.start_thread(
-                #     stop_event=self._stop_event)
+            landmarkers = self.enter_context(
+                CameraLandmarkers(face=self.face, pose=self.pose))
 
-                while self.keep_running():
+            # Start thread to handle output queue
+            self.start_thread(LandmarkOutputHandler)
 
-                    if cam_socket.poll(200):
+            while self.keep_running():
 
-                        # Receive latest camera frame message
-                        cam_uid, header = cam_socket.recv_multipart()
-                        cam_uid = unpack_camera_uid(cam_uid)
-                        header = unpack_frame_header(header)
+                time.sleep(0.3)
 
-                        # Get frame timestamp in milliseconds
-                        assert len(header) == 6
-                        frame_ts = header[2]  # nanoseconds
-                        frame_ts_ms = int(frame_ts / 1e6)
+                if cam_socket.poll(200):
 
-                        # Retrieve frame data from shared memory
-                        frame = frame_server.get_frame(header)
+                    # Receive latest camera frame message
+                    cam_uid, header = cam_socket.recv_multipart()
+                    cam_uid = unpack_camera_uid(cam_uid)
+                    header = unpack_frame_header(header)
 
-                        # Pass frame to landmarkers
-                        mp_frame = cv_to_mp(frame)
-                        landmarkers.detect_async(
-                            cam_uid, mp_frame, frame_ts_ms)
+                    # Get frame timestamp in milliseconds
+                    assert len(header) == 6
+                    frame_ts = header[2]  # nanoseconds
+                    frame_ts_ms = int(frame_ts / 1e6)
 
-                    # Cleanup unused landmarkers after
-                    landmarkers.cleanup()
+                    # Retrieve frame data from shared memory
+                    frame = frame_server.get_frame(header)
+
+                    # Pass frame to landmarkers
+                    mp_frame = cv_to_mp(frame)
+                    landmarkers.detect_async(
+                        cam_uid, mp_frame, frame_ts_ms)
+
+                # Cleanup unused landmarkers after
+                landmarkers.cleanup()
 
 
 class LandmarkOutputHandler(ZmqProcMethod):

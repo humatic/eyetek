@@ -1,5 +1,6 @@
 # import argparse
 import logging
+import multiprocessing as mp
 # import rich
 import sys
 
@@ -66,5 +67,6 @@ class ServerProgram(ServerMixin, MainProgram):
 
 
 def main():
+    mp.set_start_method('spawn')
     prog = ServerProgram()
     sys.exit(prog())
