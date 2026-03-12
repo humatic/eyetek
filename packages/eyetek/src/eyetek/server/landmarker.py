@@ -132,8 +132,6 @@ class LandmarkWorker(ZmqProcMethod):
 
             while self.keep_running():
 
-                time.sleep(0.3)
-
                 if cam_socket.poll(200):
 
                     # Receive latest camera frame message
