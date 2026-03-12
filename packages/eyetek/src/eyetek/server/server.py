@@ -11,7 +11,6 @@ from .camera import (
     CAMERA_PUB_ADDR,
     CameraWorker,
     CameraManager,
-    unpack_frame_header,
     list_opencv_cameras,
     )
 from .landmarker import LandmarkWorker
@@ -53,8 +52,6 @@ class ServerProgram(ServerMixin, MainProgram):
             if cam_socket.poll(1000):
                 parts = cam_socket.recv_multipart()
                 cam_id, header = parts
-
-                header = unpack_frame_header(header)
 
                 print(cam_id, header)
 

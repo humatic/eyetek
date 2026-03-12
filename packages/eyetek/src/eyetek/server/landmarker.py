@@ -1,7 +1,6 @@
 import logging
 # import numpy as np
 # import rich
-import struct
 import time
 # import zmq
 
@@ -11,11 +10,7 @@ from eyetek.common.multiproc import ZmqProcMethod
 from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
 
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
-from .camera import (
-    CameraFrameServer,
-    # unpack_camera_uid,
-    unpack_frame_header,
-    )
+from .camera import CameraFrameServer
 from .mediapipe import (
     cv_to_mp,
     get_face_landmarker,
@@ -27,6 +22,7 @@ from .mediapipe import (
     FACE_RESULT_SIZE_IN_BYTES,
     POSE_RESULT_SIZE_IN_BYTES,
     )
+from .messages import CameraFrameHeader, LandmarkResultHeader
 
 
 logger = logging.getLogger(__name__)
@@ -38,23 +34,6 @@ RESULT_TYPE_POSE = 2
 
 DEFAULT_LANDMARK_BUFFER_SIZE = 100 * (
     16 + FACE_RESULT_SIZE_IN_BYTES + POSE_RESULT_SIZE_IN_BYTES)
-
-
-# buffer index (4)
-# timestamp (8)
-# size (4)
-# result type (1)
-LANDMARK_RESULT_HEADER_FORMAT = '<IQIB'
-
-
-def pack_result_header(shm_id, *args):
-    return struct.pack(LANDMARK_RESULT_HEADER_FORMAT, *args) + shm_id.encode()
-
-
-def unpack_result_header(buf):
-    buf, shm_id = buf[:17], buf[17:]
-    args = struct.unpack(LANDMARK_RESULT_HEADER_FORMAT, buf)
-    return (shm_id.decode(), *args)
 
 
 class CameraLandmarkers:
@@ -155,14 +134,23 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
 
         return self.append_data(data, timestamp), len(data)
 
-    def get_result(self, result_type, i, timestamp, size, copy=False):
+    def get_result(self, header, copy=False):
+
+        assert isinstance(header, LandmarkResultHeader)
+        buf_idx = header.buf_idx
+        timestamp = header.timestamp
+        size = header.size
+        result_type = header.result_type
 
         # Skip retrieval if result is known to be empty
         if not size:
             return None
 
         # Retrieve data from shared memory
-        data = self.get_data(i, size, timestamp)
+        try:
+            data = self.get_data(buf_idx, size, timestamp)
+        except AttributeError:
+            return None
         if data is None:
             # Return zeros if timestamps don't match
             logger.warning('Timestamp verification failed')
@@ -185,14 +173,13 @@ class LandmarkDataServer(ShmCacheServer):
 
         # Unpack header
         if isinstance(header, bytes):
-            header = unpack_result_header(header)
-        shm_id, buf_idx, timestamp, size, result_type = header
+            header = LandmarkResultHeader.unpack(header)
 
         # Get shared memory object
-        shm = self.get_or_connect(shm_id)
+        shm = self.get_or_connect(header.shm_id)
 
         # Retrieve data from memory
-        return shm.get_result(result_type, buf_idx, timestamp, size, copy=copy)
+        return shm.get_result(header, copy=copy)
 
 
 class LandmarkOutputHandler(ZmqProcMethod):
@@ -224,8 +211,13 @@ class LandmarkOutputHandler(ZmqProcMethod):
                 buf_idx, size = shm.add_result(result_type, result, timestamp)
 
                 # Publish result header to socket
-                header = pack_result_header(
-                    shm.name, buf_idx, timestamp, size, result_type)
+                header = LandmarkResultHeader(
+                    shm_id=shm.name,
+                    buf_idx=buf_idx,
+                    timestamp=timestamp,
+                    size=size,
+                    result_type=result_type,
+                    ).pack()
                 socket.send_multipart([cam_uid, header])
 
         logger.debug('Exiting landmark output handler')
@@ -259,11 +251,10 @@ class LandmarkWorker(ZmqProcMethod):
                     # Receive latest camera frame message
                     cam_uid, header = cam_socket.recv_multipart()
                     # cam_uid = unpack_camera_uid(cam_uid)
-                    header = unpack_frame_header(header)
+                    header = CameraFrameHeader.unpack(header)
 
                     # Get frame timestamp in milliseconds
-                    assert len(header) == 6
-                    frame_ts = header[2]  # timestamp in ms
+                    frame_ts = header.timestamp  # timestamp in ms
 
                     # Retrieve frame data from shared memory
                     frame = frame_server.get_frame(header)

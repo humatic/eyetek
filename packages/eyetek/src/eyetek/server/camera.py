@@ -4,9 +4,7 @@ import logging
 import math
 import numpy as np
 # import rich
-import struct
 import time
-# import zmq
 
 from collections import namedtuple
 from contextlib import contextmanager
@@ -16,21 +14,9 @@ from eyetek.common.multiproc import ZmqProcMethod
 from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
 
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
-
+from .messages import CameraUid, CameraFrameHeader
 
 logger = logging.getLogger(__name__)
-
-
-# camera index (1)
-# backend index (2)
-CAMERA_UID_FORMAT = '<BH'
-
-# buffer index (4)
-# timestamp (8)
-# rows (2)
-# columns (2)
-# channels (1)
-CAMERA_FRAME_HEADER_FORMAT = '<IQHHB'
 
 
 # We need an efficient means to share the camera's video stream with other
@@ -150,38 +136,25 @@ class CameraFrameServer(ShmCacheServer):
 
         # Unpack header
         if isinstance(header, bytes):
-            header = unpack_frame_header(header)
-        shm_id, buf_idx, now, rows, cols, chans = header
+            header = CameraFrameHeader.unpack(header)
+        (shm_id,
+         buf_idx,
+         timestamp,
+         rows,
+         columns,
+         channels) = header
 
         # Get shared memory object
         shm = self.get_or_connect(shm_id)
 
         # Retrieve frame from memory
-        shape = (rows, cols, chans)
+        shape = (rows, columns, channels)
         try:
-            frame = shm.get_frame(buf_idx, now, shape, copy=copy)
+            frame = shm.get_frame(buf_idx, timestamp, shape, copy=copy)
         except AttributeError:
             frame = shm._empty_frame(shape)
 
         return frame
-
-
-def pack_frame_header(shm_id, *args):
-    return struct.pack(CAMERA_FRAME_HEADER_FORMAT, *args) + shm_id.encode()
-
-
-def unpack_frame_header(buf):
-    buf, shm_id = buf[:17], buf[17:]
-    args = struct.unpack(CAMERA_FRAME_HEADER_FORMAT, buf)
-    return (shm_id.decode(), *args)
-
-
-def pack_camera_uid(cam_idx, backend):
-    return struct.pack(CAMERA_UID_FORMAT, cam_idx, backend)
-
-
-def unpack_camera_uid(buf):
-    return struct.unpack(CAMERA_UID_FORMAT, buf)
 
 
 @contextmanager
@@ -235,7 +208,7 @@ class CameraWorker(ZmqProcMethod):
             cam_idx = self.cam_info.index
             # cam_path = self.cam_info.path
             backend = self.cam_info.backend_code
-            cam_uid = pack_camera_uid(cam_idx, backend)
+            cam_uid = CameraUid(cam_idx, backend).pack()
 
             logger.debug(
                 'Connecting to camera %i (%s) with backend %i (%s)',
@@ -298,8 +271,14 @@ class CameraWorker(ZmqProcMethod):
                         continue
 
                     # Publish frame header to socket
-                    header = pack_frame_header(
-                        shm.name, buf_idx, now, rows, cols, chans)
+                    header = CameraFrameHeader(
+                        shm_id=shm.name,
+                        buf_idx=buf_idx,
+                        timestamp=now,
+                        rows=rows,
+                        columns=cols,
+                        channels=chans,
+                        ).pack()
                     socket.send_multipart([cam_uid, header])
 
         logger.debug('Exiting camera worker')
