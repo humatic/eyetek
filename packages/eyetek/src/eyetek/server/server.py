@@ -11,7 +11,6 @@ from .camera import (
     CAMERA_PUB_ADDR,
     CameraWorker,
     CameraManager,
-    ShmCameraBuffer,
     unpack_frame_header,
     list_opencv_cameras,
     )
@@ -22,11 +21,6 @@ logger = logging.getLogger(__name__)
 
 
 class ServerMixin:
-
-    def create_camera_buffer(self):
-        shm = self.enter_context(ShmCameraBuffer(create=True))
-        logging.debug('Created shared camera buffer: %s', shm.name)
-        return shm
 
     def init_server(self, zmq_mgr):
 
@@ -43,8 +37,7 @@ class ServerMixin:
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
             # during shutdown due to bad order of operations.
-            shm = self.create_camera_buffer()
-            self.start_proc(CameraWorker, cam_info=info, shm_id=shm.name)
+            self.start_proc(CameraWorker, cam_info=info)
 
         # Start mediapipe-based landmarker
         self.start_proc(LandmarkWorker)

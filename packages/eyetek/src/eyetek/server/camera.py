@@ -263,19 +263,17 @@ def open_video_writer(cap, out_path):
 
 class CameraWorker(ZmqProcMethod):
 
-    def __init__(self, *args, cam_info=None, shm_id=None, **kwargs):
+    def __init__(self, *args, cam_info=None, **kwargs):
         super().__init__(*args, **kwargs)
         assert isinstance(cam_info, CameraInfo)
-        assert isinstance(shm_id, str)
         self.cam_info = cam_info
-        self.shm_id = shm_id
 
     def run(self, zmq_mgr):
 
         socket = zmq_mgr.connect('PUB', CAMERA_SINK_ADDR)
 
-        logger.debug('Camera worker connecting to shared buffer: %s', self.shm_id)  # noqa: E501
-        with ShmCameraBuffer(create=False, name=self.shm_id) as cam_shm:
+        with ShmCameraBuffer(create=True) as cam_shm:
+            logger.debug('Created new shared buffer for camera: %s', cam_shm.name)  # noqa: E501
 
             # Get shared memory as a Numpy array
             cam_buf = cam_shm.as_ndarray()
@@ -342,7 +340,7 @@ class CameraWorker(ZmqProcMethod):
 
                     # Publish frame header to socket
                     header = pack_frame_header(
-                        self.shm_id, buf_idx, now, rows, cols, chans)
+                        cam_shm.name, buf_idx, now, rows, cols, chans)
                     socket.send_multipart([cam_uid, header])
 
         logger.debug('Exiting camera worker')
