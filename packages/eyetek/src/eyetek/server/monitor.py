@@ -13,13 +13,14 @@ from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout, QWidget
 from eyetek.common.multiproc import MainProgram, ZmqProcMethod
 
 from . import __version__
-from .addresses import CAMERA_PUB_ADDR
+from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import (
     unpack_frame_header,
     unpack_camera_uid,
     CameraFrameServer,
     list_opencv_cameras,
     )
+from .landmarker import LandmarkDataServer
 from .server import ServerMixin
 
 
@@ -34,11 +35,28 @@ class CameraListenerLoop(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
-        while self.keep_running():
-            if cam_socket.poll(100):
-                cam_uid, header = cam_socket.recv_multipart()
-                self.bridge.frame_ready.emit(cam_uid, header)
+        with self.new_exit_stack():
+
+            camera_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
+            landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
+
+            poller = zmq_mgr.get_poller(camera_socket, landmark_socket)
+
+            landmark_server = self.enter_context(LandmarkDataServer())
+
+            while self.keep_running():
+
+                events = dict(poller.poll(200))
+
+                if camera_socket in events:
+                    cam_uid, header = camera_socket.recv_multipart()
+                    self.bridge.frame_ready.emit(cam_uid, header)
+
+                if landmark_socket in events:
+                    cam_uid, header = landmark_socket.recv_multipart()
+                    data = landmark_server.get_result(header)
+                    if data is not None:
+                        print(cam_uid, len(data))
 
         logger.debug('Exiting camera listener')
 
@@ -66,7 +84,7 @@ class SignalBridge(QObject):
 
 class MonitorWindow(QWidget):
 
-    def __init__(self, n_cams=4):
+    def __init__(self, n_cams=3):
         super().__init__()
         self.setWindowTitle('Eyetek Monitor')
         layout = QHBoxLayout(self)

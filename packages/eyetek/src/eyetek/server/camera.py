@@ -13,8 +13,7 @@ from contextlib import contextmanager
 from cv2.videoio_registry import getBackendName
 
 from eyetek.common.multiproc import ZmqProcMethod
-from eyetek.common.shared_mem import ShmBuffer
-from eyetek.common.utils import ExitStackServer
+from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
 
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
 
@@ -25,9 +24,6 @@ logger = logging.getLogger(__name__)
 # camera index (1)
 # backend index (2)
 CAMERA_UID_FORMAT = '<BH'
-
-# timestamp (8)
-CAMERA_FRAME_TIMESTAMP_FORMAT = '<Q'
 
 # buffer index (4)
 # timestamp (8)
@@ -109,90 +105,48 @@ def list_opencv_cameras(filter_dups=True):
     return cameras
 
 
-class ShmCameraBuffer(ShmBuffer):
+class ShmCameraBuffer(ShmRotatingBuffer):
 
-    def __init__(self, **kwargs):
+    FRAME_DTYPE = np.uint8
+
+    def __init__(self, *args, **kwargs):
         kwargs.setdefault('size', DEFAULT_CAMERA_BUFFER_SIZE)
-        super().__init__(**kwargs)
-        self._buf_idx = 0
-
-    def _pack_ts(self, timestamp):
-        return struct.pack(CAMERA_FRAME_TIMESTAMP_FORMAT, timestamp)
+        super().__init__(*args, **kwargs)
 
     def add_frame(self, frame, timestamp):
-        assert isinstance(timestamp, int)
-
-        # Get frame and timestamp bytes
-        ts = self._pack_ts(timestamp)
-        data = frame.flatten().data  # memoryview
-
-        # Check if new data will fit
-        size = len(ts) + len(data)
-        assert size <= self.size
-        if self.size - self._buf_idx < size:
-            # Reset the index; not enough space to fit frame and timestamp
-            self._buf_idx = 0
-
-        # Flash frame and timestamp bytes to buffer
-        i = self._buf_idx
-        self.data.buf[i:i+len(ts)] = ts
-        self.data.buf[i+len(ts):i+size] = data.tobytes()
-
-        # Update index
-        self._buf_idx = i + size
-
-        return i
+        data = frame.flatten().data.tobytes()  # numpy array as bytes
+        return self.append_data(data, timestamp)
 
     def _empty_frame(self, shape):
-        return np.zeros(shape, dtype=np.uint8)
+        return np.zeros(shape, dtype=self.FRAME_DTYPE)
 
     def get_frame(self, i, timestamp, shape, copy=False):
-        assert isinstance(timestamp, int)
-        dtype = np.uint8
 
-        # Verify that timestamps match
-        ts = self._pack_ts(timestamp)
-        buf_ts = self.data.buf[i:i+len(ts)]
-        if ts != buf_ts:
+        size = math.prod(shape)
+        data = self.get_data(i, size, timestamp)
+        if data is None:
             # Return zeros if timestamps don't match
             logger.warning('Timestamp verification failed')
             return self._empty_frame(shape)
 
         # Wrap shared memory into ndarray
-        i = i + len(ts)
-        size = math.prod(shape)
-        buffer = self.data.buf[i:i+size]
-        arr = np.ndarray(shape, dtype=dtype, buffer=buffer)
+        arr = np.ndarray(shape, dtype=self.FRAME_DTYPE, buffer=data)
+
+        # Optional copy
+        arr = arr.copy() if copy else arr
 
         return arr
 
 
-class CameraFrameServer(ExitStackServer):
+class CameraFrameServer(ShmCacheServer):
 
-    def __init__(self):
-        super().__init__()
-        self._shm_cache = {}
+    SHM_BUFFER_CLASS = ShmCameraBuffer
 
-    def start(self):
-        self.start_exit_stack()
+    # def connect_shm(self, shm_id):
+    #     logger.debug('Camera frame server connecting to shared buffer: %s', shm_id)  # noqa: E501
+    #     return super().connect_shm(shm_id)
 
-    def stop(self):
-        self.stop_exit_stack()
-
-    def has_shm(self, shm_id):
-        return shm_id in self._shm_cache
-
-    def get_shm(self, shm_id):
-        return self._shm_cache.get(shm_id, None)
-
-    def connect_shm(self, shm_id):
-
-        logger.debug('Camera frame server connecting to shared buffer: %s', shm_id)  # noqa: E501
-        shm = self.enter_context(ShmCameraBuffer(create=False, name=shm_id))
-        self._shm_cache[shm_id] = shm
-        return shm
-
-    def get_frame(self, header):
+    def get_frame(self, header, copy=False):
 
         # Unpack header
         if isinstance(header, bytes):
@@ -200,14 +154,12 @@ class CameraFrameServer(ExitStackServer):
         shm_id, buf_idx, now, rows, cols, chans = header
 
         # Get shared memory object
-        shm = self.get_shm(shm_id)
-        if shm is None:
-            shm = self.connect_shm(shm_id)
+        shm = self.get_or_connect(shm_id)
 
         # Retrieve frame from memory
         shape = (rows, cols, chans)
         try:
-            frame = shm.get_frame(buf_idx, now, shape)
+            frame = shm.get_frame(buf_idx, now, shape, copy=copy)
         except AttributeError:
             frame = shm._empty_frame(shape)
 
@@ -272,12 +224,12 @@ class CameraWorker(ZmqProcMethod):
 
         socket = zmq_mgr.connect('PUB', CAMERA_SINK_ADDR)
 
-        with ShmCameraBuffer(create=True) as cam_shm:
-            logger.debug('Created new shared buffer for camera: %s', cam_shm.name)  # noqa: E501
+        with ShmCameraBuffer(create=True) as shm:
+            logger.debug('Created shared buffer for camera: %s', shm.name)
 
             # Get shared memory as a Numpy array
-            cam_buf = cam_shm.as_ndarray()
-            assert cam_buf.ndim == 1 and len(cam_buf) == cam_shm.size
+            cam_buf = shm.as_ndarray()
+            assert cam_buf.ndim == 1 and len(cam_buf) == shm.size
             assert cam_buf.dtype == np.uint8
 
             cam_idx = self.cam_info.index
@@ -310,14 +262,13 @@ class CameraWorker(ZmqProcMethod):
 
                     # Capture frame-by-frame
                     ret, frame = cap.read()
-                    now = time.time_ns()  # integer nanoseconds
                     if not ret:
                         # TODO: reconnect? signal to main process to restart?
                         logging.warning(
                             'Could not grab frames from camera %i.%i',
                             backend, cam_idx)
                         read_attempts += 1
-                        if read_attempts > 10:
+                        if read_attempts >= 3:
                             break
                         else:
                             time.sleep(0.5)
@@ -325,14 +276,22 @@ class CameraWorker(ZmqProcMethod):
                     assert frame.dtype == np.uint8 and frame.ndim == 3
                     assert frame.shape[2] < 256
 
-                    # Sanity check that timestamps are unique
+                    # Get a unique timestamp of the frame in milliseconds.
+                    # Note that `time.time` returns the most accurate time
+                    # available according to the docs.
+                    now = int(time.time() * 1000)
+
+                    # Skip frame in the unlikely event that it shares the same
+                    # timestamp as a previous frame. This can cause problems
+                    # downstream.
                     if now == prev_now:
                         logger.warning('Duplicate camera frame timestamp')
+                        continue
                     prev_now = now
 
                     rows, cols, chans = frame.shape
                     try:
-                        buf_idx = cam_shm.add_frame(frame, now)
+                        buf_idx = shm.add_frame(frame, now)
                     except AttributeError:
                         logger.error(
                             'Failed to add camera frame to shared memory')
@@ -340,7 +299,7 @@ class CameraWorker(ZmqProcMethod):
 
                     # Publish frame header to socket
                     header = pack_frame_header(
-                        cam_shm.name, buf_idx, now, rows, cols, chans)
+                        shm.name, buf_idx, now, rows, cols, chans)
                     socket.send_multipart([cam_uid, header])
 
         logger.debug('Exiting camera worker')
@@ -358,7 +317,7 @@ class CameraManager(ZmqProcMethod):
 
         while self.keep_running():
 
-            events = dict(poller.poll(0.1))
+            events = dict(poller.poll(200))
             if sink in events:
                 parts = sink.recv_multipart()
                 pub.send_multipart(parts)
