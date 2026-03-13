@@ -18,13 +18,14 @@ from PySide6.QtGui import (
     QPixmap,
     )
 
-from eyetek.common.multiproc import MainProgram, ZmqProcMethod
+from eyetek.common import BadInput, MainProgram, ZmqProcMethod
 
 from . import __version__
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, list_opencv_cameras
 from .landmarker import LandmarkDataServer, RESULT_TYPE_FACE, RESULT_TYPE_POSE
 from .messages import CameraUid, CameraFrameHeader, LandmarkResultHeader
+from .recorder import OutputRecorder, validate_out_path
 from .server import ServerMixin
 
 
@@ -60,8 +61,6 @@ class CameraListenerLoop(ZmqProcMethod):
 
 
 class CameraLabel(QLabel):
-
-    """GUI‑side label that receives a NumPy frame via a signal."""
 
     pen_face_1 = QPen(QBrush(Qt.GlobalColor.black), 3.5, c=Qt.RoundCap)
     pen_face_2 = QPen(QBrush(Qt.GlobalColor.red), 2, c=Qt.RoundCap)
@@ -237,6 +236,10 @@ class MonitorProgram(ServerMixin, MainProgram):
             action='store_true',
             help='list all available cameras and exit')
         parser.add_argument(
+            '-o', '--out-path',
+            type=str,
+            help='record and save output to a folder')
+        parser.add_argument(
             '-l', '--show-landmarks',
             action='store_true',
             help='display face and pose landmarks')
@@ -258,11 +261,20 @@ class MonitorProgram(ServerMixin, MainProgram):
 
     def run(self, zmq_mgr, args=None):
 
+        # Find and list available cameras
         camera_list = list_opencv_cameras()
         if args.list_cameras:
             for info in camera_list:
                 print(info)
             return
+
+        # Validate output path
+        out_path = args.out_path
+        if out_path:
+            try:
+                out_path = validate_out_path(out_path)
+            except OSError as e:
+                raise BadInput(e)
 
         signal.signal(signal.SIGINT, sigint_handler)
 
@@ -276,6 +288,9 @@ class MonitorProgram(ServerMixin, MainProgram):
 
         self.init_server(zmq_mgr)
         self.start_thread(CameraListenerLoop, bridge=win.bridge)
+
+        if out_path:
+            self.start_proc(OutputRecorder, out_path=out_path)
 
         win.show()
         return app.exec()

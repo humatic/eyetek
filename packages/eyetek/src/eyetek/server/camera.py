@@ -3,12 +3,15 @@ import cv2_enumerate_cameras as cv_enum_cams
 import logging
 import math
 import numpy as np
+import os
 # import rich
+import shutil
 import time
 
 from collections import namedtuple
 from contextlib import contextmanager
 from cv2.videoio_registry import getBackendName
+from tempfile import TemporaryDirectory
 
 from eyetek.common.multiproc import ZmqProcMethod
 from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
@@ -128,10 +131,6 @@ class CameraFrameServer(ShmCacheServer):
 
     SHM_BUFFER_CLASS = ShmCameraBuffer
 
-    # def connect_shm(self, shm_id):
-    #     logger.debug('Camera frame server connecting to shared buffer: %s', shm_id)  # noqa: E501
-    #     return super().connect_shm(shm_id)
-
     def get_frame(self, header, copy=False):
 
         # Unpack header
@@ -170,20 +169,143 @@ def open_camera(index, backend=cv.CAP_ANY):
         # cv.destroyAllWindows()
 
 
-@contextmanager
-def open_video_writer(cap, out_path):
-    if not out_path.endswith('.avi'):
-        out_path += '.avi'
-    width = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
-    fps = int(cap.get(cv.CAP_PROP_FPS))
-    writer = cv.VideoWriter(
-        out_path, cv.VideoWriter_fourcc(*'XVID'), fps, (width, height))
+def rewrite_video(src_path, writer):
+    assert isinstance(src_path, str)
+    assert isinstance(writer, cv.VideoWriter)
+    cap = cv.VideoCapture(src_path)
     try:
-        # Use `writer.write(frame)`
-        yield writer
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            writer.write(frame)
     finally:
-        writer.release()
+        cap.release()
+
+
+class VideoWriter:
+
+    def __init__(
+            self,
+            out_path,
+            width=None,
+            height=None,
+            fps=None,
+            fourcc=None,
+            ):
+        self._out_path = out_path
+        self._width = width    # can be inferred later
+        self._height = height  # can be inferred later
+        self._fps = fps or 30  # note: actual FPS may be unknown at write time
+        self._fourcc = fourcc or self.infer_fourcc(self._out_path)
+        self._writer = None
+        self._ts_arr = []
+
+    def __enter__(self):
+        # VideoWriter lazy loaded
+        return self
+
+    def __exit__(self, *args):
+        if self._writer:
+            self._writer.release()
+
+    @classmethod
+    def infer_fourcc(cls, out_path):
+        if out_path.endswith('.avi'):
+            fourcc = 'XVID'
+        elif out_path.endswith('.mp4'):
+            fourcc = 'mp4v'
+        elif out_path.endswith('.mkv'):
+            # Let's choose to make *.mkv our lossless file format
+            fourcc = 'FFV1'
+        else:
+            raise ValueError('Unabled to infer fourcc string')
+        return fourcc
+
+    def _init_writer(self):
+        """Return new VideoWriter using class members."""
+        return cv.VideoWriter(
+            self._out_path,
+            cv.VideoWriter_fourcc(*self._fourcc),
+            self._fps,
+            (self._width, self._height))
+
+    def write(self, frame, header=None):
+        if not self._writer:
+            self._width = self._width or frame.shape[1]
+            self._height = self._height or frame.shape[0]
+            self._writer = self._init_writer()
+        if header:
+            # Track timestamp for FPS estimation
+            if isinstance(header, bytes):
+                header = CameraFrameHeader.unpack(header)
+            self._ts_arr.append(header.timestamp)
+            # print('true FPS:', self.estimate_fps())
+        self._writer.write(frame)
+
+    @property
+    def out_path(self):
+        return self._out_path
+
+    @property
+    def fps(self):
+        return self._fps
+
+    @property
+    def num_ts(self):
+        return len(self._ts_arr)
+
+    def estimate_fps(self):
+        if len(self._ts_arr) < 2:
+            raise RuntimeError('Two or more timesteps required')
+        # Find mean of time deltas between frames (in ms).
+        # Note: Using median instead of mean to remove outliers might seem
+        # intuitive, it will also likely cause the total length of the video
+        # to be off. This matters when recording simultaneous videos that are
+        # intended to line up.
+        td = np.mean(np.diff(self._ts_arr))
+        return 1000 / td  # frames per second
+
+    def rewrite(self, out_path=None, fps=None, fourcc=None):
+
+        # Close current writer, if any
+        if self._writer:
+            self._writer.release()
+            self._writer = None
+
+        # Resolve new settings (possibly unchanged)
+        out_path = out_path or self._out_path
+        fps = fps or self._fps
+        if not fourcc:
+            # Only infer fourcc if file extension has changed
+            getext = lambda p: os.path.splitext(p)[1].lower()  # noqa: E731
+            if getext(out_path) == getext(self._out_path):
+                fourcc = self._fourcc
+            else:
+                fourcc = self.infer_fourcc(out_path)
+
+        # Apply new settings
+        src_path = self._out_path
+        self._out_path = out_path
+        self._fps = fps
+        self._fourcc = fourcc
+        logger.debug(
+            'New settings: path=%s, fps=%0.2f, fourcc=%s',
+            self._out_path, self._fps, self._fourcc)
+
+        # Nothing more to do if there's no file yet
+        if not os.path.isfile(src_path):
+            return
+
+        with TemporaryDirectory() as tmp_dir:
+
+            # Move current video file to a temp file
+            tmp_path = os.path.join(tmp_dir, os.path.basename(src_path))
+            shutil.move(src_path, tmp_path)
+
+            # Rewrite old video using new settings
+            self._writer = self._init_writer()
+            rewrite_video(tmp_path, self._writer)
 
 
 class CameraWorker(ZmqProcMethod):
@@ -222,7 +344,7 @@ class CameraWorker(ZmqProcMethod):
                 cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*'MJPG'))
                 cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
                 cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
-                cap.set(cv.CAP_PROP_FPS, 30)
+                cap.set(cv.CAP_PROP_FPS, 30)  # note: fps may not be respected
 
                 W = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
                 H = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))

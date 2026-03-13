@@ -250,7 +250,6 @@ class LandmarkWorker(ZmqProcMethod):
 
                     # Receive latest camera frame message
                     cam_uid, header = cam_socket.recv_multipart()
-                    # cam_uid = unpack_camera_uid(cam_uid)
                     header = CameraFrameHeader.unpack(header)
 
                     # Get frame timestamp in milliseconds
