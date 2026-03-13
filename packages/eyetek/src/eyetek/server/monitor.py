@@ -10,7 +10,7 @@ import time
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout, QWidget
 from PySide6.QtGui import (
-    # QBrush,
+    QBrush,
     # QColor,
     QImage,
     QPainter,
@@ -60,16 +60,26 @@ class CameraListenerLoop(ZmqProcMethod):
 
 
 class CameraLabel(QLabel):
+
     """GUI‑side label that receives a NumPy frame via a signal."""
 
-    def __init__(self):
+    pen_face_1 = QPen(QBrush(Qt.GlobalColor.black), 3.5, c=Qt.RoundCap)
+    pen_face_2 = QPen(QBrush(Qt.GlobalColor.red), 2, c=Qt.RoundCap)
+    pen_pose_1 = QPen(QBrush(Qt.GlobalColor.black), 7, c=Qt.RoundCap)
+    pen_pose_2 = QPen(QBrush(Qt.GlobalColor.green), 5, c=Qt.RoundCap)
+
+    def __init__(self, show_face=False, show_pose=False):
         super().__init__()
         self.setAlignment(Qt.AlignCenter)
+        self.show_face = show_face
+        self.show_pose = show_pose
+
         self._frame = (None, None)
         self._face_result = (None, None)
         self._pose_result = (None, None)
         self._t = 0
         self._td = 1/30  # 30Hz
+        self._max_header_td = 100  # ms
 
     def set_frame(self, frame, header):
         self._frame = (frame, header)
@@ -92,16 +102,20 @@ class CameraLabel(QLabel):
     def _headers_are_close(self, h1, h2):
         if None in (h1, h2):
             return False
-        return abs(h1.timestamp - h2.timestamp) < 200
+        return abs(h1.timestamp - h2.timestamp) < self._max_header_td
 
     def _draw_face_landmarks(self, painter, w, h):
         result, header = self._face_result
         landmarks, blendshapes, transforms = result
 
         painter.save()
-        pen = QPen(Qt.GlobalColor.red, 4)
-        painter.setPen(pen)
+
+        painter.setPen(self.pen_face_1)
         painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+
+        painter.setPen(self.pen_face_2)
+        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+
         painter.restore()
 
     def _draw_pose_landmarks(self, painter, w, h):
@@ -109,9 +123,13 @@ class CameraLabel(QLabel):
         landmarks, world_landmarks = result
 
         painter.save()
-        pen = QPen(Qt.GlobalColor.green, 8)
-        painter.setPen(pen)
+
+        painter.setPen(self.pen_pose_1)
         painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+
+        painter.setPen(self.pen_pose_2)
+        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+
         painter.restore()
 
     def _draw(self):
@@ -125,13 +143,13 @@ class CameraLabel(QLabel):
 
         # Try drawing landmarks
         with QPainter(img) as painter:
-            # painter.save()
-            # painter.scale(1/w, 1/h)
+            painter.setRenderHint(QPainter.Antialiasing)
             if self._headers_are_close(frame_header, self._face_result[1]):
-                self._draw_face_landmarks(painter, w, h)
+                if self.show_face:
+                    self._draw_face_landmarks(painter, w, h)
             if self._headers_are_close(frame_header, self._pose_result[1]):
-                self._draw_pose_landmarks(painter, w, h)
-            # painter.restore()
+                if self.show_pose:
+                    self._draw_pose_landmarks(painter, w, h)
 
         self.setPixmap(QPixmap.fromImage(img).scaled(
             self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -145,8 +163,11 @@ class SignalBridge(QObject):
 
 class MonitorWindow(QWidget):
 
-    def __init__(self, n_cams=3):
+    def __init__(self, show_face=False, show_pose=False, n_cams=3):
         super().__init__()
+        # self.show_face = show_face
+        # self.show_pose = show_pose
+
         self.setWindowTitle('Eyetek Monitor')
         layout = QHBoxLayout(self)
 
@@ -155,7 +176,7 @@ class MonitorWindow(QWidget):
 
         self.labels = []
         for i in range(n_cams):
-            label = CameraLabel()
+            label = CameraLabel(show_face=show_face, show_pose=show_pose)
             layout.addWidget(label)
             self.labels.append(label)
 
@@ -216,6 +237,18 @@ class MonitorProgram(ServerMixin, MainProgram):
             action='store_true',
             help='list all available cameras and exit')
         parser.add_argument(
+            '-l', '--show-landmarks',
+            action='store_true',
+            help='display face and pose landmarks')
+        parser.add_argument(
+            '--show-face',
+            action='store_true',
+            help='display face landmarks')
+        parser.add_argument(
+            '--show-pose',
+            action='store_true',
+            help='display pose landmarks')
+        parser.add_argument(
             '-v', '--verbose',
             action='store_true',
             help='enable verbose output')
@@ -225,15 +258,20 @@ class MonitorProgram(ServerMixin, MainProgram):
 
     def run(self, zmq_mgr, args=None):
 
+        camera_list = list_opencv_cameras()
         if args.list_cameras:
-            for info in list_opencv_cameras():
+            for info in camera_list:
                 print(info)
             return
 
         signal.signal(signal.SIGINT, sigint_handler)
 
         app = QApplication([])
-        win = MonitorWindow()
+        win = MonitorWindow(
+            show_face=(args.show_landmarks or args.show_face),
+            show_pose=(args.show_landmarks or args.show_pose),
+            n_cams=len(camera_list),
+            )
         win.resize(800, 400)
 
         self.init_server(zmq_mgr)
