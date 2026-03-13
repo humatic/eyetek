@@ -1,9 +1,14 @@
 import logging
+import os
 
 from contextlib import contextmanager, ExitStack
 
 
 logger = logging.getLogger(__name__)
+
+
+def abspath(path):
+    return os.path.abspath(os.path.expanduser(path))
 
 
 def keep_running(stop_event):
