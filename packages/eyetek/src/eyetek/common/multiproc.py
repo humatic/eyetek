@@ -2,7 +2,6 @@ import logging
 import multiprocessing as mp
 import rich
 import signal
-# import sys
 import threading
 import zmq
 

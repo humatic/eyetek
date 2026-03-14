@@ -19,9 +19,7 @@ def keep_running(stop_event):
     False if it has been triggered. The event can be None, in which case
     always return True.
     """
-    if stop_event and stop_event.is_set():
-        return False
-    return True
+    return not (stop_event and stop_event.is_set())
 
 
 class ExitStackServer:
