@@ -1,7 +1,7 @@
 import logging
 import zmq
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager
 
 from .utils import ExitStackServer
 
