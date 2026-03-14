@@ -4,7 +4,7 @@ import multiprocessing as mp
 # import rich
 import sys
 
-from eyetek.common.multiproc import MainProgram
+from eyetek.common import MainProgram
 
 from .addresses import SINGLETON_PORT
 from .camera import (

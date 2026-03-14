@@ -11,8 +11,7 @@ from collections import namedtuple
 from contextlib import contextmanager
 from cv2.videoio_registry import getBackendName
 
-from eyetek.common.multiproc import ZmqProcMethod
-from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
+from eyetek.common import ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod
 
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
 from .messages import CameraUid, CameraFrameHeader

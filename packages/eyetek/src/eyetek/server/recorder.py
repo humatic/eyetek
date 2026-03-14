@@ -131,7 +131,7 @@ class OutputRecorder(ZmqProcMethod):
                 if landmark_socket in events:
                     cam_uid, header = landmark_socket.recv_multipart()
                     header = LandmarkResultHeader.unpack(header)
-                    result = landmark_server.get_result(header)
+                    result = landmark_server.get_result(header, copy=True)
                     if result is not None:
                         np_writer = self._get_np_writer(cam_uid)
                         prefix = header.result_type_label

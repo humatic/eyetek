@@ -6,8 +6,7 @@ import time
 
 from queue import Queue, Empty
 
-from eyetek.common.multiproc import ZmqProcMethod
-from eyetek.common.shared_mem import ShmRotatingBuffer, ShmCacheServer
+from eyetek.common import ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod
 
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer
