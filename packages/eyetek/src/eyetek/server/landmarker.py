@@ -22,14 +22,13 @@ from .mediapipe import (
     FACE_RESULT_SIZE_IN_BYTES,
     POSE_RESULT_SIZE_IN_BYTES,
     )
-from .messages import CameraFrameHeader, LandmarkResultHeader
+from .messages import (
+    CameraFrameHeader,
+    LandmarkResultHeader,
+    )
 
 
 logger = logging.getLogger(__name__)
-
-
-RESULT_TYPE_FACE = 1
-RESULT_TYPE_POSE = 2
 
 
 DEFAULT_LANDMARK_BUFFER_SIZE = 100 * (
@@ -61,14 +60,16 @@ class CameraLandmarkers:
         face_marker = None
         if self.face:
             def callback(*args):
-                self._callback(RESULT_TYPE_FACE, cam_uid, *args)
+                result_type = LandmarkResultHeader.RESULT_TYPE_FACE
+                self._callback(result_type, cam_uid, *args)
             # Note: landmarker.__enter__() returns self
             face_marker = get_face_landmarker(callback).__enter__()
 
         pose_marker = None
         if self.pose:
             def callback(*args):
-                self._callback(RESULT_TYPE_POSE, cam_uid, *args)
+                result_type = LandmarkResultHeader.RESULT_TYPE_POSE
+                self._callback(result_type, cam_uid, *args)
             # Note: landmarker.__enter__() returns self
             pose_marker = get_pose_landmarker(callback).__enter__()
 
@@ -125,9 +126,9 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
     def add_result(self, result_type, result, timestamp):
 
         # Get result as byte string
-        if result_type == RESULT_TYPE_FACE:
+        if result_type == LandmarkResultHeader.RESULT_TYPE_FACE:
             data = face_result_to_bytes(result)
-        elif result_type == RESULT_TYPE_POSE:
+        elif result_type == LandmarkResultHeader.RESULT_TYPE_POSE:
             data = pose_result_to_bytes(result)
         else:
             raise ValueError('Unexpected result type')
@@ -140,7 +141,6 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
         buf_idx = header.buf_idx
         timestamp = header.timestamp
         size = header.size
-        result_type = header.result_type
 
         # Skip retrieval if result is known to be empty
         if not size:
@@ -157,9 +157,9 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
             return None
 
         # Get data as numpy arrays
-        if result_type == RESULT_TYPE_FACE:
+        if header.is_face_result:
             return bytes_to_face_result_np(data, copy=copy)
-        elif result_type == RESULT_TYPE_POSE:
+        elif header.is_pose_result:
             return bytes_to_pose_result_np(data, copy=copy)
         else:
             raise ValueError('Unexpected result type')

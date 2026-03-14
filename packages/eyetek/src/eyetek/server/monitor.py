@@ -23,7 +23,7 @@ from eyetek.common import BadInput, MainProgram, ZmqProcMethod
 from . import __version__
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, list_opencv_cameras
-from .landmarker import LandmarkDataServer, RESULT_TYPE_FACE, RESULT_TYPE_POSE
+from .landmarker import LandmarkDataServer
 from .messages import CameraUid, CameraFrameHeader, LandmarkResultHeader
 from .recorder import OutputRecorder, validate_out_path
 from .server import ServerMixin
@@ -216,9 +216,9 @@ class MonitorWindow(QWidget):
             header = LandmarkResultHeader.unpack(header)
             result = self.landmark_server.get_result(header, copy=True)
             if result is not None:
-                if header.result_type == RESULT_TYPE_FACE:
+                if header.is_face_result:
                     label.set_face_result(result, header)
-                elif header.result_type == RESULT_TYPE_POSE:
+                elif header.is_pose_result:
                     label.set_pose_result(result, header)
 
 

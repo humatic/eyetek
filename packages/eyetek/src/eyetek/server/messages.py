@@ -81,6 +81,13 @@ class LandmarkResultHeader(NamedTuple):
     # result type (1)
     PACK_FORMAT = '<IQIB'
 
+    RESULT_TYPE_FACE = 1
+    RESULT_TYPE_POSE = 2
+    RESULT_TYPE_LABELS = {
+        RESULT_TYPE_FACE: 'face',
+        RESULT_TYPE_POSE: 'pose',
+        }
+
     def pack(self):
         buf = struct.pack(
             self.PACK_FORMAT,
@@ -106,3 +113,15 @@ class LandmarkResultHeader(NamedTuple):
             size=size,
             result_type=result_type,
             )
+
+    @property
+    def result_type_label(self):
+        return self.RESULT_TYPE_LABELS[self.result_type]
+
+    @property
+    def is_face_result(self):
+        return self.result_type == self.RESULT_TYPE_FACE
+
+    @property
+    def is_pose_result(self):
+        return self.result_type == self.RESULT_TYPE_POSE
