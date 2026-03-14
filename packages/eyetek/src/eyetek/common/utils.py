@@ -1,4 +1,6 @@
+import json
 import logging
+import numpy as np
 import os
 
 from contextlib import contextmanager, ExitStack
@@ -60,3 +62,26 @@ class ExitStackServer:
         if not self._stack:
             raise RuntimeError('Exit stack server not yet started')
         return self._stack.enter_context(obj)
+
+
+def np_save(path, extra=None, compress=False, **kwargs):
+    if extra is not None:
+        kwargs['extra'] = json.dumps(extra)
+    # Open file manually to preserve file extension
+    with open(path, 'wb') as f:
+        if compress:
+            np.savez_compressed(f, **kwargs)
+        else:
+            np.savez(f, **kwargs)
+
+
+def np_load(path, as_dict=True, allow_pickle=False):
+    data = np.load(path, allow_pickle=allow_pickle)
+    k = 'extra'
+    extra = data.get(k, None)
+    if as_dict:
+        data = dict(data)
+        data.pop(k, None)
+    if extra:
+        extra = json.loads(extra.item())
+    return data, extra
