@@ -1,5 +1,6 @@
 import cv2 as cv
 import cv2_enumerate_cameras as cv_enum_cams
+import json
 import logging
 import math
 import numpy as np
@@ -92,6 +93,12 @@ def list_opencv_cameras(filter_dups=True):
         cameras = list(filter(filter_, cameras))
 
     return cameras
+
+
+def save_camera_list(path):
+    cameras = [info._asdict() for info in list_opencv_cameras()]
+    with open(path, 'w') as f:
+        json.dump(cameras, f, indent=2)
 
 
 class ShmCameraBuffer(ShmRotatingBuffer):

@@ -6,7 +6,7 @@ import os
 
 from eyetek.common import ZmqProcMethod, abspath
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
-from .camera import CameraFrameServer, VideoWriter
+from .camera import CameraFrameServer, VideoWriter, save_camera_list
 from .landmarker import LandmarkDataServer
 from .messages import CameraUid, CameraFrameHeader
 
@@ -14,7 +14,7 @@ from .messages import CameraUid, CameraFrameHeader
 logger = logging.getLogger(__name__)
 
 
-def validate_out_path(out_path):
+def validate_out_path(out_path, exist_ok=False):
 
     # Normalize path
     path = abspath(out_path)
@@ -23,7 +23,7 @@ def validate_out_path(out_path):
     if os.path.exists(path):
         if not os.path.isdir(path):
             raise OSError(f'Output path must be a directory: {out_path}')
-        if os.listdir(path):
+        if os.listdir(path) and not exist_ok:
             raise OSError(f'Output directory must be empty: {out_path}')
     else:
         # Otherwise, parent directory must exist
@@ -38,7 +38,7 @@ class OutputRecorder(ZmqProcMethod):
 
     def __init__(self, *args, out_path=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.out_path = validate_out_path(out_path)
+        self.out_path = validate_out_path(out_path, exist_ok=True)
         self._cam_writers = {}
 
         # Min frames required to estimate true fps and rewrite video file
@@ -96,6 +96,9 @@ class OutputRecorder(ZmqProcMethod):
 
         logger.info('Recording output to: %s', self.out_path)
         os.makedirs(self.out_path, exist_ok=True)
+
+        # Save camera list to JSON file
+        save_camera_list(os.path.join(self.out_path, 'cameras.json'))
 
         with self.new_exit_stack():
 

@@ -240,6 +240,10 @@ class MonitorProgram(ServerMixin, MainProgram):
             type=str,
             help='record and save output to a folder')
         parser.add_argument(
+            '--overwrite',
+            action='store_true',
+            help='overwrite any pre-existing output')
+        parser.add_argument(
             '-l', '--show-landmarks',
             action='store_true',
             help='display face and pose landmarks')
@@ -272,7 +276,7 @@ class MonitorProgram(ServerMixin, MainProgram):
         out_path = args.out_path
         if out_path:
             try:
-                out_path = validate_out_path(out_path)
+                out_path = validate_out_path(out_path, exist_ok=args.overwrite)
             except OSError as e:
                 raise BadInput(e)
 
