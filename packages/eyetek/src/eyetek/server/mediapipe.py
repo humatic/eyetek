@@ -2,7 +2,7 @@ import cv2 as cv
 import mediapipe as mp
 import numpy as np
 
-from eyetek.sandbox.assets import get_asset_path
+from .assets import get_mediapipe_model_path
 
 
 BaseOptions = mp.tasks.BaseOptions
@@ -95,7 +95,7 @@ def get_face_landmarker(result_callback):
     https://ai.google.dev/edge/api/mediapipe/python/mp/tasks/vision/FaceLandmarker
     """
 
-    model_path = get_asset_path('face_landmarker.task')
+    model_path = get_mediapipe_model_path('face_landmarker.task')
     options = FaceLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
         running_mode=VisionRunningMode.LIVE_STREAM,
@@ -112,7 +112,7 @@ def get_pose_landmarker(result_callback):
     https://ai.google.dev/edge/api/mediapipe/python/mp/tasks/vision/PoseLandmarker
     """
 
-    model_path = get_asset_path('pose_landmarker.task')
+    model_path = get_mediapipe_model_path('pose_landmarker_lite.task')
     options = PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
         running_mode=VisionRunningMode.LIVE_STREAM,
