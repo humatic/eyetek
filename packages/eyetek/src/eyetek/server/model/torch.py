@@ -1,7 +1,9 @@
 import json
+import numpy as np
 import os
 import rich
 import torch
+import torch.nn as nn
 
 from contextlib import ExitStack
 from torch import optim
@@ -379,6 +381,22 @@ def unfreeze_params(mod):
             param.requires_grad = True
 
 
+def change_model_class(model_path, model_cls, target_cls):
+    """
+    Attempt to convert a model of a given class into one of a target class.
+    """
+
+    # Load base model onto CPU
+    base_model = model_cls.load(model_path, device=torch.device('cpu'))
+    base_kwargs = base_model.model_kwargs
+
+    # Instantiate target model and transfer weights
+    model = target_cls(**base_kwargs)
+    model.load_state_dict(base_model.state_dict())
+
+    return model
+
+
 class TensorMap:
 
     """
@@ -436,3 +454,20 @@ class TensorMap:
             self.set(i, value)
         assert self.find(value) == i
         return i
+
+
+class SoftClamp(nn.Module):
+
+    def __init__(self, min_, max_, temp=1):
+        super().__init__()
+        assert min_ <= max_
+        self.register_buffer('a', max_ - min_)
+        self.register_buffer('b', min_)
+
+        # Optional temperature to facilitate slower or faster learning.
+        # Larger temps will flatten the sigmoid, slowing down learning.
+        assert temp > 0
+        self.register_buffer('temp', temp)
+
+    def forward(self, x):
+        return torch.sigmoid(x / self.temp) * self.a + self.b

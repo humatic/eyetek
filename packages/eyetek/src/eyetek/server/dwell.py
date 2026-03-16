@@ -1,87 +1,25 @@
 import numpy as np
-import rich  # noqa: F401
 import time
 import torch
 import uuid
-# import torch.nn.functional as F
 
-from collections import namedtuple
-from ..utils import EWA
+from typing import NamedTuple
 
 
-# class RollingMedian2:
-
-#     def __init__(self, size, limit=2.0):
-#         self.limit = limit
-
-#         # Rolling buffer of shape [N, (t, x1, x2, ...)]
-#         self._buf = torch.zeros(0, 1+size, dtype=torch.float32)
-
-#     def __call__(self, x):
-
-#         # Time of new event
-#         t = time.perf_counter()
-#         t_min = t - self.limit
-
-#         # Form tensor from incoming event
-#         row = torch.tensor([t, *x])
-
-#         # Grow the buffer until events begin to expire
-#         expired = self._buf[:, 0] < t_min
-#         arg = torch.argwhere(expired)
-#         if len(arg):
-#             # Overwrite expired index with new row
-#             i = arg[0]
-#             self._buf[i] = row
-#             expired[i] = False
-#         else:
-#             # There are no expired indices, so grow buffer
-#             self._buf = torch.cat([self._buf, row.unsqueeze(0)], 0)
-#             expired = F.pad(expired, (0, 1), value=False)
-
-#         # Extract values within window time length
-#         window = self._buf[~expired, 1:]
-#         n = len(window)
-
-#         # Find median values and mean L1 error
-#         med = torch.median(window, 0).values
-#         err = (window - med).abs().mean()
-
-#         return med, err, n
+DEFAULT_DWELL_TIME = 2.5
+DEFAULT_ERR_THRESH = 0.2
+DEFAULT_RESET_TIME = 0.3
+DEFAULT_E_ALPHA = 1.0
+DEFAULT_E_BETA = 0.1
 
 
-# class RollingMedian3:
+class DwellData(NamedTuple):
 
-#     def __init__(self, size, limit=2.0):
-#         self.limit = limit
-
-#         # Rolling buffer of shape [N, (t, x1, x2, ...)]
-#         self._buf = torch.zeros(0, 1+size, dtype=torch.float32)
-
-#     def __call__(self, x):
-
-#         # Time of new event
-#         t = time.perf_counter()
-#         t_min = t - self.limit
-
-#         # Exclude stale entries
-#         buf = self._buf
-#         for i, row in enumerate(buf):
-#             if t_min <= row[0]:
-#                 # Row timestamp is within window
-#                 buf = buf[i:]
-#                 break
-
-#         # Insert new row from incoming event
-#         row = torch.tensor([t, *x])
-#         self._buf = torch.cat([buf, row.unsqueeze(0)], 0)
-
-#         # Find median values and mean L1 error
-#         n = len(self._buf)
-#         med = torch.median(self._buf, 0).values
-#         err = (self._buf - med).abs().mean()
-
-#         return med, err, n
+    loc: float
+    err: float
+    n: int
+    act: float
+    uid: str | None
 
 
 class RollingMedianAlt:
@@ -192,14 +130,21 @@ class RollingMedian:
         return med, err, n
 
 
-DwellData = namedtuple('DwellData', ['loc', 'err', 'n', 'act', 'uid'])
+class EWMA:
 
+    """Exponentially weighted moving average."""
 
-DEFAULT_DWELL_TIME = 2.5
-DEFAULT_ERR_THRESH = 0.2
-DEFAULT_RESET_TIME = 0.3
-DEFAULT_E_ALPHA = 1.0
-DEFAULT_E_BETA = 0.1
+    def __init__(self, alpha):
+        assert 0 < alpha and alpha < 1
+        self.alpha = alpha
+        self.value = None
+
+    def report(self, value):
+        if self.value is None:
+            self.value = value
+        else:
+            self.value = self.alpha * value + (1 - self.alpha) * self.value
+        return self.value
 
 
 class DwellFilter:
@@ -223,7 +168,7 @@ class DwellFilter:
 
         # For tracking typical time delta between events
         self._prev_t = time.perf_counter()
-        self._dt_ewa = EWA(0.2)
+        self._dt_ewa = EWMA(0.2)
         self._dt_ewa_warmup = 0
 
         # Exponential factor inversely related to dwell time
@@ -294,44 +239,3 @@ class DwellFilter:
         uid = self._handle_act(act)
 
         return DwellData(loc=loc, err=err, n=n, act=act, uid=uid)
-
-
-def main_test():
-
-    T = torch.linspace(0, 10, 1000)
-    dt = float(T[1] - T[0])
-    X = 0.1*T**2 - T
-    X += torch.cos(7*T)
-    X += 0.5*torch.sin(50*T)
-    X = 2 + X / (1 + 0.01*torch.exp(T))
-    X += 0.02*torch.randn_like(X)  # noise
-
-    # Random outliers
-    _ratio = 0.1
-    I = torch.randperm(len(T))[:int(len(T)*_ratio)]
-    X[I] += 0.8 * torch.randn_like(I, dtype=X.dtype)
-
-    X = torch.stack([X, X+1], 1)
-
-    f = DwellFilter()
-
-    perf = 0
-    perf_i = 0
-
-    for i, t, x in zip(range(len(T)), T, X):
-        time.sleep(dt)
-
-        _t1 = time.perf_counter()
-        dwell = f(x)
-        _t2 = time.perf_counter()
-
-        print(dwell)
-
-        perf += _t2 - _t1
-        perf_i += 1
-
-    print(perf / perf_i)
-
-
-if __name__ == '__main__':
-    main_test()

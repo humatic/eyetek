@@ -2,14 +2,12 @@ import json
 import numpy as np
 import os
 import rich
-import time
 import torch
-import uuid
 
-from operator import itemgetter
-from torch.utils.data import DataLoader as TorchDataLoader
+from .intrinsics import SystemIntrinsics
 
-from ..utils import INCH_TO_CM, get_camera_specs
+
+INCH_TO_CM = 1 / 2.54
 
 
 def extract_blendshapes(blendshapes):
@@ -37,200 +35,6 @@ def extract_blendshapes(blendshapes):
     if blendshapes.ndim == 2:
         return blendshapes[:, idx]
     return blendshapes[idx]
-
-
-def unpack_camera_result(result):
-
-    landmarks = result.face_landmarks[0]
-    landmarks = np.array([[p.x, p.y, p.z] for p in landmarks])
-
-    blendshapes = result.face_blendshapes[0]
-    blendshapes = np.array([x.score for x in blendshapes])
-
-    transforms = result.facial_transformation_matrixes[0]
-
-    return landmarks, blendshapes, transforms
-
-
-def save_recording(file_path, results, meta):
-
-    # Sort results
-    results = sorted(results.items(), key=itemgetter(0))
-
-    data = []
-    blendshape_names = None
-    for t, d in results:
-        if ('face_result' not in d) or ('target' not in d):
-            continue
-
-        result = d['face_result']
-        try:
-            landmarks, blendshapes, transforms = unpack_camera_result(result)
-        except IndexError:
-            continue
-
-        if blendshape_names is None:
-            blendshape_names = tuple(
-                x.category_name for x in result.face_blendshapes[0])
-
-        image_dims = d['face_image_shape'][-2::-1]  # (width, height) pair
-
-        data.append((
-            t,
-            d['target'],
-            d['origin'],
-            d['moving'],
-            landmarks,
-            blendshapes,
-            transforms,
-            image_dims,
-            ))
-
-    # Stack into numpy arrays
-    data = [np.stack(arr) for arr in zip(*data)]
-
-    # Convert meta info to JSON to avoid using pickle
-    rich.print(meta)
-    meta['blendshapes'] = blendshape_names
-    meta = json.dumps(meta)
-
-    # Save to a compressed numpy file
-    kwargs = {
-        'timestamps':  data[0],
-        'targets':     data[1],
-        'origins':     data[2],
-        'moving':      data[3],
-        'landmarks':   data[4],
-        'blendshapes': data[5],
-        'transforms':  data[6],
-        'image_dims':  data[7],
-        'meta':        meta,
-        'uid':         uuid.uuid4().hex,
-        'created':     int(time.time() * 1000),
-        }
-    np.savez_compressed(file_path, **kwargs)
-    print(f'Saved results to: {file_path}')
-
-
-class IdxLookup:
-
-    def __init__(self):
-        self._map = dict()
-        self._idx = 0
-
-    def __len__(self):
-        return len(self._map)
-
-    def __getitem__(self, t):
-        i = self._map.get(t, None)
-        if i is None:
-            i = self._idx
-            self._map[t] = i
-            self._idx += 1
-        return i
-
-
-class RunInfo:
-
-    """
-    Basically a lookup table that can be used to retrieve arbitrary data
-    related to specific runs.
-    """
-
-    def __init__(self):
-        self._meta = {}
-        self._run_lookup = IdxLookup()  # run (uuid) -> run (int)
-        self._run_to_cam = {}  # run (int) -> camera (str)
-        self._screen_dims = {}  # run (int) -> screen dims (float, float)
-        self._compiled = False
-
-    def get_run_id(self, data):
-        self.assert_compiled()
-        uid = data['uid']
-        run_id = self._run_lookup[uid]
-        return run_id
-
-    def register(self, data):
-
-        if self._compiled:
-            raise RuntimeError('Already compiled')
-
-        # Save meta info
-        uid = data['uid']
-        meta = data['meta']
-        self._meta[uid] = meta
-
-        # Get a unique integer ID for the run
-        run_id = self._run_lookup[uid]
-
-        # The platform ID produced by the camera thread is the closest
-        # thing we currently have for uniquely identifying the camera
-        cam_uid = meta['platform']['id']
-        self._run_to_cam[run_id] = cam_uid
-
-        # Physical screen dimensions (width, height) in centimeters per run.
-        # Note that depending on what information the underlying system
-        # provides the value for `physicalSize` might not be entirely accurate.
-        self._screen_dims[run_id] = get_screen_dims(meta)
-
-        return run_id
-
-    def compile(self):
-        self._compiled = True
-
-        # Turn run-to-screen-dim map into a tensor
-        x = torch.empty((len(self._run_lookup), 2), dtype=torch.float32)
-        x[:] = -1
-        for run_id, (win_w, win_h) in self._screen_dims.items():
-            x[run_id, 0] = win_w
-            x[run_id, 1] = win_h
-        self._screen_dims = x
-
-    def assert_compiled(self):
-        if not self._compiled:
-            raise RuntimeError('RunInfo not compiled')
-
-    def get_cameras(self):
-        self.assert_compiled()
-
-        # Cameras is a dict mapping all run_ids (int) to cam_ids (str)
-        cameras = dict(self._run_to_cam)
-
-        # Read known camera specs from built-in JSON file
-        camera_specs = get_camera_specs()
-
-        return cameras, camera_specs
-
-    def get_screen_dims(self, run_ids):
-        self.assert_compiled()
-        return self._screen_dims[run_ids]
-
-
-class DataLoader(TorchDataLoader):
-
-    KEYS = (
-        'targets',
-        'landmarks',
-        'blendshapes',
-        'transforms',
-        'image_dims',
-        'screen_dims',
-        'run_ids',
-        'bin_ids',
-        )
-
-    def __iter__(self):
-        for tup in super().__iter__():
-            yield dict(zip(self.KEYS, tup))
-
-    def get_full_data(self):
-        data = {}
-        for d in self:
-            for k, v in d.items():
-                data.setdefault(k, []).append(v)
-        for k in data.keys():
-            data[k] = torch.concat(data[k], 0)
-        return data
 
 
 def validate_raw_data_paths(paths):
@@ -273,6 +77,24 @@ def load_raw_data(data_paths, data_filter=None):
     return data
 
 
+class IdxLookup:
+
+    def __init__(self):
+        self._map = dict()
+        self._idx = 0
+
+    def __len__(self):
+        return len(self._map)
+
+    def __getitem__(self, t):
+        i = self._map.get(t, None)
+        if i is None:
+            i = self._idx
+            self._map[t] = i
+            self._idx += 1
+        return i
+
+
 def prep_input_data(
         raw_data,
         run_ids=None,
@@ -281,7 +103,7 @@ def prep_input_data(
         ):
 
     if run_ids is None:
-        # Generate run_id list on the fly
+        # Generate dummy run_id list on the fly
         lookup = IdxLookup()  # throw-away lookup
         run_ids = [lookup[d['uid']] for d in raw_data]
 
@@ -408,96 +230,173 @@ def get_target_bins(targets, bin_count=None):
     return bin_ids
 
 
-class Database:
+class DictDataLoader(torch.utils.data.DataLoader):
 
-    def __init__(
+    def __init__(self, dataset, **kwargs):
+        super().__init__(dataset, **kwargs)
+        _dataset = self.dataset
+        if isinstance(_dataset, torch.utils.data.dataset.Subset):
+            _dataset = _dataset.dataset
+        assert hasattr(_dataset, 'KEYS')
+        self._keys = _dataset.KEYS
+
+    def __iter__(self):
+        for tup in super().__iter__():
+            yield dict(zip(self._keys, tup))
+
+
+class DataSplitter:
+
+    def __init__(self, split_ratio=0.75, random_split=True):
+        self.split_ratio = split_ratio
+        self.random_split = random_split
+
+    def __call__(self, size):
+        indices = np.arange(size)
+        ratio = self.split_ratio
+        train_size = int(ratio * size)
+        train_mask = np.zeros(size, dtype=bool)
+        if self.random_split:
+            idx = np.random.choice(indices, size=train_size, replace=False)
+            train_mask[idx] = True
+        else:
+            train_mask[:train_size] = True
+
+        assert train_mask.sum() == train_size
+
+        return train_mask
+
+
+class ModelDataset(torch.utils.data.TensorDataset):
+
+    KEYS = (
+        'targets',
+        'landmarks',
+        'blendshapes',
+        'transforms',
+        'image_dims',
+        'screen_dims',
+        'run_ids',
+        'bin_ids',
+        )
+
+    def __init__(self, tensors):
+        super().__init__(*tensors)
+
+        # Map to quickly retrieve column index for key
+        self._key_to_col = {k: i for i, k in enumerate(self.KEYS)}
+
+    def get_column(self, key):
+        i = self._key_to_col[key]
+        return self.tensors[i]
+
+    def get_column_index(self, key):
+        return self._key_to_col[key]
+
+
+class BaseDataManager:
+
+    def __init__(self, model):
+
+        # Parent model
+        self._model = model
+
+    def get_data_splitter(self, **kwargs):
+        return DataSplitter(**kwargs)
+
+    def get_train_mask(self, size, **kwargs):
+        split = self.get_data_splitter(**kwargs)
+        train_mask = split(size)
+        return train_mask
+
+    def init_data_loader(self, *args, **kwargs):
+        return DictDataLoader(*args, **kwargs)
+
+    def get_data_loaders(self, **kwargs):
+        raise NotImplementedError
+
+    def get_full_data_loader(self, **kwargs):
+        raise NotImplementedError
+
+
+class ModelDataManager(BaseDataManager):
+
+    ModelDataset = ModelDataset
+
+    def load_data(
             self,
-            *paths,
+            data_paths=None,
             data_filter=None,
-            target_bin_count=10,
             include_transit=False,
+            target_bins=None,
+            update_default_run_id=True,
             ):
-        self._data_paths = validate_raw_data_paths(paths)
-        self._data_filter = data_filter
-        self._target_bin_count = target_bin_count
-        self._include_transit = include_transit
-        self.run_info = RunInfo()
-        self._raw_data = None
 
-    def _load_raw_data(self):
+        if not data_paths:
+            raise ValueError('Data paths required')
 
-        # Load and register data only once
-        if self._raw_data is not None:
-            return self._raw_data
+        rich.print('Data paths:', data_paths)
+        rich.print('Data filter:', bool(data_filter))
+        rich.print('Include transit:', bool(include_transit))
 
-        # Load data from file
-        self._raw_data = load_raw_data(
-            self._data_paths, data_filter=self._data_filter)
+        # Load data
+        data_paths = validate_raw_data_paths(data_paths)
+        raw_data = load_raw_data(data_paths, data_filter=data_filter)
 
-        return self._raw_data
+        # Register runs and cameras with intrinsics module
+        system = self._model.system
+        assert isinstance(system, SystemIntrinsics)
+        id_arr = system.configure(raw_data)
+        run_ids, cam_ids = zip(*id_arr)
+        assert len(run_ids) == len(raw_data)
 
-    def _prep_data(self, raw_data):
-
-        # Register runs and compile info
-        run_ids = [self.run_info.register(d) for d in raw_data]
-        self.run_info.compile()
+        # Optionally update the default run ID to one found in the new data
+        if update_default_run_id:
+            rich.print('Setting default run ID:', run_ids[0])
+            system.set_default_run_id(run_ids[0])
 
         # Prepare model input tensors
         full_data = prep_input_data(
             raw_data,
             run_ids=run_ids,
-            inc_transit=self._include_transit,
-            target_bins=self._target_bin_count,
+            inc_transit=include_transit,
+            target_bins=target_bins,
             )
-
-        # Index by rows
-        full_data = list(zip(*full_data))
 
         return full_data
 
-    def _load_and_prep(self):
-        raw_data = self._load_raw_data()
-        data = self._prep_data(raw_data)
-        return data
-
-    def load_by_run(
+    def get_data_loaders(
             self,
-            batch_size,
-            shuffle=True,
+            batch_size=5000,
+            split_ratio=0.75,
+            **kwargs
             ):
-        data = self._load_and_prep()
-        unique_run_ids = sorted({row[4] for row in data})
-        data_by_run = {}
-        for id_ in unique_run_ids:
-            data_by_run[id_] = DataLoader(
-                [row for row in data if row[4] == id_],
-                batch_size=batch_size,
-                shuffle=shuffle,
-                )
 
-        return data_by_run
+        # Load data
+        data = self.load_data(**kwargs)
+        dataset = self.ModelDataset(data)
+        nrows = len(dataset)
+        rich.print(f'Loaded {nrows} rows of data')
 
-    def load(
-            self,
-            batch_size,
-            split=0.8,
-            seed=None,
-            shuffle=True,
-            ):
-        data = self._load_and_prep()
-        loader_kwargs = dict(batch_size=batch_size, shuffle=shuffle)
-        if split:
-            gen = (
-                torch.Generator().manual_seed(seed)
-                if seed is not None else None)
-            train_data, test_data = torch.utils.data.random_split(
-                data, [split, 1-split], generator=gen)
-            train_loader = DataLoader(train_data, **loader_kwargs)
-            test_loader = DataLoader(test_data, **loader_kwargs)
-            return train_loader, test_loader
-        else:
-            loader = DataLoader(data, **loader_kwargs)
-            return loader
+        # Determine training-validation split
+        train_mask = self.get_train_mask(nrows, split_ratio=split_ratio)
 
-    def get_cameras(self):
-        return self.run_info.get_cameras()
+        # Prepare training and testing datasets
+        indices = np.arange(len(dataset))
+        train_ds = torch.utils.data.Subset(dataset, indices[train_mask])
+        test_ds = torch.utils.data.Subset(dataset, indices[~train_mask])
+        assert len(train_ds) == train_mask.sum()
+        assert len(test_ds) == (~train_mask).sum()
+        rich.print('Train size: %i' % len(train_ds))
+        rich.print('Test size: %i' % len(test_ds))
+
+        # Instantiate data loaders
+        train_loader = test_loader = None
+        if len(train_ds) > 0:
+            train_loader = self.init_data_loader(
+                train_ds, batch_size=batch_size, shuffle=True)
+        if len(test_ds) > 0:
+            test_loader = self.init_data_loader(
+                test_ds, batch_size=batch_size, shuffle=True)
+
+        return train_loader, test_loader

@@ -13,6 +13,71 @@ from .video_writer import StreamingVideoWriter
 logger = logging.getLogger(__name__)
 
 
+# TODO: keeping for reference, but remove later
+def legacy_save_recording(file_path, results, meta):
+
+    from operator import itemgetter
+    from eyetek.sandbox.model.data import unpack_camera_result
+    import uuid, time, rich, json  # noqa: E401
+
+    # Sort results
+    results = sorted(results.items(), key=itemgetter(0))
+
+    data = []
+    blendshape_names = None
+    for t, d in results:
+        if ('face_result' not in d) or ('target' not in d):
+            continue
+
+        result = d['face_result']
+        try:
+            landmarks, blendshapes, transforms = unpack_camera_result(result)
+        except IndexError:
+            continue
+
+        if blendshape_names is None:
+            blendshape_names = tuple(
+                x.category_name for x in result.face_blendshapes[0])
+
+        image_dims = d['face_image_shape'][-2::-1]  # (width, height) pair
+
+        data.append((
+            t,
+            d['target'],
+            d['origin'],
+            d['moving'],
+            landmarks,
+            blendshapes,
+            transforms,
+            image_dims,
+            ))
+
+    # Stack into numpy arrays
+    data = [np.stack(arr) for arr in zip(*data)]
+
+    # Convert meta info to JSON to avoid using pickle
+    rich.print(meta)
+    meta['blendshapes'] = blendshape_names
+    meta = json.dumps(meta)
+
+    # Save to a compressed numpy file
+    kwargs = {
+        'timestamps':  data[0],
+        'targets':     data[1],
+        'origins':     data[2],
+        'moving':      data[3],
+        'landmarks':   data[4],
+        'blendshapes': data[5],
+        'transforms':  data[6],
+        'image_dims':  data[7],
+        'meta':        meta,
+        'uid':         uuid.uuid4().hex,
+        'created':     int(time.time() * 1000),
+        }
+    np.savez_compressed(file_path, **kwargs)
+    print(f'Saved results to: {file_path}')
+
+
 def validate_out_path(out_path, exist_ok=False):
 
     # Normalize path
