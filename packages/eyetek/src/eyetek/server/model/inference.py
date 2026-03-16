@@ -10,7 +10,6 @@ from .data import extract_blendshapes, unpack_camera_result
 from .dwell import DwellFilter
 from .gestures import GestureProcessor
 from .model import load_model
-# from .utils import get_screen_intersect
 
 
 class SmoothCoords:

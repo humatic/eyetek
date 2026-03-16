@@ -361,3 +361,78 @@ class OneCycleLearner(BaseLearner):
                 ))
 
         super().__call__(**kwargs)
+
+
+def freeze_params(mod):
+    if isinstance(mod, torch.nn.Parameter):
+        mod.requires_grad = False
+    else:
+        for param in mod.parameters():
+            param.requires_grad = False
+
+
+def unfreeze_params(mod):
+    if isinstance(mod, torch.nn.Parameter):
+        mod.requires_grad = True
+    else:
+        for param in mod.parameters():
+            param.requires_grad = True
+
+
+class TensorMap:
+
+    """
+    Wrapper around a uint8 (bytes) tensor to facilitate easier index mapping.
+    """
+
+    def __init__(self, tensor):
+        assert tensor.ndim == 2
+        assert tensor.dtype == torch.uint8
+        self.tensor = tensor
+
+    def find(self, value):
+        """
+        Return first row index in bytes tensor matching the given value.
+        """
+        assert isinstance(value, bytes)
+        assert self.tensor.shape[1] == len(value)
+        for i, row in enumerate(self.tensor):
+            row = row.cpu().numpy()
+            assert row.dtype == np.uint8
+            if row.tobytes() == value:
+                return i
+        raise ValueError('Item not found')
+
+    def find_empty(self):
+        """
+        Return first empty row index in bytes tensor.
+        """
+        empty = torch.all(self.tensor == 0, 1)
+        assert len(empty) == self.tensor.shape[0]
+        for i, x in enumerate(empty):
+            if x:
+                return i
+        raise ValueError('No empty rows found')
+
+    def set(self, i, value):
+        """
+        Set value to index.
+        """
+        assert isinstance(value, bytes)
+        assert self.tensor.shape[1] == len(value)
+        arr = list(value)  # convert to list of ints
+        t = torch.tensor(arr, dtype=torch.uint8)
+        self.tensor[i] = t
+
+    def register(self, value):
+        """
+        Return the value's index if it exists, otherwise assign it
+        to an empty slot.
+        """
+        try:
+            i = self.find(value)
+        except ValueError:
+            i = self.find_empty()
+            self.set(i, value)
+        assert self.find(value) == i
+        return i

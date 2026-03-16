@@ -8,7 +8,6 @@ from ..assets import get_asset_path
 from ..utils import get_finetune_dir
 from ..torchsandbox import OneCycleLearner
 
-# from .learner import OneCycleLearner
 from .model import Model, AccLoss
 from .utils import freeze_params, unfreeze_params
 
