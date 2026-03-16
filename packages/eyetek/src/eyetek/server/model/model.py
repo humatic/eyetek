@@ -77,7 +77,7 @@ def load_model(
     # Load model from file
     args = model_args or []
     kwargs = model_kwargs or {}
-    model, data = model_cls.from_file(path, *args, device=device, **kwargs)
+    model, data = model_cls.load(path, *args, device=device, **kwargs)
     model.eval()
 
     # Optionally include extra data

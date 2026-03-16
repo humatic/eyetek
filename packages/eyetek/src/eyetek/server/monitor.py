@@ -196,8 +196,7 @@ class MonitorWindow(QWidget):
     @Slot(bytes, bytes)
     def update_data(self, type_, cam_uid, header):
 
-        cam_uid = CameraUid.unpack(cam_uid)
-
+        assert isinstance(cam_uid, bytes)
         label = self.label_lookup.get(cam_uid, None)
         if not label:
             i = len(self.label_lookup)
@@ -205,7 +204,8 @@ class MonitorWindow(QWidget):
                 label = self.labels[i]
                 self.label_lookup[cam_uid] = label
             else:
-                logger.warning('Ignoring camera: %s', cam_uid)
+                _cam_uid = CameraUid.unpack(cam_uid)
+                logger.warning('Ignoring camera: %s', _cam_uid)
 
         if type_ == 0:
             header = CameraFrameHeader.unpack(header)

@@ -1,9 +1,45 @@
+import dataclasses
 import struct
 
-from typing import NamedTuple
+from dataclasses import dataclass
+# from typing import NamedTuple
 
 
-class CameraUid(NamedTuple):
+def concat_formats(*args):
+    args = [getattr(x, 'PACK_FORMAT', x) for x in args]
+    assert all(isinstance(x, str) for x in args)
+    fmt = '<' + ''.join([x.lstrip('@=<>!') for x in args])
+    return fmt
+
+
+class BaseMessage:
+
+    PACK_FORMAT = None  # subclass must overwrite
+
+    def __iter__(self):
+        """
+        Make dataclass iterable so it can easily converted to tuple or list.
+        See also: `dataclasses.astuple` (creates a deep copy).
+        """
+        return (getattr(self, f.name) for f in dataclasses.fields(self))
+
+    def _pack(self, *args):
+        return struct.pack(self.PACK_FORMAT, *args)
+
+    def pack(self):
+        return self._pack(*self)
+
+    @classmethod
+    def _unpack(cls, buf):
+        return struct.unpack(cls.PACK_FORMAT, buf)
+
+    @classmethod
+    def unpack(cls, buf):
+        return cls(*cls._unpack(buf))
+
+
+@dataclass
+class CameraUid(BaseMessage):
 
     index: int
     backend: int
@@ -12,16 +48,9 @@ class CameraUid(NamedTuple):
     # backend code (2)
     PACK_FORMAT = '<BH'
 
-    def pack(self):
-        return struct.pack(self.PACK_FORMAT, self.index, self.backend)
 
-    @classmethod
-    def unpack(cls, buf):
-        index, backend = struct.unpack(cls.PACK_FORMAT, buf)
-        return cls(index=index, backend=backend)
-
-
-class CameraFrameHeader(NamedTuple):
+@dataclass
+class CameraFrameHeader(BaseMessage):
 
     shm_id: str
     buf_idx: int
@@ -38,36 +67,24 @@ class CameraFrameHeader(NamedTuple):
     PACK_FORMAT = '<IQHHB'
 
     def pack(self):
-        buf = struct.pack(
-            self.PACK_FORMAT,
+        buf = self._pack(
             self.buf_idx,
             self.timestamp,
             self.rows,
             self.columns,
             self.channels,
             )
-        buf += self.shm_id.encode()
-        return buf
+        return buf + self.shm_id.encode()
 
     @classmethod
     def unpack(cls, buf):
         buf, shm_id = buf[:17], buf[17:].decode()
-        (buf_idx,
-         timestamp,
-         rows,
-         columns,
-         channels) = struct.unpack(cls.PACK_FORMAT, buf)
-        return cls(
-            shm_id=shm_id,
-            buf_idx=buf_idx,
-            timestamp=timestamp,
-            rows=rows,
-            columns=columns,
-            channels=channels,
-            )
+        args = cls._unpack(buf)
+        return cls(shm_id, *args)
 
 
-class LandmarkResultHeader(NamedTuple):
+@dataclass
+class LandmarkResultHeader(BaseMessage):
 
     shm_id: str
     buf_idx: int
@@ -89,30 +106,19 @@ class LandmarkResultHeader(NamedTuple):
         }
 
     def pack(self):
-        buf = struct.pack(
-            self.PACK_FORMAT,
+        buf = self._pack(
             self.buf_idx,
             self.timestamp,
             self.size,
             self.result_type,
             )
-        buf += self.shm_id.encode()
-        return buf
+        return buf + self.shm_id.encode()
 
     @classmethod
     def unpack(cls, buf):
         buf, shm_id = buf[:17], buf[17:].decode()
-        (buf_idx,
-         timestamp,
-         size,
-         result_type) = struct.unpack(cls.PACK_FORMAT, buf)
-        return cls(
-            shm_id=shm_id,
-            buf_idx=buf_idx,
-            timestamp=timestamp,
-            size=size,
-            result_type=result_type,
-            )
+        args = cls._unpack(buf)
+        return cls(shm_id, *args)
 
     @property
     def result_type_label(self):
@@ -125,3 +131,90 @@ class LandmarkResultHeader(NamedTuple):
     @property
     def is_pose_result(self):
         return self.result_type == self.RESULT_TYPE_POSE
+
+
+# @dataclass
+# class Vec2(BaseMessage):
+
+#     x: float
+#     y: float
+
+#     # x (4)
+#     # y (4)
+#     PACK_FORMAT = '<ff'
+
+
+# @dataclass
+# class Vec3(BaseMessage):
+
+#     x: float
+#     y: float
+#     z: float
+
+#     # x (4)
+#     # y (4)
+#     # z (4)
+#     PACK_FORMAT = '<fff'
+
+
+@dataclass
+class RawPosition(BaseMessage):
+
+    timestamp: int
+    camera: CameraUid
+    screen: tuple[float, float]  # 2D
+    eyes_pos: tuple[float, float, float]
+    eyes_ori: tuple[float, float, float]
+    head_pos: tuple[float, float, float]
+    head_ori: tuple[float, float, float]
+    canon_eyes_ori: tuple[float, float, float]
+    canon_head_ori: tuple[float, float, float]
+
+    PACK_FORMAT = concat_formats(
+        'Q',        # timestamp (8)
+        CameraUid,  # (3)
+        'ff',       # (8)
+        (6*'fff'),  # (12) each
+        )
+
+    def pack(self):
+        return self._pack(
+            self.timestamp,
+            *self.camera,
+            *self.screen,
+            *self.eyes_pos,
+            *self.eyes_ori,
+            *self.head_pos,
+            *self.head_ori,
+            *self.canon_eyes_ori,
+            *self.canon_head_ori,
+            )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        assert len(args) == 23
+        parts = [
+            args[0],      # int
+            CameraUid(*args[1:3]),
+            args[3:5],    # float tuple
+            args[5:8],    # float tuple
+            args[8:11],   # float tuple
+            args[11:14],  # float tuple
+            args[14:17],  # float tuple
+            args[17:20],  # float tuple
+            args[20:],    # float tuple
+            ]
+        return cls(*parts)
+
+
+@dataclass
+class FilteredPosition(BaseMessage):
+
+    timestamp: int
+
+
+@dataclass
+class GestureEvent(BaseMessage):
+
+    timestamp: int

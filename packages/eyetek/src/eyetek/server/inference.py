@@ -6,10 +6,112 @@ import torch
 
 from collections import deque
 
-from .data import extract_blendshapes, unpack_camera_result
+from eyetek.common import ZmqProcMethod
+
+from .addresses import LANDMARK_PUB_ADDR, INFERENCE_PUB_ADDR
+from .assets import get_base_model_path
+# from .data import extract_blendshapes, unpack_camera_result
 from .dwell import DwellFilter
 from .gestures import GestureProcessor
+from .landmarker import LandmarkDataServer
+from .messages import CameraUid, LandmarkResultHeader, RawPosition
 from .model import load_model
+
+
+class InferenceProcessor:
+
+    """
+    """
+
+    def __init__(self, model_path):
+        self._model_path = model_path
+        self._model = None  # lazy load
+
+    def initialize(self):
+        self._model = self.load_model()
+
+    def load_model(self):
+        """Load model into memory (defaults to GPU if available)."""
+        return load_model(path=self._model_path)
+
+    def proc_face_result(self, header, result):
+        """
+        """
+        return []
+
+    def proc_pose_result(self, header, result):
+        """
+        """
+        return []
+
+    def __call__(self, socket, cam_uid, header, result):
+        """
+        Process the given face/pose results and send all final inference
+        messages over the given socket.
+        """
+        if not self._model:
+            raise RuntimeError('Model not initialized')
+        if not result:
+            return
+        elif header.is_face_result:
+            face = self.proc_face_result(header, result)
+        elif header.is_pose_result:
+            pose = self.proc_pose_result(header, result)
+
+        msg = RawPosition(
+            header.timestamp,
+            cam_uid,
+            (0., 1.),
+            (0., 1., 2.),
+            (0., 1., 2.),
+            (0., 1., 2.),
+            (0., 1., 2.),
+            (0., 1., 2.),
+            (0., 1., 2.),
+            )
+        # print(msg)
+
+        socket.send_multipart([b'', msg.pack()])
+
+
+class InferenceWorker(ZmqProcMethod):
+
+    def __init__(self, *args, model_path=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        model_path = model_path or get_base_model_path()
+        if not model_path:
+            raise ValueError('Model path required')
+        self._processor = InferenceProcessor(model_path)
+
+    def run(self, zmq_mgr):
+
+        inference_socket = zmq_mgr.bind('PUB', INFERENCE_PUB_ADDR)
+        landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
+
+        with self.new_exit_stack():
+
+            landmark_server = self.enter_context(LandmarkDataServer())
+
+            # Load pytorch model
+            self._processor.initialize()
+
+            while self.keep_running():
+
+                if landmark_socket.poll(200):
+
+                    cam_uid, header = landmark_socket.recv_multipart()
+                    cam_uid = CameraUid.unpack(cam_uid)
+                    header = LandmarkResultHeader.unpack(header)
+                    result = landmark_server.get_result(header, copy=True)
+                    self._processor(inference_socket, cam_uid, header, result)
+
+
+
+
+
+
+
+# -------------- #
 
 
 class SmoothCoords:
@@ -32,25 +134,6 @@ class SmoothCoords:
         return (loc_x, loc_y)
 
 
-class BaseInferenceProcessor:
-
-    # TODO: move processing logic here so it can be replaced per context
-
-    def __init__(self, model_path):
-        self._model_path = model_path
-
-    def load_model(self):
-        """Load model into memory (defaults to GPU if available)."""
-        return load_model(path=self._model_path)
-
-    def __call__(self, face_result, pose_result):
-        """
-        Return a dict with any arbitrary predictions derived from the
-        given face and pose results.
-        """
-        raise NotImplementedError
-
-
 class InferenceThread(threading.Thread):
 
     def __init__(
@@ -61,7 +144,6 @@ class InferenceThread(threading.Thread):
             smooth_eyes=7,
             smooth_head=3,
             dwell_kwargs=None,
-            reset_intrinsics=False,
             ):
         super().__init__(daemon=True, name='inference')
         self._model_path = model_path
@@ -82,8 +164,6 @@ class InferenceThread(threading.Thread):
             self._dwell_filter = DwellFilter(**dwell_kwargs)
 
         self._reset_dwell = False  # flag to avoid threading issues
-
-        self._reset_intrinsics = reset_intrinsics
 
     def stop(self):
         self._stopping = True
@@ -121,12 +201,6 @@ class InferenceThread(threading.Thread):
         # Load model into memory (defaults to GPU if available)
         model = load_model(path=self._model_path)
         device = next(model.parameters()).device
-
-        if self._reset_intrinsics:
-            # TODO: replace this with a call to reset the default run ID
-            model.system.init_parameters()
-            model.system.to(device)
-            # model.system.reset_default_run_id()
 
         gest_proc = GestureProcessor()
 
