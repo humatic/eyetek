@@ -31,6 +31,7 @@ class InferenceProcessor:
     def initialize(self):
         self._model = self.load_model()
         self._device = next(self._model.parameters()).device
+        self._gest_proc = GestureProcessor()
 
     def load_model(self):
         """Load model into memory (defaults to GPU if available)."""
@@ -85,7 +86,22 @@ class InferenceProcessor:
                 run_ids=run_ids,
                 )
 
-        # print(output)
+        # Compute facial gestures
+        for cam_uid, header, result in result_arr:
+            _, _blendshapes, _transforms = result
+            # TODO: Instead of performing full gesture determination right
+            # here and now, simply extract any relevant signals into a
+            # compressed format to be fully processed downstream. This will
+            # enable possible fusion from multiple cameras, similar to how
+            # position inferencing works.
+            gestures = self._gest_proc(
+                face_blendshapes=_blendshapes,
+                face_transforms=_transforms,
+                timestamp=header.timestamp,
+                )
+            # if gestures:
+            #     print(gestures)
+
         return
 
         msg = RawPosition(
@@ -229,31 +245,6 @@ class InferenceThread(threading.Thread):
 
     def reset_dwell(self):
         self._reset_dwell = True
-
-    def _run_model(self, model, device, landmarks, blendshapes, transforms):
-
-        # Extract eye probabilities
-        blendshapes = extract_blendshapes(blendshapes)
-
-        # Convert to pytorch tensors
-        landmarks = torch.tensor(landmarks.astype(np.float32))
-        blendshapes = torch.tensor(blendshapes.astype(np.float32))
-        transforms = torch.tensor(transforms.astype(np.float32))
-
-        # Add batch dim and send to device
-        landmarks = landmarks[None].to(device)
-        blendshapes = blendshapes[None].to(device)
-        transforms = transforms[None].to(device)
-
-        # Model inference
-        with torch.no_grad():
-            output = model(
-                landmarks=landmarks,
-                blendshapes=blendshapes,
-                transforms=transforms,
-                )
-
-        return output
 
     def run(self):
 

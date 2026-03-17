@@ -11,7 +11,8 @@ from collections import namedtuple
 from contextlib import contextmanager
 from cv2.videoio_registry import getBackendName
 
-from eyetek.common import ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod
+from eyetek.common import (
+    ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod, get_now_ms)
 
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
 from .messages import CameraUid, CameraFrameHeader
@@ -236,9 +237,7 @@ class CameraWorker(ZmqProcMethod):
                     assert frame.shape[2] < 256
 
                     # Get a unique timestamp of the frame in milliseconds.
-                    # Note that `time.time` returns the most accurate time
-                    # available according to the docs.
-                    now = int(time.time() * 1000)
+                    now = get_now_ms()
 
                     # Skip frame in the unlikely event that it shares the same
                     # timestamp as a previous frame. This can cause problems

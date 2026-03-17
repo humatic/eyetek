@@ -1,14 +1,15 @@
 import numpy as np
 import rich  # noqa: F401
-import time
 
 from collections import deque, namedtuple
 from enum import Enum
 
+from eyetek.common import get_now_ms
+
 
 DEFAULT_WINDOW_SIZE = 7
-DEFAULT_SHADOW = 0.3  # seconds
-DEFAULT_MAX_TD = 1.0  # seconds
+DEFAULT_SHADOW = 300   # milliseconds
+DEFAULT_MAX_TD = 1000  # milliseconds
 
 DEFAULT_THRESHOLDS = {
     'SHOULDER_UP_LEFT': 0.03,
@@ -90,14 +91,14 @@ class SignalFilter:
         # For tracking the most recent unique signal
         self._signal = None
 
-    def __call__(self, value):
+    def __call__(self, value, ts):
 
-        now = time.perf_counter()
+        # Timestamp is in milliseconds
 
         # Clear window if too much time has elapsed since last input
-        if now - self._data_time > self.max_td:
+        if ts - self._data_time > self.max_td:
             self.window.clear()
-        self._data_time = now
+        self._data_time = ts
 
         # Append new data value to window and apply filter
         self.window.append(value)
@@ -106,10 +107,10 @@ class SignalFilter:
 
         if filt >= self.threshold:
             if self._signal is None:
-                self._signal = Signal(self.gesture, int(1000 * now))
-            self._act_time = now
+                self._signal = Signal(self.gesture, ts)
+            self._act_time = ts
 
-        elif now <= self._act_time + self.shadow:
+        elif ts <= self._act_time + self.shadow:
             # Signal is down but we're still within the shadow
             assert self._signal is not None
         
@@ -158,21 +159,24 @@ class GestureProcessor:
             pose_landmarks=None,
             face_blendshapes=None,
             face_transforms=None,
+            timestamp=None,
             ):
         signals = []
 
+        timestamp = timestamp or get_now_ms()
+
         if pose_landmarks is not None:
-            signals += self.proc_pose_landmarks(pose_landmarks)
+            signals += self.proc_pose_landmarks(pose_landmarks, timestamp)
 
         if face_blendshapes is not None:
-            signals += self.proc_face_blendshapes(face_blendshapes)
+            signals += self.proc_face_blendshapes(face_blendshapes, timestamp)
 
         if face_transforms is not None:
-            signals += self.proc_face_transforms(face_transforms)
+            signals += self.proc_face_transforms(face_transforms, timestamp)
 
         return signals
 
-    def proc_pose_landmarks(self, landmarks):
+    def proc_pose_landmarks(self, landmarks, ts):
 
         # Left and right shoulder
         L, R = landmarks[11], landmarks[12]
@@ -202,15 +206,15 @@ class GestureProcessor:
 
         signals = []
 
-        signals.append(self._f_shoulder_up_left(L_diff - R_diff))
-        signals.append(self._f_shoulder_up_right(R_diff - L_diff))
-        signals.append(self._f_shoulder_up_both(L_diff + R_diff))
+        signals.append(self._f_shoulder_up_left(L_diff - R_diff, ts))
+        signals.append(self._f_shoulder_up_right(R_diff - L_diff, ts))
+        signals.append(self._f_shoulder_up_both(L_diff + R_diff, ts))
 
         signals = list(filter(None, signals))  # remove None
 
         return signals
 
-    def proc_face_transforms(self, transforms):
+    def proc_face_transforms(self, transforms, ts):
 
         # Compute left/right head tilt
         theta = np.arctan2(transforms[1, 0], transforms[0, 0])
@@ -218,15 +222,15 @@ class GestureProcessor:
 
         signals = []
 
-        signals.append(self._f_head_tilt_left(-theta))
-        signals.append(self._f_head_tilt_right(theta))
-        signals.append(self._f_head_tilt_either(abs(theta)))
+        signals.append(self._f_head_tilt_left(-theta, ts))
+        signals.append(self._f_head_tilt_right(theta, ts))
+        signals.append(self._f_head_tilt_either(abs(theta), ts))
 
         signals = list(filter(None, signals))  # remove None
 
         return signals
 
-    def proc_face_blendshapes(self, blendshapes):
+    def proc_face_blendshapes(self, blendshapes, ts):
 
         # Extract individual probabilities
         dn_left = blendshapes[1]
@@ -244,16 +248,16 @@ class GestureProcessor:
 
         signals = []
 
-        signals.append(self._f_brows_up(inner_up + outer_up_left + outer_up_right))  # noqa: E501
-        signals.append(self._f_brows_down(dn_left + dn_right))
-        signals.append(self._f_blink_left(_blink_diff))
-        signals.append(self._f_blink_right(-_blink_diff))
-        signals.append(self._f_blink_either(abs(_blink_diff)))
-        signals.append(self._f_blink_both(blink_left + blink_right))
-        signals.append(self._f_pucker(pucker))
-        signals.append(self._f_smile(smile_left + smile_right))
-        signals.append(self._f_smile_left(smile_left - smile_right))
-        signals.append(self._f_smile_right(smile_right - smile_left))
+        signals.append(self._f_brows_up(inner_up + outer_up_left + outer_up_right, ts))  # noqa: E501
+        signals.append(self._f_brows_down(dn_left + dn_right, ts))
+        signals.append(self._f_blink_left(_blink_diff, ts))
+        signals.append(self._f_blink_right(-_blink_diff, ts))
+        signals.append(self._f_blink_either(abs(_blink_diff), ts))
+        signals.append(self._f_blink_both(blink_left + blink_right, ts))
+        signals.append(self._f_pucker(pucker, ts))
+        signals.append(self._f_smile(smile_left + smile_right, ts))
+        signals.append(self._f_smile_left(smile_left - smile_right, ts))
+        signals.append(self._f_smile_right(smile_right - smile_left, ts))
 
         signals = list(filter(None, signals))  # remove None
 
