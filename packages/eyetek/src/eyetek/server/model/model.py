@@ -97,8 +97,9 @@ class EyeGazeRegularizer(nn.Module):
 
         # Get x-y components of canonical eye orientations: [batch, eyes, xy]
         eyes = outputs['canon_eyes_ori']
-        assert eyes.shape[1:] == (4, 2)
-        eyes = eyes[:, :2]  # drop z, w columns
+        eyes = eyes.transpose(1, 2)  # TODO: remove need for this
+        assert eyes.shape[1:] == (3, 2)
+        eyes = eyes[:, :2]  # drop z column
 
         # Put target x-y values in second dim
         targets = targets.transpose(1, 2)
@@ -463,6 +464,10 @@ class CanonicalHeadOrientation(nn.Module):
     Instead of trying to derive the head orientation vector directly from the
     transformation matrix, we instead choose to use the mean eye orientation
     relative to the canonical face as our pre-transform head orientation.
+
+    NOTE: The way head orientation is computed means that the same head-eye
+    orientational relationship is shared between all individuals. This may not
+    be strictly desirable in the long run, but for now is presumed to be okay.
     """
 
     def __init__(self, bias=0.5):
@@ -488,6 +493,10 @@ class CanonicalHeadOrientation(nn.Module):
         eye_r = self._bn_eye_r.running_mean
         b = self.bias
         head_ori = (1-b) * eye_l + b * eye_r
+
+        # Preserve batch dimension
+        head_ori = head_ori.repeat(eyes_ori.shape[0], 1)
+        assert head_ori.shape[:] == (len(eyes_ori), 4)
 
         return head_ori
 
@@ -564,7 +573,9 @@ class Model(SaveMixin, nn.Module):
 
         # Compute eye and head orientation vectors relative to camera
         eyes_ori = T @ canon_eyes_ori
-        head_ori = T @ canon_head_ori
+        head_ori = (T @ canon_head_ori.unsqueeze(2)).squeeze(2)
+
+        # TODO: keep tensor dimensions consistent: batch, source, vector
 
         # Compute positions of the center of the eyes
         eyes_pos = T @ self.eye_centers.T
@@ -577,10 +588,13 @@ class Model(SaveMixin, nn.Module):
         eyes_ori = eyes_ori[:, :3]
         head_pos = head_pos[:, :3]
         head_ori = head_ori[:, :3]
+        canon_eyes_ori = canon_eyes_ori[:, :3]
+        canon_head_ori = canon_head_ori[:, :3]
 
         # Swap last 2 dims of eye tensors: [batch, eye, vector]
         eyes_pos = eyes_pos.transpose(1, 2)
         eyes_ori = eyes_ori.transpose(1, 2)
+        canon_eyes_ori = canon_eyes_ori.transpose(1, 2)
 
         # Apply offset to head orientation. The offset is inferred from the
         # difference between the mean eye and mean head orientations.

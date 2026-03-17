@@ -26,8 +26,11 @@ class BaseMessage:
     def _pack(self, *args):
         return struct.pack(self.PACK_FORMAT, *args)
 
+    def get_pack_args(self):
+        return tuple(self)
+
     def pack(self):
-        return self._pack(*self)
+        return self._pack(*self.get_pack_args())
 
     @classmethod
     def _unpack(cls, buf):
@@ -133,28 +136,39 @@ class LandmarkResultHeader(BaseMessage):
         return self.result_type == self.RESULT_TYPE_POSE
 
 
-# @dataclass
-# class Vec2(BaseMessage):
+@dataclass
+class RawPositionPart(BaseMessage):
 
-#     x: float
-#     y: float
+    screen: tuple[float, float]
+    pos: tuple[float, float, float]
+    ori: tuple[float, float, float]
+    rel_ori: tuple[float, float, float]
 
-#     # x (4)
-#     # y (4)
-#     PACK_FORMAT = '<ff'
+    PACK_FORMAT = '<fffffffffff'
 
+    _COUNT = 11
 
-# @dataclass
-# class Vec3(BaseMessage):
+    def get_pack_args(self):
+        args = (
+            *self.screen,
+            *self.pos,
+            *self.ori,
+            *self.rel_ori,
+            )
+        assert len(args) == self._COUNT
+        return args
 
-#     x: float
-#     y: float
-#     z: float
-
-#     # x (4)
-#     # y (4)
-#     # z (4)
-#     PACK_FORMAT = '<fff'
+    @classmethod
+    def unpack(cls, buf):
+        # If buf is not bytes, assume that it's already unpacked
+        args = cls._unpack(buf) if isinstance(buf, bytes) else buf
+        assert len(args) == cls._COUNT
+        return cls(
+            args[:2],
+            args[2:5],
+            args[5:8],
+            args[8:],
+            )
 
 
 @dataclass
@@ -162,32 +176,29 @@ class RawPosition(BaseMessage):
 
     timestamp: int
     camera: CameraUid
-    screen: tuple[float, float]  # 2D
-    eyes_pos: tuple[float, float, float]
-    eyes_ori: tuple[float, float, float]
-    head_pos: tuple[float, float, float]
-    head_ori: tuple[float, float, float]
-    canon_eyes_ori: tuple[float, float, float]
-    canon_head_ori: tuple[float, float, float]
+    eye_l: RawPositionPart
+    eye_r: RawPositionPart
+    head: RawPositionPart
 
     PACK_FORMAT = concat_formats(
-        'Q',        # timestamp (8)
-        CameraUid,  # (3)
-        'ff',       # (8)
-        (6*'fff'),  # (12) each
+        'Q',  # timestamp (8)
+        CameraUid,
+        RawPositionPart,
+        RawPositionPart,
+        RawPositionPart,
         )
 
-    def pack(self):
-        return self._pack(
+    def get_pack_args(self):
+        assert isinstance(self.camera, CameraUid)
+        assert isinstance(self.eye_l, RawPositionPart)
+        assert isinstance(self.eye_r, RawPositionPart)
+        assert isinstance(self.head, RawPositionPart)
+        return (
             self.timestamp,
             *self.camera,
-            *self.screen,
-            *self.eyes_pos,
-            *self.eyes_ori,
-            *self.head_pos,
-            *self.head_ori,
-            *self.canon_eyes_ori,
-            *self.canon_head_ori,
+            *self.eye_l.get_pack_args(),
+            *self.eye_r.get_pack_args(),
+            *self.head.get_pack_args(),
             )
 
     @classmethod
@@ -195,15 +206,11 @@ class RawPosition(BaseMessage):
         args = cls._unpack(buf)
         assert len(args) == 23
         parts = [
-            args[0],      # int
+            args[0],  # timestamp
             CameraUid(*args[1:3]),
-            args[3:5],    # float tuple
-            args[5:8],    # float tuple
-            args[8:11],   # float tuple
-            args[11:14],  # float tuple
-            args[14:17],  # float tuple
-            args[17:20],  # float tuple
-            args[20:],    # float tuple
+            RawPositionPart.unpack(args[3:14]),
+            RawPositionPart.unpack(args[14:25]),
+            RawPositionPart.unpack(args[25:]),
             ]
         return cls(*parts)
 
@@ -215,6 +222,19 @@ class FilteredPosition(BaseMessage):
 
 
 @dataclass
-class GestureEvent(BaseMessage):
+class RawGesture(BaseMessage):
 
     timestamp: int
+
+
+@dataclass
+class FilteredGesture(BaseMessage):
+
+    type: int       # gesture type (see gestures.Gesture)
+    id: int         # timestamp that uniquely identifies a single gesture event
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
+
+    # type (2)
+    # id (8)
+    # timestamp (8)
+    PACK_FORMAT = '<HQQ'

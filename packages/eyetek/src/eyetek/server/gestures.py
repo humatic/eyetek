@@ -179,9 +179,10 @@ class GestureProcessor:
     def proc_pose_landmarks(self, landmarks, ts):
 
         # Left and right shoulder
+        assert landmarks.ndim == 2 and landmarks.shape[1] == 3
         L, R = landmarks[11], landmarks[12]
-        L = np.array([L.x, 1-L.y])
-        R = np.array([R.x, 1-R.y])
+        L = np.array([L[0], 1-L[1]])
+        R = np.array([R[0], 1-R[1]])
 
         if self._shoulder_avg is None:
             L_avg = L

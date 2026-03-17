@@ -1,21 +1,52 @@
 import numpy as np
-import rich  # noqa: F401
-import threading
-import time
 import torch
 
 from collections import deque
+from enum import Enum
 
 from eyetek.common import ZmqProcMethod
 
 from .addresses import LANDMARK_PUB_ADDR, INFERENCE_PUB_ADDR
 from .assets import get_base_model_path
-# from .data import extract_blendshapes, unpack_camera_result
-from .dwell import DwellFilter
+# from .dwell import DwellFilter
 from .gestures import GestureProcessor
 from .landmarker import LandmarkDataServer
-from .messages import CameraUid, LandmarkResultHeader, RawPosition
+from .messages import (
+    CameraUid,
+    LandmarkResultHeader,
+    RawPosition,
+    RawPositionPart,
+    FilteredGesture,
+    )
 from .model import load_model
+
+
+class InferenceMessageType(Enum):
+
+    RAW_POSITION = b'\x01'
+    FILTERED_POSITION = b'\x02'
+    RAW_GESTURE = b'\x03'
+    FILTERED_GESTURE = b'\x04'
+
+
+class SmoothCoords:
+
+    def __init__(self, smoothing=7):
+        self.disabled = not smoothing
+        if smoothing:
+            self.window = deque(maxlen=smoothing)
+
+    def __call__(self, coords):
+        if self.disabled:
+            return coords
+        self.window.extend([(x, y) for x, y in coords])
+        loc_x, loc_y = 0, 0
+        for _loc in self.window:
+            loc_x += _loc[0]
+            loc_y += _loc[1]
+        loc_x /= len(self.window)
+        loc_y /= len(self.window)
+        return (loc_x, loc_y)
 
 
 class InferenceProcessor:
@@ -28,6 +59,27 @@ class InferenceProcessor:
         self._model = None  # lazy load
         self._device = None
 
+        # self._smooth_eyes = SmoothCoords(smoothing=7)
+        # self._smooth_head = SmoothCoords(smoothing=3)
+
+        # if dwell_kwargs is None:
+        #     self._dwell_filter = lambda x: None
+        # else:
+        #     rich.print(dwell_kwargs)
+        #     self._dwell_filter = DwellFilter(**dwell_kwargs)
+
+        # # Track dwell activation
+        # if self._reset_dwell:
+        #     try:
+        #         # print('Resetting!!!!')
+        #         self._dwell_filter.reset()
+        #     except AttributeError:
+        #         pass
+        #     self._reset_dwell = False
+        # eyes_dwell = self._dwell_filter(eyes)
+
+        # self._reset_dwell = False  # flag to avoid threading issues
+
     def initialize(self):
         self._model = self.load_model()
         self._device = next(self._model.parameters()).device
@@ -38,8 +90,8 @@ class InferenceProcessor:
         return load_model(path=self._model_path)
 
     def get_camera_run_id(self, cam_uid):
-        assert isinstance(cam_uid, bytes)
-        # cam_uid = CameraUid.unpack(cam_uid)
+        assert isinstance(cam_uid, CameraUid)
+        # tup = tuple(CameraUid)
         return 0  # TODO
 
     def proc_face_results(self, socket, result_arr):
@@ -54,9 +106,9 @@ class InferenceProcessor:
             blendshapes.append(_blendshapes)
             transforms.append(_transforms)
             run_ids.append(self.get_camera_run_id(cam_uid))
-        # landmarks = np.stack(landmarks, 0)
-        # blendshapes = np.stack(blendshapes, 0)
-        # transforms = np.stack(transforms, 0)
+        landmarks = np.stack(landmarks, 0)
+        blendshapes = np.stack(blendshapes, 0)
+        transforms = np.stack(transforms, 0)
 
         # Convert to pytorch tensors
         landmarks = torch.tensor(landmarks)
@@ -74,9 +126,6 @@ class InferenceProcessor:
         transforms = transforms.to(self._device)
         run_ids = run_ids.to(self._device)
 
-        # if len(run_ids) > 1:
-        #     print(len(run_ids))
-
         # Model inference
         with torch.no_grad():
             output = self._model(
@@ -86,8 +135,56 @@ class InferenceProcessor:
                 run_ids=run_ids,
                 )
 
+        # Return to CPU if needed
+        assert isinstance(output, dict)
+        for k, v in list(output.items()):
+            assert isinstance(v, torch.Tensor)
+            output[k] = v.cpu()
+
+        # Send raw position message over socket for each result
+        screen = output['screen'].tolist()
+        eyes_pos = output['eyes_pos'].tolist()
+        eyes_ori = output['eyes_ori'].tolist()
+        head_pos = output['head_pos'].tolist()
+        head_ori = output['head_ori'].tolist()
+        canon_eyes_ori = output['canon_eyes_ori'].tolist()
+        canon_head_ori = output['canon_head_ori'].tolist()
+        for i in range(len(screen)):
+            _screen = screen[i]                  # [3, 2]
+            _eyes_pos = eyes_pos[i]              # [2, 3]
+            _eyes_ori = eyes_ori[i]              # [2, 3]
+            _head_pos = head_pos[i]              # [3]
+            _head_ori = head_ori[i]              # [3]
+            _canon_eyes_ori = canon_eyes_ori[i]  # [2, 3]
+            _canon_head_ori = canon_head_ori[i]  # [3]
+            msg = RawPosition(
+                header.timestamp,
+                cam_uid,
+                RawPositionPart(  # left eye
+                    screen=_screen[0],
+                    pos=_eyes_pos[0],
+                    ori=_eyes_ori[0],
+                    rel_ori=_canon_eyes_ori[0],
+                    ),
+                RawPositionPart(  # right eye
+                    screen=_screen[1],
+                    pos=_eyes_pos[1],
+                    ori=_eyes_ori[1],
+                    rel_ori=_canon_eyes_ori[1],
+                    ),
+                RawPositionPart(  # head
+                    screen=_screen[2],
+                    pos=_head_pos,
+                    ori=_head_ori,
+                    rel_ori=_canon_head_ori,
+                    ),
+                )
+            msg_type = InferenceMessageType.RAW_POSITION.value
+            socket.send_multipart([msg_type, msg.pack()])
+
         # Compute facial gestures
         for cam_uid, header, result in result_arr:
+            timestamp = header.timestamp
             _, _blendshapes, _transforms = result
             # TODO: Instead of performing full gesture determination right
             # here and now, simply extract any relevant signals into a
@@ -99,30 +196,36 @@ class InferenceProcessor:
                 face_transforms=_transforms,
                 timestamp=header.timestamp,
                 )
-            # if gestures:
-            #     print(gestures)
-
-        return
-
-        msg = RawPosition(
-            header.timestamp,
-            cam_uid,
-            (0., 1.),
-            (0., 1., 2.),
-            (0., 1., 2.),
-            (0., 1., 2.),
-            (0., 1., 2.),
-            (0., 1., 2.),
-            (0., 1., 2.),
-            )
-        # print(msg)
-
-        socket.send_multipart([b'', msg.pack()])
+            for sig in gestures:
+                self._send_gesture(socket, sig, timestamp)
 
     def proc_pose_results(self, socket, result_arr):
         """
         """
-        return
+
+        # Compute pose gestures
+        for cam_uid, header, result in result_arr:
+            timestamp = header.timestamp
+            landmarks, _ = result
+            # TODO: Instead of performing full gesture determination right
+            # here and now, simply extract any relevant signals into a
+            # compressed format to be fully processed downstream. This will
+            # enable possible fusion from multiple cameras, similar to how
+            # position inferencing works.
+            gestures = self._gest_proc(
+                pose_landmarks=landmarks,
+                timestamp=timestamp,
+                )
+            for sig in gestures:
+                print(sig)
+                self._send_gesture(socket, sig, timestamp)
+
+    def _send_gesture(self, socket, sig, timestamp):
+        # Convert to bytes and send over socket
+        msg = FilteredGesture(
+            type=sig.type.value, id=sig.id, timestamp=timestamp)
+        msg_type = InferenceMessageType.FILTERED_GESTURE.value
+        socket.send_multipart([msg_type, msg.pack()])
 
     def __call__(self, socket, result_arr):
         """
@@ -172,6 +275,7 @@ class InferenceWorker(ZmqProcMethod):
                     # Receive and unpack all available landmark messages
                     result_arr = []
                     for cam_uid, header in zmq_mgr.recv_all(landmark_socket, max_count=50):  # noqa: E501
+                        cam_uid = CameraUid.unpack(cam_uid)
                         header = LandmarkResultHeader.unpack(header)
                         result = landmark_server.get_result(header, copy=True)
                         if result:
@@ -179,171 +283,3 @@ class InferenceWorker(ZmqProcMethod):
 
                     # Process all results as a single batch
                     self._processor(inference_socket, result_arr)
-
-
-
-
-
-
-
-# -------------- #
-
-
-class SmoothCoords:
-
-    def __init__(self, smoothing=7):
-        self.disabled = not smoothing
-        if smoothing:
-            self.window = deque(maxlen=smoothing)
-
-    def __call__(self, coords):
-        if self.disabled:
-            return coords
-        self.window.extend([(x, y) for x, y in coords])
-        loc_x, loc_y = 0, 0
-        for _loc in self.window:
-            loc_x += _loc[0]
-            loc_y += _loc[1]
-        loc_x /= len(self.window)
-        loc_y /= len(self.window)
-        return (loc_x, loc_y)
-
-
-class InferenceThread(threading.Thread):
-
-    def __init__(
-            self,
-            model_path,
-            get_face_result,
-            get_pose_result,
-            smooth_eyes=7,
-            smooth_head=3,
-            dwell_kwargs=None,
-            ):
-        super().__init__(daemon=True, name='inference')
-        self._model_path = model_path
-        self._get_face_result = get_face_result
-        self._get_pose_result = get_pose_result
-        self._stopping = False
-        self.latest_pred = {}
-
-        self._max_recency = 3
-
-        self._smooth_eyes = SmoothCoords(smoothing=smooth_eyes)
-        self._smooth_head = SmoothCoords(smoothing=smooth_head)
-
-        if dwell_kwargs is None:
-            self._dwell_filter = lambda x: None
-        else:
-            rich.print(dwell_kwargs)
-            self._dwell_filter = DwellFilter(**dwell_kwargs)
-
-        self._reset_dwell = False  # flag to avoid threading issues
-
-    def stop(self):
-        self._stopping = True
-
-    def reset_dwell(self):
-        self._reset_dwell = True
-
-    def run(self):
-
-        # Load model into memory (defaults to GPU if available)
-        model = load_model(path=self._model_path)
-        device = next(model.parameters()).device
-
-        gest_proc = GestureProcessor()
-
-        face_result_recency = 0
-        pose_result_recency = 0
-
-        while not self._stopping:
-
-            # Get latest camera data
-            face_result = self._get_face_result()
-            pose_result = self._get_pose_result()
-
-            # Throttle loop speed
-            if not (face_result or pose_result):
-                time.sleep(0.001)
-
-            # If new face result available
-            if face_result:
-
-                # Try to extract face landmarks, etc
-                try:
-                    landmarks, blendshapes, transforms = (
-                        unpack_camera_result(face_result['face_result']))
-                except IndexError:
-                    pass
-                else:
-
-                    # Track latest valid data time
-                    face_result_recency = time.time()
-
-                    output = self._run_model(
-                        model, device, landmarks, blendshapes, transforms)
-
-                    # TODO: queue the raw output directly into ZMQ socket to
-                    # allow consumer to decide how to process it.
-
-                    # Extract screen positions of eyes and head
-                    screen = output['screen'].cpu().numpy()
-                    eyes = screen[:, :2].mean(1)
-                    head = screen[:, 2]
-
-                    # Track dwell activation
-                    if self._reset_dwell:
-                        try:
-                            # print('Resetting!!!!')
-                            self._dwell_filter.reset()
-                        except AttributeError:
-                            pass
-                        self._reset_dwell = False
-                    eyes_dwell = self._dwell_filter(eyes)
-
-                    # Apply optional location smoothing
-                    eyes = self._smooth_eyes(eyes)
-                    head = self._smooth_head(head)
-
-                    # Compute gestures
-                    gestures = gest_proc(
-                        face_blendshapes=blendshapes,
-                        face_transforms=transforms,
-                        )
-
-                    # Save predictions
-                    self.latest_pred.update(
-                        eyes=eyes,
-                        head=head,
-                        face_gest=gestures,
-                        eyes_dwell=eyes_dwell,
-                        )
-
-            else:
-                # Clear positions if now stale
-                if time.time() - face_result_recency > self._max_recency:
-                    self.latest_pred.update(
-                        eyes=None,
-                        head=None,
-                        face_gest=None,
-                        eyes_dwell=None,
-                        )
-
-            # If new pose result available
-            if pose_result:
-
-                # Track latest data time
-                pose_result_recency = time.time()
-                try:
-                    landmarks = pose_result['pose_result'].pose_landmarks[0]
-                except IndexError:
-                    pass
-                else:
-                    gestures = gest_proc(pose_landmarks=landmarks)
-                    self.latest_pred['pose_gest'] = gestures
-
-            else:
-                # Clear positions if now stale
-                if time.time() - pose_result_recency > self._max_recency:
-                    self.latest_pred['pose_gest'] = None
