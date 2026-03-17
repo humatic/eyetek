@@ -1,4 +1,5 @@
 import logging
+import sys
 import zmq
 
 from contextlib import contextmanager
@@ -39,6 +40,21 @@ def zmq_socket(type_, addr, context=None, bind=False, linger=None):
             'Closing %s %s socket at "%s" (linger %s)',
             ('bound' if bind else 'connected'), type_.name, addr, linger)
         socket.close(linger)
+
+
+def recv_all(socket, max_count=None):
+    """
+    Receive all available multipart messages from the socket's buffer in a
+    non-blocking fashion. Return the messages as a list of byte string lists.
+    Optionally set a maximum number of full messages to receive and return.
+    """
+    arr = []
+    for _ in range(max_count or sys.maxsize):
+        try:
+            arr.append(socket.recv_multipart(flags=zmq.NOBLOCK))
+        except zmq.ZMQError:
+            break
+    return arr
 
 
 class ZmqManager(ExitStackServer):
@@ -97,3 +113,8 @@ class ZmqManager(ExitStackServer):
         for sock in sockets:
             poller.register(sock, flags)
         return poller
+
+    @staticmethod
+    def recv_all(*args, **kwargs):
+        """Convenience wrapper."""
+        return recv_all(*args, **kwargs)
