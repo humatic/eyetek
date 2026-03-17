@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 import torch
 
@@ -6,7 +7,8 @@ from enum import Enum
 
 from eyetek.common import ZmqProcMethod
 
-from .addresses import LANDMARK_PUB_ADDR, INFERENCE_PUB_ADDR
+from .addresses import (
+    LANDMARK_PUB_ADDR, INFERENCE_SINK_ADDR, INFERENCE_PUB_ADDR)
 from .assets import get_base_model_path
 # from .dwell import DwellFilter
 from .gestures import GestureProcessor
@@ -16,9 +18,12 @@ from .messages import (
     LandmarkResultHeader,
     RawPosition,
     RawPositionPart,
+    FilteredPosition,
     FilteredGesture,
     )
 from .model import load_model
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceMessageType(Enum):
@@ -49,15 +54,10 @@ class SmoothCoords:
         return (loc_x, loc_y)
 
 
-class InferenceProcessor:
+class Aggregator:
 
-    """
-    """
-
-    def __init__(self, model_path):
-        self._model_path = model_path
-        self._model = None  # lazy load
-        self._device = None
+    def __init__(self):
+        pass
 
         # self._smooth_eyes = SmoothCoords(smoothing=7)
         # self._smooth_head = SmoothCoords(smoothing=3)
@@ -79,6 +79,55 @@ class InferenceProcessor:
         # eyes_dwell = self._dwell_filter(eyes)
 
         # self._reset_dwell = False  # flag to avoid threading issues
+
+    def initialize(self):
+        pass
+
+
+class FilterWorker(ZmqProcMethod):
+
+    def __init__(self, *args, aggregator=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._aggregator = aggregator or Aggregator()
+
+    def run(self, zmq_mgr):
+
+        RAW_POSITION = InferenceMessageType.RAW_POSITION.value
+        RAW_GESTURE = InferenceMessageType.RAW_GESTURE.value
+
+        filter_ = [RAW_POSITION, RAW_GESTURE]
+        inference_in = zmq_mgr.subscribe(INFERENCE_PUB_ADDR, filter_)
+        inference_out = zmq_mgr.connect('PUB', INFERENCE_SINK_ADDR)
+
+        with self.new_exit_stack():
+
+            # Load pytorch model
+            self._aggregator.initialize()
+
+            while self.keep_running():
+
+                if inference_in.poll(200):
+                    msg_type, msg = inference_in.recv_multipart()
+
+                    if msg_type == RAW_POSITION:
+
+                        # TODO
+
+                        msg = FilteredPosition(0, (2, 3))
+                        inference_out.send_multipart([
+                            InferenceMessageType.FILTERED_POSITION.value,
+                            msg.pack()])
+
+                    elif msg_type == RAW_GESTURE:
+                        pass
+
+
+class InferenceProcessor:
+
+    def __init__(self, model_path):
+        self._model_path = model_path
+        self._model = None  # lazy load
+        self._device = None
 
     def initialize(self):
         self._model = self.load_model()
@@ -217,7 +266,6 @@ class InferenceProcessor:
                 timestamp=timestamp,
                 )
             for sig in gestures:
-                print(sig)
                 self._send_gesture(socket, sig, timestamp)
 
     def _send_gesture(self, socket, sig, timestamp):
@@ -249,17 +297,22 @@ class InferenceProcessor:
 
 class InferenceWorker(ZmqProcMethod):
 
-    def __init__(self, *args, model_path=None, **kwargs):
+    """
+    Reads incoming landmark data and infers raw position and gesture signals.
+    The input is batched before passing to the positioning model. No attempt
+    is made to merge outputs from different cameras/ sources. See FilterWorker
+    for post-processing and merging logic.
+    """
+
+    def __init__(self, *args, processor=None, model_path=None, **kwargs):
         super().__init__(*args, **kwargs)
         model_path = model_path or get_base_model_path()
-        if not model_path:
-            raise ValueError('Model path required')
-        self._processor = InferenceProcessor(model_path)
+        self._processor = processor or InferenceProcessor(model_path)
 
     def run(self, zmq_mgr):
 
-        inference_socket = zmq_mgr.bind('PUB', INFERENCE_PUB_ADDR)
         landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
+        inference_socket = zmq_mgr.connect('PUB', INFERENCE_SINK_ADDR)
 
         with self.new_exit_stack():
 
@@ -283,3 +336,47 @@ class InferenceWorker(ZmqProcMethod):
 
                     # Process all results as a single batch
                     self._processor(inference_socket, result_arr)
+
+
+class InferenceManager(ZmqProcMethod):
+
+    def __init__(
+            self,
+            *args,
+            model_path=None,
+            inference_kwargs=None,
+            filter_kwargs=None,
+            **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self._enable_inference = inference_kwargs is not False
+        self._inference_kwargs = inference_kwargs or dict(
+            model_path=model_path)
+
+        self._enable_filter = filter_kwargs is not False
+        self._filter_kwargs = filter_kwargs or dict()
+
+    def run(self, zmq_mgr):
+
+        sink = zmq_mgr.bind('XSUB', INFERENCE_SINK_ADDR)
+        pub = zmq_mgr.bind('XPUB', INFERENCE_PUB_ADDR)
+        poller = zmq_mgr.get_poller(sink, pub)
+
+        with self.new_exit_stack():
+
+            if self._enable_inference:
+                self.start_thread(InferenceWorker, **self._inference_kwargs)
+
+            if self._enable_filter:
+                self.start_thread(FilterWorker, **self._filter_kwargs)
+
+            while self.keep_running():
+
+                events = dict(poller.poll(200))
+                if sink in events:
+                    parts = sink.recv_multipart()
+                    pub.send_multipart(parts)
+                if pub in events:
+                    # Subscriptions must be proxied upstream
+                    parts = pub.recv_multipart()
+                    sink.send_multipart(parts)

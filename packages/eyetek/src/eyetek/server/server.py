@@ -13,7 +13,7 @@ from .camera import (
     CameraManager,
     list_opencv_cameras,
     )
-from .inference import InferenceWorker
+from .inference import InferenceManager
 from .landmarker import LandmarkWorker
 
 
@@ -42,8 +42,8 @@ class ServerMixin:
         # Start mediapipe-based landmarker
         self.start_proc(LandmarkWorker)
 
-        # Start inference worker that produces screen coord predictions
-        self.start_proc(InferenceWorker)
+        # Start inference manager that produces screen coord predictions
+        self.start_proc(InferenceManager)
 
 
 class ServerProgram(ServerMixin, MainProgram):

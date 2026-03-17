@@ -219,6 +219,20 @@ class RawPosition(BaseMessage):
 class FilteredPosition(BaseMessage):
 
     timestamp: int
+    coord: tuple[float, float]
+
+    # timestamp (8)
+    # x (4)
+    # y (4)
+    PACK_FORMAT = '<Qff'
+
+    def get_pack_args(self):
+        return (self.timestamp, *self.coord)
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        return cls(args[0], args[1:])
 
 
 @dataclass

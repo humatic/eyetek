@@ -286,7 +286,7 @@ class CameraManager(ZmqProcMethod):
                 parts = sink.recv_multipart()
                 pub.send_multipart(parts)
             if pub in events:
-                # Subscriptions must be passed upstream with xsub/xpub proxy
+                # Subscriptions must be proxied upstream
                 parts = pub.recv_multipart()
                 sink.send_multipart(parts)
 
