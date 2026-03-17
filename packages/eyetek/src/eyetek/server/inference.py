@@ -26,37 +26,67 @@ class InferenceProcessor:
     def __init__(self, model_path):
         self._model_path = model_path
         self._model = None  # lazy load
+        self._device = None
 
     def initialize(self):
         self._model = self.load_model()
+        self._device = next(self._model.parameters()).device
 
     def load_model(self):
         """Load model into memory (defaults to GPU if available)."""
         return load_model(path=self._model_path)
 
-    def proc_face_result(self, header, result):
-        """
-        """
-        return []
+    def get_camera_run_id(self, cam_uid):
+        assert isinstance(cam_uid, bytes)
+        # cam_uid = CameraUid.unpack(cam_uid)
+        return 0  # TODO
 
-    def proc_pose_result(self, header, result):
+    def proc_face_results(self, socket, result_arr):
         """
         """
-        return []
 
-    def __call__(self, socket, cam_uid, header, result):
-        """
-        Process the given face/pose results and send all final inference
-        messages over the given socket.
-        """
-        if not self._model:
-            raise RuntimeError('Model not initialized')
-        if not result:
-            return
-        elif header.is_face_result:
-            face = self.proc_face_result(header, result)
-        elif header.is_pose_result:
-            pose = self.proc_pose_result(header, result)
+        # Build batched model input from face results
+        landmarks, blendshapes, transforms, run_ids = [], [], [], []
+        for cam_uid, header, result in result_arr:
+            _landmarks, _blendshapes, _transforms = result
+            landmarks.append(_landmarks)
+            blendshapes.append(_blendshapes)
+            transforms.append(_transforms)
+            run_ids.append(self.get_camera_run_id(cam_uid))
+        # landmarks = np.stack(landmarks, 0)
+        # blendshapes = np.stack(blendshapes, 0)
+        # transforms = np.stack(transforms, 0)
+
+        # Convert to pytorch tensors
+        landmarks = torch.tensor(landmarks)
+        blendshapes = torch.tensor(blendshapes)
+        transforms = torch.tensor(transforms)
+        run_ids = torch.tensor(run_ids, dtype=torch.int32)
+        assert landmarks.ndim == 3 and landmarks.dtype == torch.float32
+        assert blendshapes.ndim == 2 and blendshapes.dtype == torch.float32
+        assert transforms.ndim == 3 and transforms.dtype == torch.float32
+        assert run_ids.ndim == 1 and run_ids.dtype == torch.int32
+
+        # Send tensors to device
+        landmarks = landmarks.to(self._device)
+        blendshapes = blendshapes.to(self._device)
+        transforms = transforms.to(self._device)
+        run_ids = run_ids.to(self._device)
+
+        # if len(run_ids) > 1:
+        #     print(len(run_ids))
+
+        # Model inference
+        with torch.no_grad():
+            output = self._model(
+                landmarks=landmarks,
+                blendshapes=blendshapes,
+                transforms=transforms,
+                run_ids=run_ids,
+                )
+
+        # print(output)
+        return
 
         msg = RawPosition(
             header.timestamp,
@@ -72,6 +102,30 @@ class InferenceProcessor:
         # print(msg)
 
         socket.send_multipart([b'', msg.pack()])
+
+    def proc_pose_results(self, socket, result_arr):
+        """
+        """
+        return
+
+    def __call__(self, socket, result_arr):
+        """
+        Process the given face/pose results and send all final inference
+        messages over the given socket.
+        """
+        if not self._model:
+            raise RuntimeError('Model not loaded')
+        assert isinstance(result_arr, (list, tuple))
+
+        # Extract and process face results
+        face_results = [x for x in result_arr if x[1].is_face_result]
+        if face_results:
+            self.proc_face_results(socket, face_results)
+
+        # Extract and process pose results
+        pose_results = [x for x in result_arr if x[1].is_pose_result]
+        if pose_results:
+            self.proc_pose_results(socket, pose_results)
 
 
 class InferenceWorker(ZmqProcMethod):
@@ -99,11 +153,16 @@ class InferenceWorker(ZmqProcMethod):
 
                 if landmark_socket.poll(200):
 
-                    cam_uid, header = landmark_socket.recv_multipart()
-                    cam_uid = CameraUid.unpack(cam_uid)
-                    header = LandmarkResultHeader.unpack(header)
-                    result = landmark_server.get_result(header, copy=True)
-                    self._processor(inference_socket, cam_uid, header, result)
+                    # Receive and unpack all available landmark messages
+                    result_arr = []
+                    for cam_uid, header in zmq_mgr.recv_all(landmark_socket, max_count=50):  # noqa: E501
+                        header = LandmarkResultHeader.unpack(header)
+                        result = landmark_server.get_result(header, copy=True)
+                        if result:
+                            result_arr.append((cam_uid, header, result))
+
+                    # Process all results as a single batch
+                    self._processor(inference_socket, result_arr)
 
 
 
