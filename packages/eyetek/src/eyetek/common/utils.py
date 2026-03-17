@@ -2,11 +2,20 @@ import json
 import logging
 import numpy as np
 import os
+import time
 
 from contextlib import contextmanager, ExitStack
 
 
 logger = logging.getLogger(__name__)
+
+
+def get_now_ms():
+    """
+    Return the current time in milliseconds. Note that `time.time` returns
+    the most accurate time reading available according to the docs.
+    """
+    return int(time.time() * 1000)
 
 
 def abspath(path):
