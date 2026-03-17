@@ -143,6 +143,8 @@ class BaseProcMethod(MultiprocMixin):
             logger.debug('CTRL-C caught by %s', cls_name)
         except Exception:
             logger.exception('Unhandled exception in %s', cls_name)
+        finally:
+            logger.debug('Exiting %s', cls_name)
 
     def run(self, *args, **kwargs):
         raise NotImplementedError

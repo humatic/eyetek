@@ -104,8 +104,14 @@ class ZmqManager(ExitStackServer):
         return self._new_socket(type_, addr, **kwargs)
 
     def subscribe(self, addr, filter_=b''):
+        if not isinstance(filter_, (list, tuple)):
+            filter_ = [filter_]
+        if not all(isinstance(x, bytes) for x in filter_):
+            raise TypeError(
+                'Subscription filter must be bytes or list of bytes')
         socket = self.connect(zmq.SUB, addr)
-        socket.setsockopt(zmq.SUBSCRIBE, filter_)
+        for f in filter_:
+            socket.setsockopt(zmq.SUBSCRIBE, f)
         return socket
 
     def get_poller(self, *sockets, flags=zmq.POLLIN):
