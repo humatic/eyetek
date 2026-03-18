@@ -4,6 +4,7 @@ import torch
 
 from collections import deque
 from enum import Enum
+from scipy.special import softmax
 
 from eyetek.common import ZmqProcMethod
 
@@ -16,10 +17,10 @@ from .landmarker import LandmarkDataServer
 from .messages import (
     CameraUid,
     LandmarkResultHeader,
+    FilteredPosition,
+    RawGesture,
     RawPosition,
     RawPositionPart,
-    FilteredPosition,
-    FilteredGesture,
     )
 from .model import load_model
 
@@ -36,31 +37,48 @@ class InferenceMessageType(Enum):
 
 class SmoothCoords:
 
-    def __init__(self, smoothing=7):
-        self.disabled = not smoothing
-        if smoothing:
-            self.window = deque(maxlen=smoothing)
+    def __init__(self, alpha=0.3, win_len=15):
+        if alpha <= 0:
+            raise ValueError('alpha must be greater than zero')
+        self._alpha = alpha  # higher alpha results in more smoothing
+        self._window = deque(maxlen=win_len)
+        self._max_ts = 0
 
-    def __call__(self, coords):
-        if self.disabled:
-            return coords
-        self.window.extend([(x, y) for x, y in coords])
-        loc_x, loc_y = 0, 0
-        for _loc in self.window:
-            loc_x += _loc[0]
-            loc_y += _loc[1]
-        loc_x /= len(self.window)
-        loc_y /= len(self.window)
-        return (loc_x, loc_y)
+    def __call__(self, coords, timestamp):
+        assert isinstance(coords, (tuple, list))
+        assert isinstance(timestamp, int)
+
+        # Convert millisecond timestamp to seconds
+        timestamp = timestamp / 1000
+
+        # Track most recent timestamp
+        if self._max_ts < timestamp:
+            self._max_ts = timestamp
+
+        # Append new data to window
+        self._window.append((coords, timestamp))
+
+        # Get window as numpy arrays
+        c, ts = zip(*self._window)
+        c = np.asarray(c)
+        ts = np.asarray(ts)
+
+        # Obtain coefficients for weighted mean by taking softmax of all
+        # negative time deltas (relative to most recent time). More recent
+        # coordinates will have higher weights.
+        ts -= self._max_ts
+        ts /= self._alpha
+        coef = softmax(ts)
+
+        # Return weighted mean
+        return coef @ c
 
 
 class Aggregator:
 
-    def __init__(self):
-        pass
-
-        # self._smooth_eyes = SmoothCoords(smoothing=7)
-        # self._smooth_head = SmoothCoords(smoothing=3)
+    def __init__(self, smooth_alpha=0.3):
+        self._smooth_eyes = SmoothCoords(alpha=smooth_alpha)
+        self._smooth_head = SmoothCoords(alpha=smooth_alpha)
 
         # if dwell_kwargs is None:
         #     self._dwell_filter = lambda x: None
@@ -110,6 +128,9 @@ class FilterWorker(ZmqProcMethod):
                     msg_type, msg = inference_in.recv_multipart()
 
                     if msg_type == RAW_POSITION:
+
+                        raw_pos = RawPosition.unpack(msg)
+                        # print(raw_pos)
 
                         # TODO
 
@@ -207,8 +228,8 @@ class InferenceProcessor:
             _canon_eyes_ori = canon_eyes_ori[i]  # [2, 3]
             _canon_head_ori = canon_head_ori[i]  # [3]
             msg = RawPosition(
-                header.timestamp,
                 cam_uid,
+                header.timestamp,
                 RawPositionPart(  # left eye
                     screen=_screen[0],
                     pos=_eyes_pos[0],
@@ -233,7 +254,6 @@ class InferenceProcessor:
 
         # Compute facial gestures
         for cam_uid, header, result in result_arr:
-            timestamp = header.timestamp
             _, _blendshapes, _transforms = result
             # TODO: Instead of performing full gesture determination right
             # here and now, simply extract any relevant signals into a
@@ -246,7 +266,7 @@ class InferenceProcessor:
                 timestamp=header.timestamp,
                 )
             for sig in gestures:
-                self._send_gesture(socket, sig, timestamp)
+                self._send_gesture(socket, cam_uid, header, sig)
 
     def proc_pose_results(self, socket, result_arr):
         """
@@ -266,13 +286,17 @@ class InferenceProcessor:
                 timestamp=timestamp,
                 )
             for sig in gestures:
-                self._send_gesture(socket, sig, timestamp)
+                self._send_gesture(socket, cam_uid, header, sig)
 
-    def _send_gesture(self, socket, sig, timestamp):
+    def _send_gesture(self, socket, cam_uid, header, sig):
         # Convert to bytes and send over socket
-        msg = FilteredGesture(
-            type=sig.type.value, id=sig.id, timestamp=timestamp)
-        msg_type = InferenceMessageType.FILTERED_GESTURE.value
+        msg = RawGesture(
+            camera=cam_uid,
+            type=sig.type.value,
+            id=sig.id,
+            timestamp=header.timestamp,
+            )
+        msg_type = InferenceMessageType.RAW_GESTURE.value
         socket.send_multipart([msg_type, msg.pack()])
 
     def __call__(self, socket, result_arr):
@@ -380,3 +404,13 @@ class InferenceManager(ZmqProcMethod):
                     # Subscriptions must be proxied upstream
                     parts = pub.recv_multipart()
                     sink.send_multipart(parts)
+
+
+# if __name__ == '__main__':
+
+#     smooth = SmoothCoords(alpha=0.3)
+
+#     ts_arr = [int(t) for t in np.linspace(0, 3000, 15)]
+#     for i, ts in enumerate(ts_arr):
+#         x = smooth((i+1, 2-i), ts)
+#         print(x)

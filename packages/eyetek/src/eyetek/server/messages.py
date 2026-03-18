@@ -174,15 +174,15 @@ class RawPositionPart(BaseMessage):
 @dataclass
 class RawPosition(BaseMessage):
 
-    timestamp: int
     camera: CameraUid
+    timestamp: int
     eye_l: RawPositionPart
     eye_r: RawPositionPart
     head: RawPositionPart
 
     PACK_FORMAT = concat_formats(
-        'Q',  # timestamp (8)
         CameraUid,
+        'Q',  # timestamp (8)
         RawPositionPart,
         RawPositionPart,
         RawPositionPart,
@@ -194,8 +194,8 @@ class RawPosition(BaseMessage):
         assert isinstance(self.eye_r, RawPositionPart)
         assert isinstance(self.head, RawPositionPart)
         return (
-            self.timestamp,
             *self.camera,
+            self.timestamp,
             *self.eye_l.get_pack_args(),
             *self.eye_r.get_pack_args(),
             *self.head.get_pack_args(),
@@ -204,10 +204,10 @@ class RawPosition(BaseMessage):
     @classmethod
     def unpack(cls, buf):
         args = cls._unpack(buf)
-        assert len(args) == 23
+        assert len(args) == 36
         parts = [
-            args[0],  # timestamp
-            CameraUid(*args[1:3]),
+            CameraUid(*args[:2]),
+            args[2],  # timestamp
             RawPositionPart.unpack(args[3:14]),
             RawPositionPart.unpack(args[14:25]),
             RawPositionPart.unpack(args[25:]),
@@ -238,17 +238,36 @@ class FilteredPosition(BaseMessage):
 @dataclass
 class RawGesture(BaseMessage):
 
-    timestamp: int
+    # TODO: work needed to merge raw gestures from multiple cameras into one
+
+    camera: CameraUid
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
+    id: int         # timestamp that uniquely identifies a single gesture event
+    type: int       # gesture type (see gestures.Gesture)
+
+    # CameraUid (3)
+    # timestamp (8)
+    # id (8)
+    # type (2)
+    PACK_FORMAT = concat_formats(CameraUid, 'QQH')
+
+    def get_pack_args(self):
+        assert isinstance(self.camera, CameraUid)
+        return (
+            *self.camera,
+            self.timestamp,
+            self.id,
+            self.type,
+            )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        assert len(args) == 5
+        return cls(CameraUid(*args[:2]), *args[2:])
 
 
 @dataclass
 class FilteredGesture(BaseMessage):
 
-    type: int       # gesture type (see gestures.Gesture)
-    id: int         # timestamp that uniquely identifies a single gesture event
-    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-
-    # type (2)
-    # id (8)
-    # timestamp (8)
-    PACK_FORMAT = '<HQQ'
+    pass  # TODO
