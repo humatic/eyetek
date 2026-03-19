@@ -1,5 +1,7 @@
-from .calibration_app import CalibrationApp, DwellCalibrationApp  # noqa: F401
-from .cursor_app import CursorApp  # noqa: F401
-from .grid_app import GridApp  # noqa: F401
-from .keyboard_app import KeyboardApp  # noqa: F401
-from .recording_app import RecordingApp, CycleRecordingApp  # noqa: F401
+# flake8: noqa
+
+from .calibration_app import CalibrationApp, DwellCalibrationApp
+from .cursor_app import CursorApp
+from .grid_app import GridApp
+from .keyboard_app import KeyboardApp
+from .recording_app import RecordingApp, CycleRecordingApp

@@ -1091,6 +1091,10 @@ class DemoProgram(ServerMixin, MainProgram):
 
         parser = argparse.ArgumentParser('eyetek-demo')
         parser.add_argument(
+            '-a', '--advanced',
+            action='store_true',
+            help='enable advanced features')
+        parser.add_argument(
             '-v', '--verbose',
             action='store_true',
             help='enable verbose output')
@@ -1103,7 +1107,7 @@ class DemoProgram(ServerMixin, MainProgram):
         signal.signal(signal.SIGINT, sigint_handler)
 
         app = QApplication([])
-        win = MainWindow()
+        win = MainWindow(advanced=args.advanced)
         win.resize(800, 400)
 
         self.init_server(zmq_mgr)

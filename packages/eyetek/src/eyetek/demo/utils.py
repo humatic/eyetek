@@ -1,23 +1,11 @@
-import cv2 as cv
-import json
 import os
 import platform
-import rich
 
-from collections import namedtuple
-from cv2_enumerate_cameras import enumerate_cameras
 from datetime import datetime
 from os.path import expanduser, join
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import (
-    QRect,
-    QSize,
-    QSizeF,
-    Qt,
-    )
-from PySide6.QtMultimedia import QMediaDevices
+from PySide6.QtCore import QRect, QSize, QSizeF, Qt
 
-from .assets import get_asset_path
 
 APP_NAME = 'Eyetek'
 
@@ -153,93 +141,12 @@ def get_screen_params():
     return params
 
 
-def get_camera_specs():
-    path = get_asset_path('cameras.json')
-    with open(path, 'r') as f:
-        data = json.load(f)
-    return data
-
-
 def get_screen_ppcm():
 
     # Factor to convert cm to pixels
     screen = QApplication.instance().primaryScreen()
     ppcm = INCH_TO_CM * screen.physicalDotsPerInch()
     return ppcm
-
-
-def qt_list_camera_names():
-    # TODO: clean this up. app should be passable.
-    app = QApplication([])  # QApplication is required for multimedia classes
-    cameras = QMediaDevices.videoInputs()
-    camera_names = [camera.description() for camera in cameras]
-    app.quit()  # Clean up the application
-    return camera_names
-
-    # Get the list of camera names
-    # camera_names = list_camera_names()
-    # print("Available Cameras:")
-    # for name in camera_names:
-    #     print(f" - {name}")
-
-
-CameraInfo = namedtuple(
-    'CameraInfo', ['index', 'name', 'backend_id', 'backend_name'])
-
-
-def list_opencv_cameras():
-
-    # Enumerate cameras using `cv2_enumerate_cameras` package.
-    # Note that this doesn't support MacOS yet. Also, the indices are
-    # the backed ID plus the index.
-    camera_names = {
-        camera_info.index: camera_info.name
-        for camera_info in enumerate_cameras()}
-
-    # Temporarily set opencv log level to silent
-    log_level = cv.utils.logging.getLogLevel()
-    cv.utils.logging.setLogLevel(0)
-
-    # Try opening cameras indices up to some limit. Note that cameras
-    # can sometimes skip index values. Create a list of cameras including
-    # all useful info.
-    cameras = []
-
-    try:
-        for index in range(10):
-            cap = cv.VideoCapture(index)
-            if not cap.isOpened():
-                continue
-            else:
-                backend_id = int(cap.get(cv.CAP_PROP_BACKEND))
-                cameras.append(CameraInfo(
-                    index,
-                    camera_names.get(index + backend_id),
-                    backend_id,
-                    cap.getBackendName()),
-                    )
-            cap.release()
-    finally:
-        cv.utils.logging.setLogLevel(log_level)
-
-    return cameras
-
-
-class CameraList:
-
-    _results = None
-
-    @classmethod
-    def _call(cls, refresh=False):
-        if cls._results is None or refresh:
-            cls._results = list_opencv_cameras()
-        return list(cls._results)
-
-    def __call__(self, *args, **kwargs):
-        return self._call(*args, **kwargs)
-
-
-get_camera_list = CameraList()
 
 
 class EWA:
@@ -254,8 +161,3 @@ class EWA:
         else:
             self.value = self.alpha * value + (1 - self.alpha) * self.value
         return self.value
-
-
-if __name__ == '__main__':
-    cameras = get_camera_list(refresh=True)
-    rich.print(cameras)
