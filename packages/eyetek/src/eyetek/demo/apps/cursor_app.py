@@ -5,13 +5,6 @@ import time
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QPen, QBrush, QRadialGradient, QColor
 
-# from ..model.dwell import (
-#     # DEFAULT_DWELL_TIME,
-#     # DEFAULT_ERR_THRESH,
-#     # DEFAULT_RESET_TIME,
-#     # DEFAULT_E_ALPHA,
-#     # DEFAULT_E_BETA,
-#     )
 from ..utils import get_abs_origin, get_screen_ppcm
 
 from .base_app import BaseModelApp

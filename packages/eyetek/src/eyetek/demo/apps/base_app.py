@@ -1,136 +1,107 @@
 import cv2 as cv
 import platform
-import queue
+# import queue
+import rich
 import threading
 import uuid
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from PySide6.QtCore import (
     QObject,
     Qt,
     Signal,
     )
 
-from ..model import InferenceThread, save_recording
-from ..utils import (
-    find_latest_calib_model, get_camera_list, CameraInfo, get_screen_params)
-
-from .mediapipe import (
-    cv_to_mp,
-    get_time_ms,
-    ThrottledFaceLandmarker,
-    ThrottledPoseLandmarker,
-    )
+from ..utils import find_latest_calib_model, get_screen_params
 
 
-AUTO_CLEAR_EXPIRY = 5000  # auto-clear records older than this delta (ms)
 
 
-@contextmanager
-def open_camera(cam_index):
-    cap = cv.VideoCapture(cam_index)
-    if not cap.isOpened():
-        raise RuntimeError('Cannot open camera')
-    try:
-        yield cap
-    finally:
-        # When everything done, release the capture
-        cap.release()
-        # cv.destroyAllWindows()
 
 
-@contextmanager
-def open_video_writer(cap, out_path):
-    if not out_path.endswith('.avi'):
-        out_path += '.avi'
-    width = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
-    fps = int(cap.get(cv.CAP_PROP_FPS))
-    writer = cv.VideoWriter(
-        out_path, cv.VideoWriter_fourcc(*'XVID'), fps, (width, height))
-    try:
-        # Use `writer.write(frame)`
-        yield writer
-    finally:
-        writer.release()
 
 
-def _get_item(q):
-    try:
-        return q.get_nowait()
-    except queue.Empty:
-        return None
+# -------------------------------------- #
+
+# AUTO_CLEAR_EXPIRY = 5000  # auto-clear records older than this delta (ms)
 
 
-class CameraResults:
+# def _get_item(q):
+#     try:
+#         return q.get_nowait()
+#     except queue.Empty:
+#         return None
 
-    def __init__(self):
-        self.face_working = False
-        self.pose_working = False
-        self._results = dict()
-        self._results_lock = threading.Lock()
-        self._face_queue = queue.Queue()
-        self._pose_queue = queue.Queue()
-        self._last_face_ms = 0
-        self._last_pose_ms = 0
 
-    def set(self, t, d):
-        with self._results_lock:
-            self._results[t] = d
+# class CameraResults:
 
-    def clear(self, expiry=None):
-        with self._results_lock:
-            if expiry is None:
-                self._results.clear()
-            else:
-                self._results = {
-                    t: d for t, d in self._results.items() if t > expiry}
+#     def __init__(self):
+#         self.face_working = False
+#         self.pose_working = False
+#         self._results = dict()
+#         self._results_lock = threading.Lock()
+#         self._face_queue = queue.Queue()
+#         self._pose_queue = queue.Queue()
+#         self._last_face_ms = 0
+#         self._last_pose_ms = 0
 
-    def auto_clear(self):
-        self.clear(expiry=AUTO_CLEAR_EXPIRY)
+#     def set(self, t, d):
+#         with self._results_lock:
+#             self._results[t] = d
 
-    def get_all(self, clear=False):
-        with self._results_lock:
-            results = dict(self._results)  # copy
-            if clear:
-                self._results.clear()
-        return results
+#     def clear(self, expiry=None):
+#         with self._results_lock:
+#             if expiry is None:
+#                 self._results.clear()
+#             else:
+#                 self._results = {
+#                     t: d for t, d in self._results.items() if t > expiry}
 
-    def get_face_result(self):
-        return _get_item(self._face_queue)
+#     def auto_clear(self):
+#         self.clear(expiry=AUTO_CLEAR_EXPIRY)
 
-    def get_pose_result(self):
-        return _get_item(self._pose_queue)
+#     def get_all(self, clear=False):
+#         with self._results_lock:
+#             results = dict(self._results)  # copy
+#             if clear:
+#                 self._results.clear()
+#         return results
 
-    def face_result_callback(self, result, output_image, timestamp_ms):
-        """
-        result: FaceLandmarkerResult
-        output_image: mp.Image
-        timestamp_ms: int
-        """
-        self.face_working = True
-        d = self._results.get(timestamp_ms,  None)
-        if d is not None:
-            d['face_result'] = result
-            d['face_image_shape'] = tuple(output_image.numpy_view().shape)
-            if self._last_face_ms <= timestamp_ms:
-                self._face_queue.put_nowait(d)
-                self._last_face_ms = timestamp_ms
+#     def get_face_result(self):
+#         return _get_item(self._face_queue)
 
-    def pose_result_callback(self, result, output_image, timestamp_ms):
-        """
-        result: PoseLandmarkerResult
-        output_image: mp.Image
-        timestamp_ms: int
-        """
-        self.pose_working = True
-        d = self._results.get(timestamp_ms,  None)
-        if d is not None:
-            d['pose_result'] = result
-            d['pose_image_shape'] = tuple(output_image.numpy_view().shape)
-            if self._last_pose_ms <= timestamp_ms:
-                self._pose_queue.put_nowait(d)
-                self._last_pose_ms = timestamp_ms
+#     def get_pose_result(self):
+#         return _get_item(self._pose_queue)
+
+#     def face_result_callback(self, result, output_image, timestamp_ms):
+#         """
+#         result: FaceLandmarkerResult
+#         output_image: mp.Image
+#         timestamp_ms: int
+#         """
+#         self.face_working = True
+#         d = self._results.get(timestamp_ms,  None)
+#         if d is not None:
+#             d['face_result'] = result
+#             d['face_image_shape'] = tuple(output_image.numpy_view().shape)
+#             if self._last_face_ms <= timestamp_ms:
+#                 self._face_queue.put_nowait(d)
+#                 self._last_face_ms = timestamp_ms
+
+#     def pose_result_callback(self, result, output_image, timestamp_ms):
+#         """
+#         result: PoseLandmarkerResult
+#         output_image: mp.Image
+#         timestamp_ms: int
+#         """
+#         self.pose_working = True
+#         d = self._results.get(timestamp_ms,  None)
+#         if d is not None:
+#             d['pose_result'] = result
+#             d['pose_image_shape'] = tuple(output_image.numpy_view().shape)
+#             if self._last_pose_ms <= timestamp_ms:
+#                 self._pose_queue.put_nowait(d)
+#                 self._last_pose_ms = timestamp_ms
 
 
 class CameraThread(threading.Thread):
@@ -344,7 +315,8 @@ class BaseCameraApp(QObject):
 
     @classmethod
     def save_results(cls, *args, **kwargs):
-        save_recording(*args, **kwargs)
+        # save_recording(*args, **kwargs)
+        rich.print('[red]TODO: save_results[/red]')
 
     def emit_finalize_signal(self):
         self._finalize_signal.emit()
@@ -388,16 +360,19 @@ class BaseModelApp(BaseCameraApp):
         super().stop()
 
     def start_inference(self):
-        if self._inf_thread:
-            raise RuntimeError('Inference thread already instantiated')
-        self._inf_thread = InferenceThread(*self._inf_args, **self._inf_kwargs)
-        self._inf_thread.start()
+        rich.print('[red]TODO: start_inference[/red]')
+        # if self._inf_thread:
+        #     raise RuntimeError('Inference thread already instantiated')
+        # self._inf_thread = InferenceThread(*self._inf_args, **self._inf_kwargs)
+        # self._inf_thread.start()
 
     def stop_inference(self):
-        if self._inf_thread:
-            self._inf_thread.stop()
-            self._inf_thread.join(1)
-            self._inf_thread = None
+        rich.print('[red]TODO: stop_inference[/red]')
+        # if self._inf_thread:
+        #     self._inf_thread.stop()
+        #     self._inf_thread.join(1)
+        #     self._inf_thread = None
 
     def get_latest_pred(self):
-        return dict(self._inf_thread.latest_pred)
+        rich.print('[red]TODO: get_latest_pred[/red]')
+        # return dict(self._inf_thread.latest_pred)

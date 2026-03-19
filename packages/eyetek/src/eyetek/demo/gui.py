@@ -43,6 +43,7 @@ from .apps import (
     )
 from .assets import get_asset_path
 # from .model import Finetuner
+from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from .utils import (
     has_calib_model,
     list_calib_models,
@@ -890,7 +891,7 @@ class AppScreen(BaseScreen):
             self.main_window.goto_home_screen()
 
 
-class MainWindow(QMainWindow):
+class MainWindow(SignalBridgeMixin, QMainWindow):
 
     def __init__(self, advanced=True, init_screen=None):
         super().__init__()
@@ -953,6 +954,9 @@ class MainWindow(QMainWindow):
         # Optionally quickly navigate to a screen for development/ debugging
         if init_screen:
             self._quick_navigate(init_screen)
+
+    def on_inference_ready(self, *args):
+        print('on_inference_ready')
 
     def _quick_navigate(self, init_screen):
         assert isinstance(init_screen, str)
@@ -1111,17 +1115,16 @@ class DemoProgram(ServerMixin, MainProgram):
         win.resize(800, 400)
 
         self.init_server(zmq_mgr)
+        self.start_thread(
+            SignalBridgeLoop,
+            bridge=win.bridge,
+            inference=True,
+            camera=False,
+            landmark=False,
+            )
 
         win.show()
         return app.exec()
-
-
-# def main(**kwargs):
-#     signal.signal(signal.SIGINT, sigint_handler)
-#     app = QApplication([])
-#     clock = MainWindow(**kwargs)
-#     clock.show()
-#     return app.exec()
 
 
 def main():

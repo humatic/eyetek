@@ -147,17 +147,3 @@ def get_screen_ppcm():
     screen = QApplication.instance().primaryScreen()
     ppcm = INCH_TO_CM * screen.physicalDotsPerInch()
     return ppcm
-
-
-class EWA:
-
-    def __init__(self, alpha):
-        self.alpha = alpha
-        self.value = None
-
-    def report(self, value):
-        if self.value is None:
-            self.value = value
-        else:
-            self.value = self.alpha * value + (1 - self.alpha) * self.value
-        return self.value

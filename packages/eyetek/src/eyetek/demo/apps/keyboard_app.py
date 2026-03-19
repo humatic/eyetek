@@ -9,9 +9,8 @@ from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import (
     QIcon, QBrush, QColor, QFont, QFontMetrics, QPainterPath, QPixmap)
 
+from eyetek.server.gestures import Gesture
 from ..assets import get_asset_path
-from ..model.gestures import Gesture
-
 from .base_app import BaseModelApp
 from .common import CenteredTextMixin, GridMixin
 from .cursor_app import PredToCursor, TRACK_MODE_BOTH

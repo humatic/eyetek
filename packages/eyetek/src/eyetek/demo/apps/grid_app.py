@@ -6,8 +6,7 @@ from operator import itemgetter
 from PySide6.QtCore import QPointF, QLineF
 from PySide6.QtGui import QPen, QBrush, QColor
 
-from ..model.gestures import Gesture
-from ..utils import EWA
+from eyetek.server.gestures import Gesture
 
 from .base_app import BaseModelApp
 from .common import (
@@ -67,6 +66,20 @@ class IndexDwellTracker:
             return None
 
         return idx
+
+
+class EWA:
+
+    def __init__(self, alpha):
+        self.alpha = alpha
+        self.value = None
+
+    def report(self, value):
+        if self.value is None:
+            self.value = value
+        else:
+            self.value = self.alpha * value + (1 - self.alpha) * self.value
+        return self.value
 
 
 class PositionDwellTracker:

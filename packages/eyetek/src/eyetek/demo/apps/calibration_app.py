@@ -5,15 +5,15 @@ import time
 
 from collections import OrderedDict
 
-from ..assets import get_asset_path
-from ..utils import get_finetune_dir, get_abs_origin
-from ..model.dwell import (
+from eyetek.server.dwell import (
     DEFAULT_DWELL_TIME,
     DEFAULT_ERR_THRESH,
     DEFAULT_RESET_TIME,
     DEFAULT_E_ALPHA,
     DEFAULT_E_BETA,
     )
+from ..assets import get_asset_path
+from ..utils import get_finetune_dir, get_abs_origin
 from .base_app import BaseModelApp
 from .common import CenteredTextMixin, DwellTargetArtist
 from .recording_app import RecordingApp
