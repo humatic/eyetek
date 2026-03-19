@@ -203,5 +203,3 @@ class OutputRecorder(ZmqProcMethod):
                         np_writer.append(f'{prefix}_ts', header.timestamp)
                         for i, arr in enumerate(result):
                             np_writer.append(f'{prefix}_{i}', arr)
-
-        logger.debug('Exiting output recorder')

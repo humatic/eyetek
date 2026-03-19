@@ -219,8 +219,6 @@ class LandmarkOutputHandler(ZmqProcMethod):
                     ).pack()
                 socket.send_multipart([cam_uid, header])
 
-        logger.debug('Exiting landmark output handler')
-
 
 class LandmarkWorker(ZmqProcMethod):
 

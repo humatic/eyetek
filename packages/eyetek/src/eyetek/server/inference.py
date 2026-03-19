@@ -441,13 +441,3 @@ class InferenceManager(ZmqProcMethod):
                     # Subscriptions must be proxied upstream
                     parts = pub.recv_multipart()
                     sink.send_multipart(parts)
-
-
-# if __name__ == '__main__':
-
-#     smooth = SmoothCoords(alpha=0.3)
-
-#     ts_arr = [int(t) for t in np.linspace(0, 3000, 15)]
-#     for i, ts in enumerate(ts_arr):
-#         x = smooth((i+1, 2-i), ts, 1+i/5)
-#         print(x)

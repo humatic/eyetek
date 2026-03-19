@@ -266,8 +266,6 @@ class CameraWorker(ZmqProcMethod):
                         ).pack()
                     socket.send_multipart([cam_uid, header])
 
-        logger.debug('Exiting camera worker')
-
 
 class CameraManager(ZmqProcMethod):
 
@@ -289,5 +287,3 @@ class CameraManager(ZmqProcMethod):
                 # Subscriptions must be proxied upstream
                 parts = pub.recv_multipart()
                 sink.send_multipart(parts)
-
-        logger.debug('Exiting camera manager')

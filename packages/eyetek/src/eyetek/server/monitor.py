@@ -57,8 +57,6 @@ class CameraListenerLoop(ZmqProcMethod):
                 cam_uid, header = landmark_socket.recv_multipart()
                 self.bridge.data_ready.emit(1, cam_uid, header)
 
-        logger.debug('Exiting camera listener')
-
 
 class CameraLabel(QLabel):
 
