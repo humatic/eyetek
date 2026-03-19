@@ -39,46 +39,86 @@ class SmoothCoords:
 
     def __init__(self, alpha=0.3, win_len=15):
         if alpha <= 0:
-            raise ValueError('alpha must be greater than zero')
+            raise ValueError('alpha must be strictly positive')
         self._alpha = alpha  # higher alpha results in more smoothing
         self._window = deque(maxlen=win_len)
-        self._max_ts = 0
+        self._max_ts_ms = 0  # milliseconds, int
+        self._max_ts = 0     # seconds, float
 
-    def __call__(self, coords, timestamp):
-        assert isinstance(coords, (tuple, list))
-        assert isinstance(timestamp, int)
+    def __call__(self, coord, timestamp_ms, variance):
+        assert isinstance(coord, (tuple, list))
+        assert isinstance(timestamp_ms, int)
+        assert isinstance(variance, (float, int))
 
         # Convert millisecond timestamp to seconds
-        timestamp = timestamp / 1000
+        ts = timestamp_ms / 1000
 
         # Track most recent timestamp
-        if self._max_ts < timestamp:
-            self._max_ts = timestamp
+        if self._max_ts < ts:
+            self._max_ts = ts
+            self._max_ts_ms = timestamp_ms
+
+        # Invert the variance
+        if variance <= 0:
+            raise ValueError('Variance must be strictly positive')
+        iv = 1 / variance
 
         # Append new data to window
-        self._window.append((coords, timestamp))
+        self._window.append((coord, ts, iv))
 
         # Get window as numpy arrays
-        c, ts = zip(*self._window)
-        c = np.asarray(c)
-        ts = np.asarray(ts)
+        C, ts_arr, iv_arr = zip(*self._window)
+        C = np.array(C)
+        ts_arr = np.array(ts_arr)
+        iv_arr = np.array(iv_arr)
 
         # Obtain coefficients for weighted mean by taking softmax of all
-        # negative time deltas (relative to most recent time). More recent
-        # coordinates will have higher weights.
-        ts -= self._max_ts
-        ts /= self._alpha
-        coef = softmax(ts)
+        # negative time deltas (relative to most recent time). Weights add
+        # up to one and more recent coordinates will have higher weights.
+        # Use in-place operations where possible.
+        ts_arr -= self._max_ts
+        ts_arr /= self._alpha
+        w = softmax(ts_arr)
 
-        # Return weighted mean
-        return coef @ c
+        # Multiply weights by inverse variance. This allows us to scale the
+        # custom time-based weights by the inference precision. Use in-place
+        # operations where possible.
+        # iv_arr /= iv_arr.sum()  # redundant, so commenting out
+        w *= iv_arr
+        w /= w.sum()
+
+        # Compute weighted mean
+        mean = w @ C
+
+        return mean, self._max_ts_ms
+
+
+def _validate_weights(weights):
+    if not (isinstance(weights, (list, tuple)) and len(weights) == 3):
+        raise ValueError('Weights must be a 3-tuple')
+    if any(w < 0 for w in weights):
+        raise ValueError('Weight values must be zero or greater')
+    w_sum = sum(weights)
+    if w_sum == 0:
+        raise ValueError('Weights cannot sum to zero')
+    weights = tuple(w / w_sum for w in weights)
+    return weights
 
 
 class Aggregator:
 
-    def __init__(self, smooth_alpha=0.3):
-        self._smooth_eyes = SmoothCoords(alpha=smooth_alpha)
-        self._smooth_head = SmoothCoords(alpha=smooth_alpha)
+    def __init__(
+            self,
+            weights=None,
+            smooth_kwargs=None,
+            ):
+        # Weights for left eye, right eye, and head
+        weights = (1, 1, 1)  # equally weighted by default
+        self._weights = _validate_weights(weights)
+        logger.debug(
+            'Aggregator weights: l=%0.3f r=%0.3f h=%0.3f', *self._weights)
+        smooth_kwargs = smooth_kwargs or {}
+        self._smooth = SmoothCoords(**smooth_kwargs)
 
         # if dwell_kwargs is None:
         #     self._dwell_filter = lambda x: None
@@ -98,8 +138,23 @@ class Aggregator:
 
         # self._reset_dwell = False  # flag to avoid threading issues
 
-    def initialize(self):
-        pass
+    def _combine_coord(self, raw_pos):
+        xl, yl = raw_pos.eye_l.screen
+        xr, yr = raw_pos.eye_r.screen
+        xh, yh = raw_pos.head.screen
+        wl, wr, wh = self._weights
+        x = wl*xl + wr*xr + wh*xh
+        y = wl*yl + wr*yr + wh*yh
+        return x, y
+
+    def proc_raw_pos(self, socket, raw_pos):
+        coord = self._combine_coord(raw_pos)
+        # TODO: obtain a per-camera estimate of variance
+        coord, ts = self._smooth(coord, raw_pos.timestamp, 1)
+        msg = FilteredPosition(ts, coord)
+        print(msg)
+        msg_type = InferenceMessageType.FILTERED_POSITION.value
+        socket.send_multipart([msg_type, msg.pack()])
 
 
 class FilterWorker(ZmqProcMethod):
@@ -119,28 +174,17 @@ class FilterWorker(ZmqProcMethod):
 
         with self.new_exit_stack():
 
-            # Load pytorch model
-            self._aggregator.initialize()
-
             while self.keep_running():
 
                 if inference_in.poll(200):
                     msg_type, msg = inference_in.recv_multipart()
 
                     if msg_type == RAW_POSITION:
-
                         raw_pos = RawPosition.unpack(msg)
-                        # print(raw_pos)
-
-                        # TODO
-
-                        msg = FilteredPosition(0, (2, 3))
-                        inference_out.send_multipart([
-                            InferenceMessageType.FILTERED_POSITION.value,
-                            msg.pack()])
+                        self._aggregator.proc_raw_pos(inference_out, raw_pos)
 
                     elif msg_type == RAW_GESTURE:
-                        pass
+                        pass  # TODO
 
 
 class InferenceProcessor:
@@ -412,5 +456,5 @@ class InferenceManager(ZmqProcMethod):
 
 #     ts_arr = [int(t) for t in np.linspace(0, 3000, 15)]
 #     for i, ts in enumerate(ts_arr):
-#         x = smooth((i+1, 2-i), ts)
+#         x = smooth((i+1, 2-i), ts, 1+i/5)
 #         print(x)
