@@ -1,9 +1,9 @@
 import numpy as np
-import time
 import torch
-import uuid
 
 from typing import NamedTuple
+
+from .messages import DwellEvent, RawPosition
 
 
 DEFAULT_DWELL_TIME = 2.5
@@ -15,11 +15,11 @@ DEFAULT_E_BETA = 0.1
 
 class DwellData(NamedTuple):
 
-    loc: float
+    loc: tuple[float, float]
     err: float
     n: int
     act: float
-    uid: str | None
+    uid: int | None
 
 
 class RollingMedianAlt:
@@ -43,11 +43,10 @@ class RollingMedianAlt:
         self._i = 0
         self._j = n
 
-    def __call__(self, x):
+    def __call__(self, x, t):
         assert self._i <= self._j and self._j < len(self._buf)
 
         # Time of new event
-        t = time.perf_counter()
         t_min = t - self.limit
 
         # Remove stale entries
@@ -104,6 +103,8 @@ class RollingMedian:
         self._buf[mask, 0] = 0
 
     def __call__(self, x, t):
+        # x: coordinate
+        # y: time in seconds (float)
 
         # Validate numpy or torch array input
         if isinstance(x, (np.ndarray, torch.Tensor)):
@@ -166,11 +167,6 @@ class DwellFilter:
 
         self._min_fps = 15  # minimum expected events per second
 
-        # For tracking typical time delta between events
-        self._prev_t = time.perf_counter()
-        self._dt_ewa = EWMA(0.2)
-        self._dt_ewa_warmup = 0
-
         # Exponential factor inversely related to dwell time
         self._e_factor = e_alpha / (self._dwell_time + e_beta)
 
@@ -180,25 +176,16 @@ class DwellFilter:
     def reset(self):
         self._median.reset()
 
-    def _get_avg_dt(self, t):
-        dt = t - self._prev_t
-        self._prev_t = t
-        # A warmup period forces the avg dt very small for initial iterations
-        self._dt_ewa_warmup += 1
-        warmup = min(1, self._dt_ewa_warmup / 20)
-        return self._dt_ewa.report(dt) * warmup
-
-    def _handle_act(self, act):
+    def _handle_act(self, act, t, timestamp_ms):
 
         uid, t0 = self._latest_act
 
         if act >= 1:
             if not uid:
-                # Create new 8-char hex UID for the activation
-                uid = uuid.uuid4().hex[:8]
-            t0 = time.perf_counter()
+                uid = timestamp_ms
+            t0 = t
 
-        elif uid and (time.perf_counter() - t0) > self._reset_time:
+        elif uid and (t - t0) > self._reset_time:
             # If the current location deviates from the latest activation
             # for enough time, clear all data from the buffer that belongs
             # to that activation (to allow for an unbiased new activation)
@@ -209,17 +196,13 @@ class DwellFilter:
 
         return uid
 
-    def __call__(self, x):
+    def __call__(self, coord, timestamp_ms):
 
-        # Current time
-        t = time.perf_counter()
-
-        # Track average time delta
-        # avg_dt = self._get_avg_dt(t)
-        # assert avg_dt >= 0
+        # Current time in seconds
+        t = timestamp_ms / 1000
 
         # Compute median value of dwell window
-        loc, err, n = self._median(x, t)
+        loc, err, n = self._median(coord, t)
 
         # Expected number of events within dwell window
         # exp_n = self._dwell_time / avg_dt
@@ -236,6 +219,44 @@ class DwellFilter:
         act = float(min(act, full))
 
         # Get activation UID and check for dwell reset
-        uid = self._handle_act(act)
+        uid = self._handle_act(act, t, timestamp_ms)
 
         return DwellData(loc=loc, err=err, n=n, act=act, uid=uid)
+
+
+class DwellEventProcessor(DwellFilter):
+
+    def __call__(self, coord, timestamp_ms):
+        assert isinstance(coord, (tuple, list))
+        assert isinstance(timestamp_ms, int)
+
+        # Process dwell events
+        dwell = super().__call__(coord, timestamp_ms)
+        if dwell.uid:
+            return DwellEvent(
+                timestamp=timestamp_ms,
+                uid=dwell.uid,
+                coord=dwell.loc,
+                error=dwell.err,
+                act=dwell.act,
+                n=dwell.n,
+                )
+
+        return None
+
+
+class RawPositionDwellEventProcessor(DwellEventProcessor):
+
+    def __call__(self, raw_pos):
+        assert isinstance(raw_pos, RawPosition)
+
+        # Extract and combine unfiltered eye coordinates
+        bias = 0.5
+        wl, wr = bias, (1-bias)
+        xl, yl = raw_pos.eye_l.screen
+        xr, yr = raw_pos.eye_r.screen
+        x = wl*xl + wr*xr
+        y = wl*yl + wr*yr
+        coord = (x, y)
+
+        return super().__call__(coord, raw_pos.timestamp)

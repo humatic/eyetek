@@ -242,12 +242,12 @@ class RawGesture(BaseMessage):
 
     camera: CameraUid
     timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-    id: int         # timestamp that uniquely identifies a single gesture event
+    uid: int        # timestamp that uniquely identifies a single gesture event
     type: int       # gesture type (see gestures.Gesture)
 
     # CameraUid (3)
     # timestamp (8)
-    # id (8)
+    # uid (8)
     # type (2)
     PACK_FORMAT = concat_formats(CameraUid, 'QQH')
 
@@ -256,7 +256,7 @@ class RawGesture(BaseMessage):
         return (
             *self.camera,
             self.timestamp,
-            self.id,
+            self.uid,
             self.type,
             )
 
@@ -271,3 +271,38 @@ class RawGesture(BaseMessage):
 class FilteredGesture(BaseMessage):
 
     pass  # TODO
+
+
+@dataclass
+class DwellEvent(BaseMessage):
+
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
+    uid: int        # timestamp that uniquely identifies a single dwell event
+    coord: tuple[float, float]
+    error: float
+    act: float
+    n: int
+
+    # timestamp (8)
+    # uid (8)
+    # x (4)
+    # y (4)
+    # error (4)
+    # act (4)
+    # n (4)
+    PACK_FORMAT = '<QQffffL'
+
+    def get_pack_args(self):
+        return (
+            self.timestamp,
+            self.uid,
+            *self.coord,
+            self.error,
+            self.act,
+            self.n,
+            )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        return cls(*args[:2], args[2:4], *args[4:])

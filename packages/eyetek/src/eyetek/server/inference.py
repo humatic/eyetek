@@ -11,13 +11,12 @@ from eyetek.common import ZmqProcMethod
 from .addresses import (
     LANDMARK_PUB_ADDR, INFERENCE_SINK_ADDR, INFERENCE_PUB_ADDR)
 from .assets import get_base_model_path
-# from .dwell import DwellFilter
 from .gestures import GestureProcessor
 from .landmarker import LandmarkDataServer
 from .messages import (
     CameraUid,
-    LandmarkResultHeader,
     FilteredPosition,
+    LandmarkResultHeader,
     RawGesture,
     RawPosition,
     RawPositionPart,
@@ -33,6 +32,7 @@ class InferenceMessageType(Enum):
     FILTERED_POSITION = b'\x02'
     RAW_GESTURE = b'\x03'
     FILTERED_GESTURE = b'\x04'
+    DWELL_EVENT = b'\x05'
 
 
 class SmoothCoords:
@@ -112,31 +112,17 @@ class Aggregator:
             weights=None,
             smooth_kwargs=None,
             ):
+
         # Weights for left eye, right eye, and head
         weights = (1, 1, 1)  # equally weighted by default
         self._weights = _validate_weights(weights)
         logger.debug(
             'Aggregator weights: l=%0.3f r=%0.3f h=%0.3f', *self._weights)
-        smooth_kwargs = smooth_kwargs or {}
-        self._smooth = SmoothCoords(**smooth_kwargs)
 
-        # if dwell_kwargs is None:
-        #     self._dwell_filter = lambda x: None
-        # else:
-        #     rich.print(dwell_kwargs)
-        #     self._dwell_filter = DwellFilter(**dwell_kwargs)
-
-        # # Track dwell activation
-        # if self._reset_dwell:
-        #     try:
-        #         # print('Resetting!!!!')
-        #         self._dwell_filter.reset()
-        #     except AttributeError:
-        #         pass
-        #     self._reset_dwell = False
-        # eyes_dwell = self._dwell_filter(eyes)
-
-        # self._reset_dwell = False  # flag to avoid threading issues
+        # Position smoothing
+        self._smooth = None
+        if smooth_kwargs is not False:
+            self._smooth = SmoothCoords(**(smooth_kwargs or {}))
 
     def _combine_coord(self, raw_pos):
         xl, yl = raw_pos.eye_l.screen
@@ -148,11 +134,18 @@ class Aggregator:
         return x, y
 
     def proc_raw_pos(self, socket, raw_pos):
+
+        # Extract and combine unfiltered eye and head coordinates
         coord = self._combine_coord(raw_pos)
-        # TODO: obtain a per-camera estimate of variance
-        coord, ts = self._smooth(coord, raw_pos.timestamp, 1)
+        ts = raw_pos.timestamp
+
+        # Fuse coordinates from all cameras over time
+        if self._smooth:
+            # TODO: obtain a per-camera estimate of variance
+            coord, ts = self._smooth(coord, ts, 1)
+
+        # Publish final result
         msg = FilteredPosition(ts, coord)
-        print(msg)
         msg_type = InferenceMessageType.FILTERED_POSITION.value
         socket.send_multipart([msg_type, msg.pack()])
 
@@ -337,7 +330,7 @@ class InferenceProcessor:
         msg = RawGesture(
             camera=cam_uid,
             type=sig.type.value,
-            id=sig.id,
+            uid=sig.id,
             timestamp=header.timestamp,
             )
         msg_type = InferenceMessageType.RAW_GESTURE.value
