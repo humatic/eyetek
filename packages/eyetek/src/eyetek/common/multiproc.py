@@ -99,11 +99,16 @@ class MultiprocMixin(ExitStackServer):
     Mixin to handle lifecycle management of child processes and/ or threads.
     """
 
-    def __init__(self, *args, join_timeout=None, **kwargs):
+    def __init__(self, *args, stop_event=None, join_timeout=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self._stop_event = stop_event
         self._join_timeout = join_timeout
 
+    def keep_running(self):
+        return keep_running(self._stop_event)
+
     def start_thread_or_proc(self, start_meth, *args, **kwargs):
+        kwargs.setdefault('stop_event', self._stop_event)
         obj = start_meth(*args, **kwargs)
         self.enter_context(
             join_later(obj, timeout=self._join_timeout))
@@ -119,17 +124,6 @@ class MultiprocMixin(ExitStackServer):
 
 
 class BaseProcMethod(MultiprocMixin):
-
-    def __init__(self, *args, stop_event=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._stop_event = stop_event
-
-    def start_thread_or_proc(self, *args, **kwargs):
-        kwargs.setdefault('stop_event', self._stop_event)
-        return super().start_thread_or_proc(*args, **kwargs)
-
-    def keep_running(self):
-        return keep_running(self._stop_event)
 
     def __call__(self, *args, **kwargs):
         cls_name = type(self).__name__
