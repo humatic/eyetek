@@ -55,9 +55,9 @@ class ProcMethodTarget:
 
 
 def start_proc(meth_cls, *args, **kwargs):
-    if 'stop_event' not in kwargs:
+    if not kwargs.get('stop_event'):
         raise ValueError('stop_event required for child process')
-    if 'log_queue' not in kwargs:
+    if not kwargs.get('log_queue'):
         raise ValueError('log_queue required for child process')
     logger.debug('Starting %s subprocess', meth_cls.__name__)
     target = ProcMethodTarget(meth_cls, thread=False)
@@ -68,7 +68,7 @@ def start_proc(meth_cls, *args, **kwargs):
 
 
 def start_thread(meth_cls, *args, **kwargs):
-    if 'stop_event' not in kwargs:
+    if not kwargs.get('stop_event'):
         raise ValueError('stop_event required for thread')
     logger.debug('Starting %s thread', meth_cls.__name__)
     target = ProcMethodTarget(meth_cls, thread=True)
