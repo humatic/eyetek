@@ -15,6 +15,7 @@ from .gestures import GestureProcessor
 from .landmarker import LandmarkDataServer
 from .messages import (
     CameraUid,
+    FilteredGesture,
     FilteredPosition,
     LandmarkResultHeader,
     RawGesture,
@@ -32,7 +33,20 @@ class InferenceMessageType(Enum):
     FILTERED_POSITION = b'\x02'
     RAW_GESTURE = b'\x03'
     FILTERED_GESTURE = b'\x04'
-    DWELL_EVENT = b'\x05'
+    # DWELL_EVENT = b'\x05'
+
+
+_TYPE_TO_MSG_CLS = {
+    InferenceMessageType.RAW_POSITION.value: RawPosition,
+    InferenceMessageType.FILTERED_POSITION.value: FilteredPosition,
+    InferenceMessageType.RAW_GESTURE.value: RawGesture,
+    InferenceMessageType.FILTERED_GESTURE.value: FilteredGesture,
+    # InferenceMessageType.DWELL_EVENT.value: ,
+    }
+
+
+def unpack_inference_message(type_, msg):
+    return _TYPE_TO_MSG_CLS[type_].unpack(msg)
 
 
 class SmoothCoords:
