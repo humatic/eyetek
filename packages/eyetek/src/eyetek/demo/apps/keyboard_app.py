@@ -11,7 +11,7 @@ from PySide6.QtGui import (
 
 from eyetek.server.gestures import Gesture
 from ..assets import get_asset_path
-from .base_app import BaseModelApp
+from .base_app import BaseApp
 from .common import CenteredTextMixin, GridMixin
 from .cursor_app import PredToCursor, TRACK_MODE_BOTH
 from .grid_app import (
@@ -579,7 +579,7 @@ class KeyboardButtonCluster:
         painter.restore()
 
 
-class KeyboardApp(CenteredTextMixin, GridMixin, BaseModelApp):
+class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
 
     GESTURES = SELECT_MODES
     DEFAULT_GESTURES = DEFAULT_GESTURES

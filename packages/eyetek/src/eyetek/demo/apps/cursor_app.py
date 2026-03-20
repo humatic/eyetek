@@ -7,7 +7,7 @@ from PySide6.QtGui import QPen, QBrush, QRadialGradient, QColor
 
 from ..utils import get_abs_origin, get_screen_ppcm
 
-from .base_app import BaseModelApp
+from .base_app import BaseApp
 from .common import TargetMixin, CenteredTextMixin, DwellTargetArtist
 
 
@@ -98,6 +98,8 @@ class PredToCursor:
         width = widget.width()
         height = widget.height()
         center = (width / 2, height / 2)
+        print('origin:', origin)
+        print('center:', center)
 
         # Convert to pixels and apply sensitivity scaling (if any)
         if eyes:
@@ -164,7 +166,7 @@ class Artist(DwellTargetArtist):
         painter.restore()
 
 
-class CursorApp(CenteredTextMixin, TargetMixin, BaseModelApp):
+class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     TRACK_MODES = TRACK_MODES
     DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
@@ -260,6 +262,8 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseModelApp):
         # Clamp cursor to region so that it remains partly visible except
         # when extremely way out of bounds
         if curs_ok:
+            print(curs_pos)
+            print()
             margin = max(W, H) / 2
             curs_pos, curs_ok = self.pred_to_curs.clamp_to_region(
                 curs_pos, (0, 0, W, H), margin=margin)
@@ -295,7 +299,7 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseModelApp):
         scale = 1 - max(0, min(1, hover / self.dwell_time))
 
         # Test dwell (requires an intersection)
-        dwell = pred['eyes_dwell']
+        dwell = pred.get('eyes_dwell', None)
         if dwell and hover > 0:
             act_scale = 1 - max(0, min(1, dwell.act))
             # Harmonic mean of scales

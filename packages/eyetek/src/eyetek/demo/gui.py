@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     )
 # from Custom_Widgets.QCustomLoadingIndicators import QCustomSpinner
 
-from eyetek.common import BadInput, MainProgram, ZmqProcMethod
+from eyetek.common import BadInput, MainProgram
 from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.server import ServerMixin
 
@@ -43,7 +43,6 @@ from .apps import (
     )
 from .assets import get_asset_path
 # from .model import Finetuner
-from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from .utils import (
     has_calib_model,
     list_calib_models,
@@ -869,6 +868,7 @@ class AppScreen(BaseScreen):
     def start_app(self, app):
         if self._app:
             raise RuntimeError('App already set')
+        logger.info('Starting app: %s', type(app).__name__)
         self._app = app
         self._app.start()
         self._timer.start()
@@ -876,6 +876,7 @@ class AppScreen(BaseScreen):
     def stop_app(self):
         self._timer.stop()
         if self._app:
+            logger.info('Stopping app: %s', type(self._app).__name__)
             self._app.stop()
             self._app = None
 
@@ -891,7 +892,7 @@ class AppScreen(BaseScreen):
             self.main_window.goto_home_screen()
 
 
-class MainWindow(SignalBridgeMixin, QMainWindow):
+class MainWindow(QMainWindow):
 
     def __init__(self, advanced=True, init_screen=None):
         super().__init__()
@@ -1114,14 +1115,8 @@ class DemoProgram(ServerMixin, MainProgram):
         win = MainWindow(advanced=args.advanced)
         win.resize(800, 400)
 
+        # TODO: turn on/off features remotely
         self.init_server(zmq_mgr)
-        self.start_thread(
-            SignalBridgeLoop,
-            bridge=win.bridge,
-            inference=True,
-            camera=False,
-            landmark=False,
-            )
 
         win.show()
         return app.exec()

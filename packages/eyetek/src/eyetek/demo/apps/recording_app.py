@@ -6,7 +6,7 @@ import time
 from PySide6.QtWidgets import QFileDialog
 
 from ..utils import get_abs_origin
-from .base_app import BaseCameraApp
+from .base_app import BaseApp
 from .common import CenteredTextMixin, TargetMixin, LOCATION_OPTIONS
 
 
@@ -31,7 +31,7 @@ def lcm(a, b):
     return abs(a*b) // math.gcd(a, b)
 
 
-class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseCameraApp):
+class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     def __init__(
             self,

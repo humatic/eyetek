@@ -8,7 +8,7 @@ from PySide6.QtGui import QPen, QBrush, QColor
 
 from eyetek.server.gestures import Gesture
 
-from .base_app import BaseModelApp
+from .base_app import BaseApp
 from .common import (
     PRIMARY_COLORS, LOCATION_OPTIONS, CenteredTextMixin, GridMixin)
 from .cursor_app import TRACK_MODES, DEFAULT_TRACK_MODE, PredToCursor
@@ -135,7 +135,7 @@ class Checkmark:
         painter.restore()
 
 
-class GridApp(CenteredTextMixin, GridMixin, BaseModelApp):
+class GridApp(CenteredTextMixin, GridMixin, BaseApp):
 
     TRACK_MODES = TRACK_MODES
     DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
