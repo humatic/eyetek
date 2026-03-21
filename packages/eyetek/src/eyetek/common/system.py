@@ -43,15 +43,29 @@ def get_finetune_dir(base_dir=None):
     return path
 
 
-def new_machine_id():
+def new_instance_uid():
     return uuid.uuid4().hex
 
 
-def get_machine_id(base_dir=None):
+def get_instance_uid(base_dir=None):
     base_dir = base_dir or get_app_dir()
-    path = join(base_dir, '.machine-id')
+    path = join(base_dir, '.instance-id')
     if not os.path.exists(path):
         with open(path, 'w') as f:
-            f.write(new_machine_id())
+            f.write(new_instance_uid())
     with open(path, 'r') as f:
         return f.read().strip()
+
+
+def get_platform_info():
+    info = platform.uname()._asdict()
+    info['node_id'] = uuid.getnode()  # hardware address
+    info['instance_uid'] = get_instance_uid()
+    name_args = list(filter(None, [
+        info['node'],
+        info['system'],
+        info['machine'],
+        '(%s)' % info['instance_uid'][:6],
+        ]))
+    info['platform_name'] = ' '.join(name_args)
+    return info

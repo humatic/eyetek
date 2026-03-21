@@ -11,5 +11,12 @@ from .multiproc import (
     ZmqProcMethod,
     )
 from .shared_mem import ShmBuffer, ShmRotatingBuffer, ShmCacheServer
-from .utils import ExitStackServer, get_now_ms, abspath, np_save, np_load
+from .system import get_platform_info
+from .utils import (
+    abspath,
+    ExitStackServer,
+    get_now_ms,
+    np_load,
+    np_save,
+    )
 from .zmq import ZmqManager, zmq_socket
