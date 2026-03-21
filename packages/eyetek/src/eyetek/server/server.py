@@ -28,7 +28,7 @@ class ServerMixin:
         self.single_instance(SINGLETON_PORT)
 
         # List available cameras
-        cameras = list_opencv_cameras()
+        cameras = list_opencv_cameras(log=True)
         # print(cameras)
 
         # Start camera procs and camera manager thread

@@ -24,7 +24,7 @@ from . import __version__
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, list_opencv_cameras
 from .landmarker import LandmarkDataServer
-from .messages import CameraUid, CameraFrameHeader, LandmarkResultHeader
+from .messages import CameraFrameHeader, LandmarkResultHeader
 from .recorder import OutputRecorder, validate_out_path
 from .server import ServerMixin
 
@@ -202,8 +202,7 @@ class MonitorWindow(QWidget):
                 label = self.labels[i]
                 self.label_lookup[cam_uid] = label
             else:
-                _cam_uid = CameraUid.unpack(cam_uid)
-                logger.warning('Ignoring camera: %s', _cam_uid)
+                logger.warning('Ignoring camera: %s', cam_uid)
 
         if type_ == 0:
             header = CameraFrameHeader.unpack(header)

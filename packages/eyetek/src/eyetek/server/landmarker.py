@@ -175,7 +175,7 @@ class LandmarkDataServer(ShmCacheServer):
             header = LandmarkResultHeader.unpack(header)
 
         # Get shared memory object
-        shm = self.get_or_connect(header.shm_id)
+        shm = self.get_or_connect(header.shm_name)
 
         # Retrieve data from memory
         return shm.get_result(header, copy=copy)
@@ -211,12 +211,16 @@ class LandmarkOutputHandler(ZmqProcMethod):
 
                 # Publish result header to socket
                 header = LandmarkResultHeader(
-                    shm_id=shm.name,
-                    buf_idx=buf_idx,
+                    camera=cam_uid,
                     timestamp=timestamp,
+                    shm_name=shm.name,
+                    buf_idx=buf_idx,
                     size=size,
                     result_type=result_type,
                     ).pack()
+
+                cam_uid = bytes.fromhex(cam_uid)  # TODO: remove
+
                 socket.send_multipart([cam_uid, header])
 
 
@@ -248,6 +252,7 @@ class LandmarkWorker(ZmqProcMethod):
                     # Receive latest camera frame message
                     cam_uid, header = cam_socket.recv_multipart()
                     header = CameraFrameHeader.unpack(header)
+                    cam_uid = header.camera  # TODO: cleanup hack
 
                     # Get frame timestamp in milliseconds
                     frame_ts = header.timestamp  # timestamp in ms

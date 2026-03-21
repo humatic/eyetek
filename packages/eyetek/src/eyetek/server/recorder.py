@@ -6,7 +6,7 @@ from eyetek.common import ZmqProcMethod, abspath, np_save
 from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, save_camera_list
 from .landmarker import LandmarkDataServer
-from .messages import CameraUid, CameraFrameHeader, LandmarkResultHeader
+from .messages import CameraFrameHeader, LandmarkResultHeader
 from .video_writer import StreamingVideoWriter
 
 
@@ -130,12 +130,11 @@ class OutputRecorder(ZmqProcMethod):
         self._np_writers = {}
 
     def _get_cam_name(self, cam_uid):
-        cam = CameraUid.unpack(cam_uid)
-        name = f'camera_{cam.index + cam.backend}'
+        name = f'camera_{cam_uid[:6]}'
         return name
 
     def _get_np_writer(self, cam_uid):
-        assert isinstance(cam_uid, bytes)
+        assert isinstance(cam_uid, str)
         writer = self._np_writers.get(cam_uid)
         if not writer:
             name = self._get_cam_name(cam_uid)
@@ -145,7 +144,7 @@ class OutputRecorder(ZmqProcMethod):
         return writer
 
     def _get_cam_writer(self, cam_uid):
-        assert isinstance(cam_uid, bytes)
+        assert isinstance(cam_uid, str)
         writer = self._cam_writers.get(cam_uid)
         if not writer:
             name = self._get_cam_name(cam_uid)
@@ -188,9 +187,9 @@ class OutputRecorder(ZmqProcMethod):
                     cam_uid, header = camera_socket.recv_multipart()
                     header = CameraFrameHeader.unpack(header)
                     frame = frame_server.get_frame(header)
-                    cam_writer = self._get_cam_writer(cam_uid)
+                    cam_writer = self._get_cam_writer(header.camera)
                     cam_writer.write(frame, header)
-                    np_writer = self._get_np_writer(cam_uid)
+                    np_writer = self._get_np_writer(header.camera)
                     np_writer.append('frame_ts', header.timestamp)
 
                 if landmark_socket in events:
@@ -198,7 +197,7 @@ class OutputRecorder(ZmqProcMethod):
                     header = LandmarkResultHeader.unpack(header)
                     result = landmark_server.get_result(header, copy=True)
                     if result is not None:
-                        np_writer = self._get_np_writer(cam_uid)
+                        np_writer = self._get_np_writer(header.camera)
                         prefix = header.result_type_label
                         np_writer.append(f'{prefix}_ts', header.timestamp)
                         for i, arr in enumerate(result):

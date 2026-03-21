@@ -14,7 +14,6 @@ from .assets import get_base_model_path
 from .gestures import GestureProcessor
 from .landmarker import LandmarkDataServer
 from .messages import (
-    CameraUid,
     FilteredGesture,
     FilteredPosition,
     LandmarkResultHeader,
@@ -211,8 +210,6 @@ class InferenceProcessor:
         return load_model(path=self._model_path)
 
     def get_camera_run_id(self, cam_uid):
-        assert isinstance(cam_uid, CameraUid)
-        # tup = tuple(CameraUid)
         return 0  # TODO
 
     def proc_face_results(self, socket, result_arr):
@@ -279,7 +276,7 @@ class InferenceProcessor:
             _canon_eyes_ori = canon_eyes_ori[i]  # [2, 3]
             _canon_head_ori = canon_head_ori[i]  # [3]
             msg = RawPosition(
-                cam_uid,
+                header.camera,
                 header.timestamp,
                 RawPositionPart(  # left eye
                     screen=_screen[0],
@@ -317,7 +314,7 @@ class InferenceProcessor:
                 timestamp=header.timestamp,
                 )
             for sig in gestures:
-                self._send_gesture(socket, cam_uid, header, sig)
+                self._send_gesture(socket, header, sig)
 
     def proc_pose_results(self, socket, result_arr):
         """
@@ -337,15 +334,15 @@ class InferenceProcessor:
                 timestamp=timestamp,
                 )
             for sig in gestures:
-                self._send_gesture(socket, cam_uid, header, sig)
+                self._send_gesture(socket, header, sig)
 
-    def _send_gesture(self, socket, cam_uid, header, sig):
+    def _send_gesture(self, socket, header, sig):
         # Convert to bytes and send over socket
         msg = RawGesture(
-            camera=cam_uid,
-            type=sig.type.value,
-            uid=sig.id,
+            camera=header.camera,
             timestamp=header.timestamp,
+            uid=sig.id,
+            type=sig.type.value,
             )
         msg_type = InferenceMessageType.RAW_GESTURE.value
         socket.send_multipart([msg_type, msg.pack()])
@@ -403,7 +400,6 @@ class InferenceWorker(ZmqProcMethod):
                     # Receive and unpack all available landmark messages
                     result_arr = []
                     for cam_uid, header in zmq_mgr.recv_all(landmark_socket, max_count=50):  # noqa: E501
-                        cam_uid = CameraUid.unpack(cam_uid)
                         header = LandmarkResultHeader.unpack(header)
                         result = landmark_server.get_result(header, copy=True)
                         if result:

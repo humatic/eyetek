@@ -5,7 +5,7 @@ import json
 import logging
 import math
 import numpy as np
-import rich
+# import rich
 import time
 
 from collections import namedtuple
@@ -20,7 +20,7 @@ from eyetek.common import (
     get_platform_info,
     )
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
-from .messages import CameraUid, CameraFrameHeader
+from .messages import CAMERA_UID_BYTES, CameraFrameHeader
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +34,6 @@ logger = logging.getLogger(__name__)
 # Note that OpenCV's default frame size is 640x480, even if the webcam
 # supports higher resolutions.
 DEFAULT_CAMERA_BUFFER_SIZE = 100*640*480*3  # bytes
-
-
-CAMERA_UID_BYTES = 8
 
 
 CameraInfo = namedtuple('CameraInfo', [
@@ -55,7 +52,7 @@ CameraInfo = namedtuple('CameraInfo', [
 def _create_uid_hash(**kwargs):
     args = sorted([f'{k}={v or ''}' for k, v in kwargs.items()])
     s = ';'.join(args)
-    logger.debug('_create_uid_hash: %s', s)
+    # logger.debug('_create_uid_hash: %s', s)
     bytes_ = hashlib.sha256(s.encode()).digest()
     return bytes_
 
@@ -87,9 +84,10 @@ def get_camera_uid(cv_cam_info, platform_info):
     return camera_uid
 
 
-def list_opencv_cameras(filter_dups=True):
+def list_opencv_cameras(log=False, filter_dups=True):
 
-    logger.debug('Scanning for available cameras')
+    debug = logger.debug if log else lambda *args: None
+    debug('Scanning for available cameras')
 
     # Get available platform info
     platform_info = get_platform_info()
@@ -118,7 +116,7 @@ def list_opencv_cameras(filter_dups=True):
 
     # Log all results
     for info in cameras:
-        logger.debug('Available camera: %s', info)
+        debug('Available camera: %s', info)
 
     # Optionally filter out duplicates (leaving preferred backends)
     if filter_dups:
@@ -205,15 +203,16 @@ class CameraFrameServer(ShmCacheServer):
         # Unpack header
         if isinstance(header, bytes):
             header = CameraFrameHeader.unpack(header)
-        (shm_id,
-         buf_idx,
+        (camera,
          timestamp,
+         shm_name,
+         buf_idx,
          rows,
          columns,
          channels) = header
 
         # Get shared memory object
-        shm = self.get_or_connect(shm_id)
+        shm = self.get_or_connect(shm_name)
 
         # Retrieve frame from memory
         shape = (rows, columns, channels)
@@ -247,14 +246,16 @@ class CameraWorker(ZmqProcMethod):
             cam_idx = self.cam_info.index
             # cam_path = self.cam_info.path
             backend = self.cam_info.backend_code
-            cam_uid = CameraUid(cam_idx, backend).pack()
+            camera_uid = self.cam_info.camera_uid
+            cam_uid = bytes.fromhex(camera_uid)  # TODO: remove
 
             logger.debug(
-                'Connecting to camera %i (%s) with backend %i (%s)',
+                'Connecting to camera %i (%s) with backend %i (%s) and UID %s',
                 cam_idx,
                 self.cam_info.name,
                 backend,
                 self.cam_info.backend_name,
+                self.cam_info.camera_uid,
                 )
             with open_camera(cam_idx, backend) as cap:
 
@@ -309,9 +310,10 @@ class CameraWorker(ZmqProcMethod):
 
                     # Publish frame header to socket
                     header = CameraFrameHeader(
-                        shm_id=shm.name,
-                        buf_idx=buf_idx,
+                        camera=camera_uid,
                         timestamp=now,
+                        shm_name=shm.name,
+                        buf_idx=buf_idx,
                         rows=rows,
                         columns=cols,
                         channels=chans,
