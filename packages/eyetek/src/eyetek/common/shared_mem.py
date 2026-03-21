@@ -2,12 +2,26 @@ import logging
 import numpy as np
 import struct
 
-from multiprocessing.shared_memory import SharedMemory
+from multiprocessing.shared_memory import SharedMemory, _SHM_SAFE_NAME_LENGTH
 
 from .utils import ExitStackServer
 
 
 logger = logging.getLogger(__name__)
+
+
+# Expected max length of SharedMemory.name in bytes
+SHM_NAME_MAX_LEN = _SHM_SAFE_NAME_LENGTH
+
+
+def _validate_shm_name(name):
+    """
+    Sanity check that SharedMemory names do not exceed a known length.
+    Knowing a max length for name makes IPC message code much cleaner.
+    """
+    if len(name.encode()) > SHM_NAME_MAX_LEN:
+        raise ValueError(
+            'SharedMemory name more than %i bytes' % SHM_NAME_MAX_LEN)
 
 
 class ShmBuffer:
@@ -23,6 +37,7 @@ class ShmBuffer:
             raise ValueError('SharedMemory object already set')
         self.data = SharedMemory(
             create=self._create, size=self._size, name=self._name)
+        _validate_shm_name(self.data.name)
         return self
 
     def __exit__(self, *args):
@@ -133,11 +148,11 @@ class ShmCacheServer(ExitStackServer):
     def stop(self):
         self.stop_exit_stack()
 
-    def has_shm(self, shm_id):
-        return shm_id in self._shm_cache
+    def has_shm(self, shm_name):
+        return shm_name in self._shm_cache
 
-    def get_shm(self, shm_id):
-        return self._shm_cache.get(shm_id, None)
+    def get_shm(self, shm_name):
+        return self._shm_cache.get(shm_name, None)
 
     def set_shm(self, shm):
         self._shm_cache[shm.name] = shm
@@ -149,15 +164,15 @@ class ShmCacheServer(ExitStackServer):
         assert issubclass(cls_, ShmBuffer)
         return cls_
 
-    def connect_shm(self, shm_id):
+    def connect_shm(self, shm_name):
         cls_ = self.get_shm_buffer_class()
-        logger.debug('Connecting to %s: %s', cls_.__name__, shm_id)
-        shm = self.enter_context(cls_(create=False, name=shm_id))
+        logger.debug('Connecting to %s: %s', cls_.__name__, shm_name)
+        shm = self.enter_context(cls_(create=False, name=shm_name))
         self.set_shm(shm)
         return shm
 
-    def get_or_connect(self, shm_id):
-        shm = self.get_shm(shm_id)
+    def get_or_connect(self, shm_name):
+        shm = self.get_shm(shm_name)
         if shm is None:
-            shm = self.connect_shm(shm_id)
+            shm = self.connect_shm(shm_name)
         return shm
