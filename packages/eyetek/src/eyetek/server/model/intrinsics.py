@@ -111,6 +111,7 @@ def fix_orientation(transform_mat):
     return mat
 
 
+# TODO: remove this in favor of CameraInfo.camera_uid (8 byte hex string)
 def get_cam_uid_hash(cam_uid):
     assert isinstance(cam_uid, str)
     return hashlib.sha256(cam_uid.encode()).digest()

@@ -1,10 +1,11 @@
 import cv2 as cv
 import cv2_enumerate_cameras as cv_enum_cams
+import hashlib
 import json
 import logging
 import math
 import numpy as np
-# import rich
+import rich
 import time
 
 from collections import namedtuple
@@ -12,8 +13,12 @@ from contextlib import contextmanager
 from cv2.videoio_registry import getBackendName
 
 from eyetek.common import (
-    ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod, get_now_ms)
-
+    ShmCacheServer,
+    ShmRotatingBuffer,
+    ZmqProcMethod,
+    get_now_ms,
+    get_platform_info,
+    )
 from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
 from .messages import CameraUid, CameraFrameHeader
 
@@ -31,25 +36,70 @@ logger = logging.getLogger(__name__)
 DEFAULT_CAMERA_BUFFER_SIZE = 100*640*480*3  # bytes
 
 
+CAMERA_UID_BYTES = 8
+
+
 CameraInfo = namedtuple('CameraInfo', [
-    'index',         # Camera index for the selected backend
-    'name',          # Human-readable device name
-    'backend_code',  # OpenCV backend code
-    'backend_name',  # OpenCV backend name
-    'path',          # Device path (macOS: uniqueID)
-    'vid',           # USB Vendor ID (if available)
-    'pid',           # USB Product ID (if available)
+    'index',          # Camera index for the selected backend
+    'name',           # Human-readable device name
+    'backend_code',   # OpenCV backend code
+    'backend_name',   # OpenCV backend name
+    'path',           # Device path (macOS: uniqueID)
+    'vid',            # USB Vendor ID (if available)
+    'pid',            # USB Product ID (if available)
+    'platform_name',  # Human-readable name of underlying system
+    'camera_uid',     # Unique, platform-specific identifier for camera
     ])
+
+
+def _create_uid_hash(**kwargs):
+    args = sorted([f'{k}={v or ''}' for k, v in kwargs.items()])
+    s = ';'.join(args)
+    logger.debug('_create_uid_hash: %s', s)
+    bytes_ = hashlib.sha256(s.encode()).digest()
+    return bytes_
+
+
+def get_camera_uid(cv_cam_info, platform_info):
+    """
+    Return a hex string that uniquely identifies a specific camera within the
+    current application instance. If the camera is USB, this identifier should
+    remain consistent regardless of which USB port it's plugged into. However,
+    if the camera is utilized by another application instance, then its
+    identifier will be different.
+    """
+    assert isinstance(cv_cam_info, cv_enum_cams.CameraInfo)
+    assert isinstance(platform_info, dict)
+
+    # Generate unique 32-byte hash with key values representing the camera
+    camera_uid = _create_uid_hash(
+        name=cv_cam_info.name,
+        backend_name=getBackendName(cv_cam_info.backend),
+        vid=cv_cam_info.vid,  # could be None
+        pid=cv_cam_info.pid,  # could be None
+        instance_uid=platform_info['instance_uid'],
+        )
+
+    # Truncate hash and convert to hex string
+    camera_uid = camera_uid[:CAMERA_UID_BYTES].hex()
+    assert len(camera_uid) == 2*CAMERA_UID_BYTES
+
+    return camera_uid
 
 
 def list_opencv_cameras(filter_dups=True):
 
     logger.debug('Scanning for available cameras')
 
+    # Get available platform info
+    platform_info = get_platform_info()
+    platform_name = platform_info['platform_name']
+
     # Enumerating by backend results in cleaner indices
     cameras = []
     for i in cv_enum_cams.supported_backends:
         for info in cv_enum_cams.enumerate_cameras(i):
+            camera_uid = get_camera_uid(info, platform_info)
             cameras.append(CameraInfo(
                 index=info.index,
                 name=info.name,
@@ -58,6 +108,8 @@ def list_opencv_cameras(filter_dups=True):
                 path=info.path,
                 vid=info.vid,
                 pid=info.pid,
+                platform_name=platform_name,
+                camera_uid=camera_uid,
                 ))
 
     # Prefer V4L2 on Linux and MSMF on Windows (move them to beginning)

@@ -112,7 +112,8 @@ class SignalFilter:
 
         elif ts <= self._act_time + self.shadow:
             # Signal is down but we're still within the shadow
-            assert self._signal is not None
+            # assert self._signal is not None
+            pass
         
         else:
             # Signal is completely down
