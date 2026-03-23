@@ -21,8 +21,8 @@ from PySide6.QtGui import (
 from eyetek.common import BadInput, MainProgram, ZmqProcMethod
 
 from . import __version__
-from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, list_opencv_cameras
+from .event_proxy import subscribe_events, unpack_event_message
 from .landmarker import LandmarkDataServer
 from .messages import CameraFrameHeader, LandmarkResultHeader
 from .recorder import OutputRecorder, validate_out_path
@@ -39,23 +39,16 @@ class CameraListenerLoop(ZmqProcMethod):
         self.bridge = bridge
 
     def run(self, zmq_mgr):
-
-        camera_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
-        landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
-
-        poller = zmq_mgr.get_poller(camera_socket, landmark_socket)
-
+        socket = subscribe_events(
+            zmq_mgr,
+            camera_frame=True,
+            face_result=True,
+            pose_result=True,
+            )
         while self.keep_running():
-
-            events = dict(poller.poll(200))
-
-            if camera_socket in events:
-                cam_uid, header = camera_socket.recv_multipart()
-                self.bridge.data_ready.emit(0, cam_uid, header)
-
-            if landmark_socket in events:
-                cam_uid, header = landmark_socket.recv_multipart()
-                self.bridge.data_ready.emit(1, cam_uid, header)
+            if socket.poll(200):
+                msg_type, msg = socket.recv_multipart()
+                self.bridge.data_ready.emit(msg_type, msg)
 
 
 class CameraLabel(QLabel):
@@ -141,11 +134,11 @@ class CameraLabel(QLabel):
         # Try drawing landmarks
         with QPainter(img) as painter:
             painter.setRenderHint(QPainter.Antialiasing)
-            if self._headers_are_close(frame_header, self._face_result[1]):
-                if self.show_face:
+            if self.show_face:
+                if self._headers_are_close(frame_header, self._face_result[1]):
                     self._draw_face_landmarks(painter, w, h)
-            if self._headers_are_close(frame_header, self._pose_result[1]):
-                if self.show_pose:
+            if self.show_pose:
+                if self._headers_are_close(frame_header, self._pose_result[1]):
                     self._draw_pose_landmarks(painter, w, h)
 
         self.setPixmap(QPixmap.fromImage(img).scaled(
@@ -155,7 +148,7 @@ class CameraLabel(QLabel):
 class SignalBridge(QObject):
 
     # For relaying camera or landmark ZMQ messages to Qt window
-    data_ready = Signal(int, bytes, bytes)
+    data_ready = Signal(bytes, bytes)
 
 
 class MonitorWindow(QWidget):
@@ -192,9 +185,11 @@ class MonitorWindow(QWidget):
         super().closeEvent(event)
 
     @Slot(bytes, bytes)
-    def update_data(self, type_, cam_uid, header):
+    def update_data(self, msg_type, msg):
 
-        assert isinstance(cam_uid, bytes)
+        msg = unpack_event_message(msg_type, msg)
+        cam_uid = msg.camera
+
         label = self.label_lookup.get(cam_uid, None)
         if not label:
             i = len(self.label_lookup)
@@ -204,19 +199,17 @@ class MonitorWindow(QWidget):
             else:
                 logger.warning('Ignoring camera: %s', cam_uid)
 
-        if type_ == 0:
-            header = CameraFrameHeader.unpack(header)
-            frame = self.frame_server.get_frame(header, copy=True)
-            label.set_frame(frame, header)
+        if isinstance(msg, CameraFrameHeader):
+            frame = self.frame_server.get_frame(msg, copy=True)
+            label.set_frame(frame, msg)
 
-        elif type_ == 1:
-            header = LandmarkResultHeader.unpack(header)
-            result = self.landmark_server.get_result(header, copy=True)
+        elif isinstance(msg, LandmarkResultHeader):
+            result = self.landmark_server.get_result(msg, copy=True)
             if result is not None:
-                if header.is_face_result:
-                    label.set_face_result(result, header)
-                elif header.is_pose_result:
-                    label.set_pose_result(result, header)
+                if msg.is_face_result:
+                    label.set_face_result(result, msg)
+                elif msg.is_pose_result:
+                    label.set_pose_result(result, msg)
 
 
 def sigint_handler(*args):

@@ -3,8 +3,8 @@ import numpy as np
 import os
 
 from eyetek.common import ZmqProcMethod, abspath, np_save
-from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
 from .camera import CameraFrameServer, save_camera_list
+from .event_proxy import subscribe_events, unpack_event_message
 from .landmarker import LandmarkDataServer
 from .messages import CameraFrameHeader, LandmarkResultHeader
 from .video_writer import StreamingVideoWriter
@@ -158,10 +158,18 @@ class OutputRecorder(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        camera_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
-        landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
-
-        poller = zmq_mgr.get_poller(camera_socket, landmark_socket)
+        # TODO
+        socket = subscribe_events(
+            zmq_mgr,
+            camera_frame=True,
+            face_result=True,
+            pose_result=True,
+            # raw_position=False,
+            # raw_gesture=False,
+            # position=False,
+            # gesture=False,
+            # dwell=False,
+            )
 
         logger.info('Recording output to: %s', self.out_path)
         os.makedirs(self.out_path, exist_ok=True)
@@ -176,29 +184,29 @@ class OutputRecorder(ZmqProcMethod):
 
             while self.keep_running():
 
-                events = dict(poller.poll(200))
+                if not socket.poll(200):
+                    continue
+
+                msg_type, msg = socket.recv_multipart()
+                msg = unpack_event_message(msg_type, msg)
 
                 # TODO: Be wary of the possibility that data is coming in
                 # faster than it can be written to file. One symptom might
                 # be "timestamp verification" warnings. Another is that the
                 # ZMQ sockets might quietly drop frames as their buffers fill.
 
-                if camera_socket in events:
-                    cam_uid, header = camera_socket.recv_multipart()
-                    header = CameraFrameHeader.unpack(header)
-                    frame = frame_server.get_frame(header)
-                    cam_writer = self._get_cam_writer(header.camera)
-                    cam_writer.write(frame, header)
-                    np_writer = self._get_np_writer(header.camera)
-                    np_writer.append('frame_ts', header.timestamp)
+                if isinstance(msg, CameraFrameHeader):
+                    frame = frame_server.get_frame(msg)
+                    cam_writer = self._get_cam_writer(msg.camera)
+                    cam_writer.write(frame, msg)
+                    np_writer = self._get_np_writer(msg.camera)
+                    np_writer.append('frame_ts', msg.timestamp)
 
-                if landmark_socket in events:
-                    cam_uid, header = landmark_socket.recv_multipart()
-                    header = LandmarkResultHeader.unpack(header)
-                    result = landmark_server.get_result(header, copy=True)
+                if isinstance(msg, LandmarkResultHeader):
+                    result = landmark_server.get_result(msg, copy=True)
                     if result is not None:
-                        np_writer = self._get_np_writer(header.camera)
-                        prefix = header.result_type_label
-                        np_writer.append(f'{prefix}_ts', header.timestamp)
+                        np_writer = self._get_np_writer(msg.camera)
+                        prefix = msg.result_type_label
+                        np_writer.append(f'{prefix}_ts', msg.timestamp)
                         for i, arr in enumerate(result):
                             np_writer.append(f'{prefix}_{i}', arr)

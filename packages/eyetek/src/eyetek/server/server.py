@@ -6,13 +6,9 @@ import sys
 
 from eyetek.common import MainProgram
 
-from .addresses import SINGLETON_PORT
-from .camera import (
-    CAMERA_PUB_ADDR,
-    CameraWorker,
-    CameraManager,
-    list_opencv_cameras,
-    )
+from .addresses import SINGLETON_PORT, EVENT_PUB_ADDR
+from .camera import CameraWorker, list_opencv_cameras
+from .event_proxy import EventProxy
 from .inference import InferenceManager
 from .landmarker import LandmarkWorker
 
@@ -31,8 +27,11 @@ class ServerMixin:
         cameras = list_opencv_cameras(log=True)
         # print(cameras)
 
+        # Start event proxy that publishes all events over a single socket
+        self.start_thread(EventProxy)
+
         # Start camera procs and camera manager thread
-        self.start_thread(CameraManager)
+        # self.start_thread(CameraManager)
         for i, info in enumerate(cameras):
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
@@ -51,13 +50,11 @@ class ServerProgram(ServerMixin, MainProgram):
     def run(self, zmq_mgr, args=None):
 
         self.init_server(zmq_mgr)
-        cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
+        socket = zmq_mgr.subscribe(EVENT_PUB_ADDR)
         while True:
-            if cam_socket.poll(1000):
-                parts = cam_socket.recv_multipart()
-                cam_id, header = parts
-
-                print(cam_id, header)
+            if socket.poll(1000):
+                parts = socket.recv_multipart()
+                print(parts)
 
 
 def main():

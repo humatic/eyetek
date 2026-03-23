@@ -1,20 +1,26 @@
 import logging
 import numpy as np
+import time
 import torch
 
 from collections import deque
-from enum import Enum
 from scipy.special import softmax
 
 from eyetek.common import ZmqProcMethod
 
-from .addresses import (
-    LANDMARK_PUB_ADDR, INFERENCE_SINK_ADDR, INFERENCE_PUB_ADDR)
+from .addresses import EVENT_SINK_ADDR
 from .assets import get_base_model_path
+from .event_proxy import (
+    RAW_POSITION_EVENT,
+    RAW_GESTURE_EVENT,
+    POSITION_EVENT,
+    subscribe_events,
+    unpack_event_message,
+    )
 from .gestures import GestureProcessor
 from .landmarker import LandmarkDataServer
 from .messages import (
-    FilteredGesture,
+    # FilteredGesture,
     FilteredPosition,
     LandmarkResultHeader,
     RawGesture,
@@ -24,28 +30,6 @@ from .messages import (
 from .model import load_model
 
 logger = logging.getLogger(__name__)
-
-
-class InferenceMessageType(Enum):
-
-    RAW_POSITION = b'\x01'
-    FILTERED_POSITION = b'\x02'
-    RAW_GESTURE = b'\x03'
-    FILTERED_GESTURE = b'\x04'
-    # DWELL_EVENT = b'\x05'
-
-
-_TYPE_TO_MSG_CLS = {
-    InferenceMessageType.RAW_POSITION.value: RawPosition,
-    InferenceMessageType.FILTERED_POSITION.value: FilteredPosition,
-    InferenceMessageType.RAW_GESTURE.value: RawGesture,
-    InferenceMessageType.FILTERED_GESTURE.value: FilteredGesture,
-    # InferenceMessageType.DWELL_EVENT.value: ,
-    }
-
-
-def unpack_inference_message(type_, msg):
-    return _TYPE_TO_MSG_CLS[type_].unpack(msg)
 
 
 class SmoothCoords:
@@ -159,8 +143,7 @@ class Aggregator:
 
         # Publish final result
         msg = FilteredPosition(ts, coord)
-        msg_type = InferenceMessageType.FILTERED_POSITION.value
-        socket.send_multipart([msg_type, msg.pack()])
+        socket.send_multipart([POSITION_EVENT, msg.pack()])
 
 
 class FilterWorker(ZmqProcMethod):
@@ -171,12 +154,9 @@ class FilterWorker(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        RAW_POSITION = InferenceMessageType.RAW_POSITION.value
-        RAW_GESTURE = InferenceMessageType.RAW_GESTURE.value
-
-        filter_ = [RAW_POSITION, RAW_GESTURE]
-        inference_in = zmq_mgr.subscribe(INFERENCE_PUB_ADDR, filter_)
-        inference_out = zmq_mgr.connect('PUB', INFERENCE_SINK_ADDR)
+        inference_in = subscribe_events(
+            zmq_mgr, raw_position=True, raw_gesture=True)
+        inference_out = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
 
         with self.new_exit_stack():
 
@@ -184,12 +164,12 @@ class FilterWorker(ZmqProcMethod):
 
                 if inference_in.poll(200):
                     msg_type, msg = inference_in.recv_multipart()
+                    msg = unpack_event_message(msg_type, msg)
 
-                    if msg_type == RAW_POSITION:
-                        raw_pos = RawPosition.unpack(msg)
-                        self._aggregator.proc_raw_pos(inference_out, raw_pos)
+                    if msg_type == RAW_POSITION_EVENT:
+                        self._aggregator.proc_raw_pos(inference_out, msg)
 
-                    elif msg_type == RAW_GESTURE:
+                    elif msg_type == RAW_GESTURE_EVENT:
                         pass  # TODO
 
 
@@ -209,7 +189,7 @@ class InferenceProcessor:
         """Load model into memory (defaults to GPU if available)."""
         return load_model(path=self._model_path)
 
-    def get_camera_run_id(self, cam_uid):
+    def get_camera_run_id(self, header):
         return 0  # TODO
 
     def proc_face_results(self, socket, result_arr):
@@ -218,12 +198,12 @@ class InferenceProcessor:
 
         # Build batched model input from face results
         landmarks, blendshapes, transforms, run_ids = [], [], [], []
-        for cam_uid, header, result in result_arr:
+        for header, result in result_arr:
             _landmarks, _blendshapes, _transforms = result
             landmarks.append(_landmarks)
             blendshapes.append(_blendshapes)
             transforms.append(_transforms)
-            run_ids.append(self.get_camera_run_id(cam_uid))
+            run_ids.append(self.get_camera_run_id(header))
         landmarks = np.stack(landmarks, 0)
         blendshapes = np.stack(blendshapes, 0)
         transforms = np.stack(transforms, 0)
@@ -297,11 +277,10 @@ class InferenceProcessor:
                     rel_ori=_canon_head_ori,
                     ),
                 )
-            msg_type = InferenceMessageType.RAW_POSITION.value
-            socket.send_multipart([msg_type, msg.pack()])
+            socket.send_multipart([RAW_POSITION_EVENT, msg.pack()])
 
         # Compute facial gestures
-        for cam_uid, header, result in result_arr:
+        for header, result in result_arr:
             _, _blendshapes, _transforms = result
             # TODO: Instead of performing full gesture determination right
             # here and now, simply extract any relevant signals into a
@@ -321,7 +300,7 @@ class InferenceProcessor:
         """
 
         # Compute pose gestures
-        for cam_uid, header, result in result_arr:
+        for header, result in result_arr:
             timestamp = header.timestamp
             landmarks, _ = result
             # TODO: Instead of performing full gesture determination right
@@ -344,8 +323,7 @@ class InferenceProcessor:
             uid=sig.id,
             type=sig.type.value,
             )
-        msg_type = InferenceMessageType.RAW_GESTURE.value
-        socket.send_multipart([msg_type, msg.pack()])
+        socket.send_multipart([RAW_GESTURE_EVENT, msg.pack()])
 
     def __call__(self, socket, result_arr):
         """
@@ -357,12 +335,12 @@ class InferenceProcessor:
         assert isinstance(result_arr, (list, tuple))
 
         # Extract and process face results
-        face_results = [x for x in result_arr if x[1].is_face_result]
+        face_results = [x for x in result_arr if x[0].is_face_result]
         if face_results:
             self.proc_face_results(socket, face_results)
 
         # Extract and process pose results
-        pose_results = [x for x in result_arr if x[1].is_pose_result]
+        pose_results = [x for x in result_arr if x[0].is_pose_result]
         if pose_results:
             self.proc_pose_results(socket, pose_results)
 
@@ -383,8 +361,10 @@ class InferenceWorker(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        landmark_socket = zmq_mgr.subscribe(LANDMARK_PUB_ADDR)
-        inference_socket = zmq_mgr.connect('PUB', INFERENCE_SINK_ADDR)
+        event_socket = subscribe_events(
+            zmq_mgr, face_result=True, pose_result=True)
+
+        inference_socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
 
         with self.new_exit_stack():
 
@@ -395,15 +375,15 @@ class InferenceWorker(ZmqProcMethod):
 
             while self.keep_running():
 
-                if landmark_socket.poll(200):
+                if event_socket.poll(200):
 
                     # Receive and unpack all available landmark messages
                     result_arr = []
-                    for cam_uid, header in zmq_mgr.recv_all(landmark_socket, max_count=50):  # noqa: E501
-                        header = LandmarkResultHeader.unpack(header)
+                    for msg_type, msg in zmq_mgr.recv_all(event_socket, max_count=50):  # noqa: E501
+                        header = LandmarkResultHeader.unpack(msg)
                         result = landmark_server.get_result(header, copy=True)
                         if result:
-                            result_arr.append((cam_uid, header, result))
+                            result_arr.append((header, result))
 
                     # Process all results as a single batch
                     self._processor(inference_socket, result_arr)
@@ -429,10 +409,6 @@ class InferenceManager(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        sink = zmq_mgr.bind('XSUB', INFERENCE_SINK_ADDR)
-        pub = zmq_mgr.bind('XPUB', INFERENCE_PUB_ADDR)
-        poller = zmq_mgr.get_poller(sink, pub)
-
         with self.new_exit_stack():
 
             if self._enable_inference:
@@ -442,12 +418,5 @@ class InferenceManager(ZmqProcMethod):
                 self.start_thread(FilterWorker, **self._filter_kwargs)
 
             while self.keep_running():
-
-                events = dict(poller.poll(200))
-                if sink in events:
-                    parts = sink.recv_multipart()
-                    pub.send_multipart(parts)
-                if pub in events:
-                    # Subscriptions must be proxied upstream
-                    parts = pub.recv_multipart()
-                    sink.send_multipart(parts)
+                # TODO: remove redundant thread
+                time.sleep(0.2)

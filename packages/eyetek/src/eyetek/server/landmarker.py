@@ -1,6 +1,6 @@
 import logging
 # import numpy as np
-# import rich
+import rich
 import time
 # import zmq
 
@@ -8,8 +8,13 @@ from queue import Queue, Empty
 
 from eyetek.common import ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod
 
-from .addresses import CAMERA_PUB_ADDR, LANDMARK_PUB_ADDR
+from .addresses import EVENT_SINK_ADDR
 from .camera import CameraFrameServer
+from .event_proxy import (
+    FACE_RESULT_EVENT,
+    POSE_RESULT_EVENT,
+    subscribe_events,
+    )
 from .mediapipe import (
     cv_to_mp,
     get_face_landmarker,
@@ -39,7 +44,7 @@ class CameraLandmarkers:
     def __init__(self, face=True, pose=True, timeout=30):
         self.face = face
         self.pose = pose
-        self.timeout = timeout
+        self.timeout = timeout  # seconds
         self._landmarkers = {}  # camera => loaded landmarker models
         self._last_call = {}    # camera => timestamp
         self.queue = Queue()
@@ -190,7 +195,7 @@ class LandmarkOutputHandler(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        socket = zmq_mgr.bind('PUB', LANDMARK_PUB_ADDR)
+        socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
 
         with ShmLandmarkBuffer(create=True) as shm:
             logger.debug('Created shared buffer for landmarkers: %s', shm.name)
@@ -217,11 +222,16 @@ class LandmarkOutputHandler(ZmqProcMethod):
                     buf_idx=buf_idx,
                     size=size,
                     result_type=result_type,
-                    ).pack()
+                    )
 
-                cam_uid = bytes.fromhex(cam_uid)  # TODO: remove
+                if header.is_face_result:
+                    msg_type = FACE_RESULT_EVENT
+                elif header.is_pose_result:
+                    msg_type = POSE_RESULT_EVENT
+                else:
+                    raise ValueError('Unexpected result type')
 
-                socket.send_multipart([cam_uid, header])
+                socket.send_multipart([msg_type, header.pack()])
 
 
 class LandmarkWorker(ZmqProcMethod):
@@ -235,7 +245,7 @@ class LandmarkWorker(ZmqProcMethod):
 
         with self.new_exit_stack():
 
-            cam_socket = zmq_mgr.subscribe(CAMERA_PUB_ADDR)
+            socket = subscribe_events(zmq_mgr, camera_frame=True)
 
             frame_server = self.enter_context(CameraFrameServer())
 
@@ -247,12 +257,12 @@ class LandmarkWorker(ZmqProcMethod):
 
             while self.keep_running():
 
-                if cam_socket.poll(200):
+                if socket.poll(200):
 
                     # Receive latest camera frame message
-                    cam_uid, header = cam_socket.recv_multipart()
-                    header = CameraFrameHeader.unpack(header)
-                    cam_uid = header.camera  # TODO: cleanup hack
+                    _, msg = socket.recv_multipart()
+                    header = CameraFrameHeader.unpack(msg)
+                    cam_uid = header.camera
 
                     # Get frame timestamp in milliseconds
                     frame_ts = header.timestamp  # timestamp in ms

@@ -19,7 +19,8 @@ from eyetek.common import (
     get_now_ms,
     get_platform_info,
     )
-from .addresses import CAMERA_SINK_ADDR, CAMERA_PUB_ADDR
+from .addresses import EVENT_SINK_ADDR
+from .event_proxy import CAMERA_FRAME_EVENT
 from .messages import CAMERA_UID_BYTES, CameraFrameHeader
 
 logger = logging.getLogger(__name__)
@@ -233,7 +234,7 @@ class CameraWorker(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        socket = zmq_mgr.connect('PUB', CAMERA_SINK_ADDR)
+        socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
 
         with ShmCameraBuffer(create=True) as shm:
             logger.debug('Created shared buffer for camera: %s', shm.name)
@@ -244,10 +245,8 @@ class CameraWorker(ZmqProcMethod):
             assert cam_buf.dtype == np.uint8
 
             cam_idx = self.cam_info.index
-            # cam_path = self.cam_info.path
             backend = self.cam_info.backend_code
             camera_uid = self.cam_info.camera_uid
-            cam_uid = bytes.fromhex(camera_uid)  # TODO: remove
 
             logger.debug(
                 'Connecting to camera %i (%s) with backend %i (%s) and UID %s',
@@ -318,26 +317,4 @@ class CameraWorker(ZmqProcMethod):
                         columns=cols,
                         channels=chans,
                         ).pack()
-                    socket.send_multipart([cam_uid, header])
-
-
-class CameraManager(ZmqProcMethod):
-
-    def run(self, zmq_mgr):
-
-        sink = zmq_mgr.bind('XSUB', CAMERA_SINK_ADDR)
-        pub = zmq_mgr.bind('XPUB', CAMERA_PUB_ADDR)
-        # zmq.proxy(sink, pub)
-
-        poller = zmq_mgr.get_poller(sink, pub)
-
-        while self.keep_running():
-
-            events = dict(poller.poll(200))
-            if sink in events:
-                parts = sink.recv_multipart()
-                pub.send_multipart(parts)
-            if pub in events:
-                # Subscriptions must be proxied upstream
-                parts = pub.recv_multipart()
-                sink.send_multipart(parts)
+                    socket.send_multipart([CAMERA_FRAME_EVENT, header])
