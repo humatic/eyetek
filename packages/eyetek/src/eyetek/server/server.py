@@ -7,6 +7,7 @@ import sys
 from eyetek.common import MainProgram
 
 from .addresses import SINGLETON_PORT, EVENT_PUB_ADDR
+from .api import threaded_web_server
 from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceManager
@@ -17,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 
 class ServerMixin:
+
+    def start_web_server(self):
+        self.enter_context(threaded_web_server())
 
     def init_server(self, zmq_mgr):
 
@@ -43,6 +47,10 @@ class ServerMixin:
 
         # Start inference manager that produces screen coord predictions
         self.start_proc(InferenceManager)
+
+
+
+        self.start_web_server()
 
 
 class ServerProgram(ServerMixin, MainProgram):
