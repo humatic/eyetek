@@ -1,21 +1,15 @@
-import cv2 as cv
+import multiprocessing as mp
 import platform
 # import queue
 import rich
-import threading
 import time
 import uuid
 
-from contextlib import ExitStack
-from PySide6.QtCore import (
-    QObject,
-    Qt,
-    Signal,
-    )
+from PySide6.QtCore import QObject, Signal
 
-
+from eyetek.common import MultiprocMixin
 from eyetek.server.messages import FilteredPosition
-from ..signal_bridge import SignalBridgeMixin
+from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model, get_screen_params
 
 
@@ -34,7 +28,7 @@ def get_platform_info(camera):
     return info
 
 
-class BaseApp(SignalBridgeMixin, QObject):
+class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
 
     _finalize_signal = Signal()
 
@@ -49,16 +43,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             inf_kwargs=None,
             **kwargs):
 
-        # Subscribe to all position and gesture events
-        kwargs.setdefault('subscribe', dict(
-            raw_position=True,
-            raw_gesture=True,
-            position=True,
-            gesture=True,
-            dwell=True,
-            ))
-
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, stop_event=mp.Event(), **kwargs)
 
         self.main_window = main_window
         self.fullscreen = fullscreen
@@ -88,7 +73,22 @@ class BaseApp(SignalBridgeMixin, QObject):
 
     def start(self):
         self.screen_params = get_screen_params()
-        super().start()
+        self.start_exit_stack()
+        self.start_thread(
+            SignalBridgeLoop,
+            bridge=self.bridge,
+            subscribe=dict(  # subscribe to all position and gesture events
+                raw_position=True,
+                raw_gesture=True,
+                position=True,
+                gesture=True,
+                dwell=True,
+                ),
+            )
+
+    def stop(self):
+        self.set_stop_event()
+        self.stop_exit_stack()
 
     def get_latest_pred(self):
         return dict(self._latest_pred)

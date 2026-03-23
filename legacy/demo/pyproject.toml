@@ -23,3 +23,4 @@ version = {attr = "eyetek.demo.__version__"}
 
 [project.scripts]
 eyetek-demo = "eyetek.demo.gui:main"
+eyetek-monitor = "eyetek.demo.monitor:main"
