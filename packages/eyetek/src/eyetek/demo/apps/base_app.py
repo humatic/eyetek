@@ -48,6 +48,16 @@ class BaseApp(SignalBridgeMixin, QObject):
             cam_kwargs=None,
             inf_kwargs=None,
             **kwargs):
+
+        # Subscribe to all position and gesture events
+        kwargs.setdefault('subscribe', dict(
+            raw_position=True,
+            raw_gesture=True,
+            position=True,
+            gesture=True,
+            dwell=True,
+            ))
+
         super().__init__(*args, **kwargs)
 
         self.main_window = main_window
@@ -83,7 +93,7 @@ class BaseApp(SignalBridgeMixin, QObject):
     def get_latest_pred(self):
         return dict(self._latest_pred)
 
-    def on_inference_ready(self, msg):
+    def on_new_event(self, msg_type, msg):
         self._is_inferencing = True
 
         now = time.perf_counter()
