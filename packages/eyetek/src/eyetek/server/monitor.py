@@ -7,6 +7,7 @@ import signal
 import sys
 import time
 
+from collections import deque
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout, QWidget
 from PySide6.QtGui import (
@@ -51,6 +52,20 @@ class CameraListenerLoop(ZmqProcMethod):
                 self.bridge.data_ready.emit(msg_type, msg)
 
 
+def _iter_common_2(arr1, arr2):
+    for tup1 in arr1:
+        for tup2 in arr2:
+            if tup1[1].timestamp == tup2[1].timestamp:
+                yield tup1, tup2
+
+
+def _iter_common_3(arr1, arr2, arr3):
+    for tup1 in arr1:
+        for tup2, tup3 in _iter_common_2(arr2, arr3):
+            if tup1[1].timestamp == tup2[1].timestamp:
+                yield tup1, tup2, tup3
+
+
 class CameraLabel(QLabel):
 
     pen_face_1 = QPen(QBrush(Qt.GlobalColor.black), 3.5, c=Qt.RoundCap)
@@ -64,23 +79,22 @@ class CameraLabel(QLabel):
         self.show_face = show_face
         self.show_pose = show_pose
 
-        self._frame = (None, None)
-        self._face_result = (None, None)
-        self._pose_result = (None, None)
+        self._frames = deque(maxlen=15)  # (frame, header)
+        self._face_results = deque(maxlen=15)  # (result, header)
+        self._pose_results = deque(maxlen=15)  # (result, header)
         self._t = 0
         self._td = 1/30  # 30Hz
-        self._max_header_td = 100  # ms
 
     def set_frame(self, frame, header):
-        self._frame = (frame, header)
+        self._frames.appendleft((frame, header))
         self._throttled_draw()
 
     def set_face_result(self, result, header):
-        self._face_result = (result, header)
+        self._face_results.appendleft((result, header))
         self._throttled_draw()
 
     def set_pose_result(self, result, header):
-        self._pose_result = (result, header)
+        self._pose_results.appendleft((result, header))
         self._throttled_draw()
 
     def _throttled_draw(self):
@@ -89,13 +103,11 @@ class CameraLabel(QLabel):
             self._t = t
             self._draw()
 
-    def _headers_are_close(self, h1, h2):
-        if None in (h1, h2):
-            return False
-        return abs(h1.timestamp - h2.timestamp) < self._max_header_td
+    def _draw_face_landmarks(self, painter, face_result, w, h):
 
-    def _draw_face_landmarks(self, painter, w, h):
-        result, header = self._face_result
+        result, header = face_result
+        if result is None:
+            return
         landmarks, blendshapes, transforms = result
 
         painter.save()
@@ -108,8 +120,11 @@ class CameraLabel(QLabel):
 
         painter.restore()
 
-    def _draw_pose_landmarks(self, painter, w, h):
-        result, header = self._pose_result
+    def _draw_pose_landmarks(self, painter, pose_result, w, h):
+
+        result, header = pose_result
+        if result is None:
+            return
         landmarks, world_landmarks = result
 
         painter.save()
@@ -123,10 +138,41 @@ class CameraLabel(QLabel):
         painter.restore()
 
     def _draw(self):
-        frame, frame_header = self._frame
-        if frame is None:
+
+        if not len(self._frames):
             return
 
+        frame, face_result, pose_result = None, None, None
+        if self.show_face and self.show_pose:
+
+            common = next(_iter_common_3(
+                self._frames, self._face_results, self._pose_results), None)
+            if common is None:
+                return
+            frame, face_result, pose_result = common
+
+        elif self.show_face:
+
+            common = next(_iter_common_2(
+                self._frames, self._face_results), None)
+            if common is None:
+                return
+            frame, face_result = common
+
+        elif self.show_pose:
+
+            common = next(_iter_common_2(
+                self._frames, self._pose_results), None)
+            if common is None:
+                return
+            frame, pose_result = common
+
+        else:
+            # Show latest frame
+            frame = self._frames[0]
+
+        # Draw camera frame
+        frame, frame_header = frame
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
         img = QImage(rgb.data, w, h, ch * w, QImage.Format_RGB888)
@@ -134,12 +180,10 @@ class CameraLabel(QLabel):
         # Try drawing landmarks
         with QPainter(img) as painter:
             painter.setRenderHint(QPainter.Antialiasing)
-            if self.show_face:
-                if self._headers_are_close(frame_header, self._face_result[1]):
-                    self._draw_face_landmarks(painter, w, h)
-            if self.show_pose:
-                if self._headers_are_close(frame_header, self._pose_result[1]):
-                    self._draw_pose_landmarks(painter, w, h)
+            if face_result:
+                self._draw_face_landmarks(painter, face_result, w, h)
+            if pose_result:
+                self._draw_pose_landmarks(painter, pose_result, w, h)
 
         self.setPixmap(QPixmap.fromImage(img).scaled(
             self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -155,8 +199,6 @@ class MonitorWindow(QWidget):
 
     def __init__(self, show_face=False, show_pose=False, n_cams=3):
         super().__init__()
-        # self.show_face = show_face
-        # self.show_pose = show_pose
 
         self.setWindowTitle('Eyetek Monitor')
         layout = QHBoxLayout(self)
@@ -205,11 +247,10 @@ class MonitorWindow(QWidget):
 
         elif isinstance(msg, LandmarkResultHeader):
             result = self.landmark_server.get_result(msg, copy=True)
-            if result is not None:
-                if msg.is_face_result:
-                    label.set_face_result(result, msg)
-                elif msg.is_pose_result:
-                    label.set_pose_result(result, msg)
+            if msg.is_face_result:
+                label.set_face_result(result, msg)
+            elif msg.is_pose_result:
+                label.set_pose_result(result, msg)
 
 
 def sigint_handler(*args):
