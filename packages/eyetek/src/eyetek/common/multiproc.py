@@ -107,6 +107,11 @@ class MultiprocMixin(ExitStackServer):
     def keep_running(self):
         return keep_running(self._stop_event)
 
+    def set_stop_event(self):
+        if not self._stop_event:
+            raise ValueError('Stop event not available')
+        self._stop_event.set()
+
     def start_thread_or_proc(self, start_meth, *args, **kwargs):
         kwargs.setdefault('stop_event', self._stop_event)
         obj = start_meth(*args, **kwargs)
@@ -218,7 +223,7 @@ class MainProgram(MultiprocMixin):
                 return 1
             finally:
                 logger.debug('Firing stop event')
-                self._stop_event.set()
+                self.set_stop_event()
 
     def run(self, zmq_mgr, args=None):
         raise NotImplementedError
