@@ -1,6 +1,6 @@
 import logging
 import numpy as np
-import time
+# import time
 import torch
 
 from collections import deque
@@ -9,7 +9,6 @@ from scipy.special import softmax
 from eyetek.common import ZmqProcMethod
 
 from .addresses import EVENT_SINK_ADDR
-from .assets import get_base_model_path
 from .event_proxy import (
     RAW_POSITION_EVENT,
     RAW_GESTURE_EVENT,
@@ -349,15 +348,28 @@ class InferenceWorker(ZmqProcMethod):
 
     """
     Reads incoming landmark data and infers raw position and gesture signals.
-    The input is batched before passing to the positioning model. No attempt
-    is made to merge outputs from different cameras/ sources. See FilterWorker
-    for post-processing and merging logic.
+    The input is batched before passing to the positioning model.
+    See FilterWorker for post-processing and merging logic.
     """
 
-    def __init__(self, *args, processor=None, model_path=None, **kwargs):
+    def __init__(
+            self,
+            *args,
+            model_path=None,
+            processor=None,
+            filter_kwargs=None,
+            **kwargs
+            ):
         super().__init__(*args, **kwargs)
-        model_path = model_path or get_base_model_path()
+
+        if not model_path:
+            raise ValueError('Model path required')
+        model_path = model_path
+
         self._processor = processor or InferenceProcessor(model_path)
+
+        self._enable_filter = filter_kwargs is not False
+        self._filter_kwargs = filter_kwargs or dict()
 
     def run(self, zmq_mgr):
 
@@ -369,6 +381,9 @@ class InferenceWorker(ZmqProcMethod):
         with self.new_exit_stack():
 
             landmark_server = self.enter_context(LandmarkDataServer())
+
+            if self._enable_filter:
+                self.start_thread(FilterWorker, **self._filter_kwargs)
 
             # Load pytorch model
             self._processor.initialize()
@@ -387,36 +402,3 @@ class InferenceWorker(ZmqProcMethod):
 
                     # Process all results as a single batch
                     self._processor(inference_socket, result_arr)
-
-
-class InferenceManager(ZmqProcMethod):
-
-    def __init__(
-            self,
-            *args,
-            model_path=None,
-            inference_kwargs=None,
-            filter_kwargs=None,
-            **kwargs):
-        super().__init__(*args, **kwargs)
-
-        self._enable_inference = inference_kwargs is not False
-        self._inference_kwargs = inference_kwargs or dict(
-            model_path=model_path)
-
-        self._enable_filter = filter_kwargs is not False
-        self._filter_kwargs = filter_kwargs or dict()
-
-    def run(self, zmq_mgr):
-
-        with self.new_exit_stack():
-
-            if self._enable_inference:
-                self.start_thread(InferenceWorker, **self._inference_kwargs)
-
-            if self._enable_filter:
-                self.start_thread(FilterWorker, **self._filter_kwargs)
-
-            while self.keep_running():
-                # TODO: remove redundant thread
-                time.sleep(0.2)
