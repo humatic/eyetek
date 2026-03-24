@@ -87,7 +87,7 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
             )
 
     def stop(self):
-        self.set_stop_event()
+        self.trigger_stop_event()
         self.stop_exit_stack()
 
     def get_latest_pred(self):
