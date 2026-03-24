@@ -47,7 +47,13 @@ def config_uvicorn_logging():
 
 
 @contextmanager
-def threaded_web_server(addr=None, join_timeout=None):
+def threaded_web_server(addr=None, init_state=None, join_timeout=None):
+
+    # Add extra keys to FastAPI app state
+    for k, v in (init_state or {}).items():
+        if k in app.state:
+            logger.warning('App state already has key: %s', repr(k))
+        app.state[k] = v
 
     addr = addr or WEB_API_ADDR
     host, port = split_addr(addr)
@@ -57,6 +63,7 @@ def threaded_web_server(addr=None, join_timeout=None):
             host=host,
             port=port,
             log_level='warning',
+            workers=1,
             ),
         )
     config_uvicorn_logging()

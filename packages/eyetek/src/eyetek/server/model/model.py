@@ -315,6 +315,7 @@ class HeadTiltProcessor(nn.Module):
         """
         assert v.ndim == 2 and v.shape[1] == 3
         x, y, z = v.T
+        # TODO: use BetterSoftPlus to ensure positive z?
         assert torch.all(z > 0)
         ax = torch.atan(x / z)
         ay = torch.atan(y / z)

@@ -1,10 +1,10 @@
 # import argparse
 import logging
 import multiprocessing as mp
-# import rich
+import rich
 import sys
 
-from eyetek.common import MainProgram, MultiprocMixin
+from eyetek.common import MainProgram, MultiprocMixin, get_now_ms
 
 from .addresses import SINGLETON_PORT, EVENT_PUB_ADDR
 from .api import threaded_web_server
@@ -63,9 +63,6 @@ class ServerInstance(MultiprocMixin):
         # Start new exit stack
         self.start_exit_stack()
 
-        # Assert that only a single instance is running at a time
-        self.single_instance(SINGLETON_PORT)
-
         # Start event proxy that publishes all events over a single socket
         self.start_thread(EventProxy)
 
@@ -85,9 +82,46 @@ class ServerInstance(MultiprocMixin):
             self.start_proc(InferenceWorker, **self._inference_kwargs)
 
 
+class ServerManager:
+
+    def get_status(self):
+        return dict(
+            time=get_now_ms(),
+            running=False,  # TODO
+            recording=False,
+            calibrating=False,
+            calib_progress=None,
+            )
+
+    def start_server(self):
+        rich.print('[red]TODO[/red]')
+
+    def stop_server(self):
+        rich.print('[red]TODO[/red]')
+
+    def start_record(self):
+        rich.print('[red]TODO[/red]')
+
+    def stop_record(self):
+        rich.print('[red]TODO[/red]')
+
+    def start_calibrate(self):
+        rich.print('[red]TODO[/red]')
+
+    def stop_calibrate(self):
+        rich.print('[red]TODO[/red]')
+
+    def report_context(self):
+        # This may need to be handled by ZMQ_PULL
+        rich.print('[red]TODO[/red]')
+
+
 class ServerMixin:
 
     def init_server(self, zmq_mgr):
+
+        # Assert that only a single instance is running at a time
+        self.single_instance(SINGLETON_PORT)
 
         # List available cameras
         cameras = list_opencv_cameras(log=True)
@@ -106,18 +140,20 @@ class ServerMixin:
 class ServerProgram(ServerMixin, MainProgram):
 
     def start_web_server(self):
-        self.enter_context(threaded_web_server())
+        self.enter_context(threaded_web_server(
+            init_state=dict(server_manager=ServerManager()),
+            ))
 
     def run(self, zmq_mgr, args=None):
 
-        # self.start_web_server()
+        self.start_web_server()
 
         self.init_server(zmq_mgr)
         socket = zmq_mgr.subscribe(EVENT_PUB_ADDR)
         while True:
             if socket.poll(1000):
                 parts = socket.recv_multipart()
-                print(parts)
+                # print(parts)
 
 
 def main():
