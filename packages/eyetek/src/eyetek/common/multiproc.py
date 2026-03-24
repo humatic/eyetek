@@ -8,7 +8,7 @@ import zmq
 from contextlib import contextmanager
 
 from .logging import config_logging_to_queue, multiproc_logging
-from .utils import keep_running, ExitStackServer
+from .utils import ExitStackServer
 from .zmq import ZmqManager
 
 
@@ -93,27 +93,74 @@ def join_later(thread_or_proc, timeout=None):
         logger.debug('%s joined', thread_or_proc.name)
 
 
+def keep_running(stop_event):
+    """
+    Check the given stop event (threading or multiprocessing event) and return
+    False if it has been triggered. The event can be None, in which case
+    always return True.
+    """
+    return not (stop_event and stop_event.is_set())
+
+
 class MultiprocMixin(ExitStackServer):
 
     """
     Mixin to handle lifecycle management of child processes and/ or threads.
     """
 
-    def __init__(self, *args, stop_event=None, join_timeout=None, **kwargs):
+    def __init__(
+            self,
+            *args,
+            stop_event=None,
+            log_queue=None,
+            join_timeout=None,
+            **kwargs):
         super().__init__(*args, **kwargs)
-        self._stop_event = stop_event
+
+        self._stop_event = None
+        if stop_event:
+            self.set_stop_event(stop_event)
+
+        self._log_queue = None
+        if log_queue:
+            self.set_log_queue(log_queue)
+
         self._join_timeout = join_timeout
+
+    @property
+    def stop_event(self):
+        return self._stop_event
+
+    @property
+    def log_queue(self):
+        return self._log_queue
+
+    def set_stop_event(self, stop_event):
+        if self._stop_event:
+            raise RuntimeError('Stop event already set')
+        if not isinstance(stop_event, mp.synchronize.Event):
+            raise TypeError('multiprocessing.Event object expected')
+        self._stop_event = stop_event
+
+    def set_log_queue(self, log_queue):
+        if self._log_queue:
+            raise RuntimeError('Log queue already set')
+        import multiprocessing.queues
+        if not isinstance(log_queue, multiprocessing.queues.Queue):
+            raise TypeError('multiprocessing.Queue object expected')
+        self._log_queue = log_queue
 
     def keep_running(self):
         return keep_running(self._stop_event)
 
-    def set_stop_event(self):
+    def trigger_stop_event(self):
         if not self._stop_event:
             raise ValueError('Stop event not available')
         self._stop_event.set()
 
     def start_thread_or_proc(self, start_meth, *args, **kwargs):
         kwargs.setdefault('stop_event', self._stop_event)
+        kwargs.setdefault('log_queue', self._log_queue)
         obj = start_meth(*args, **kwargs)
         self.enter_context(
             join_later(obj, timeout=self._join_timeout))
@@ -173,19 +220,12 @@ def single_instance(zmq_mgr, port):
 class MainProgram(MultiprocMixin):
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._stop_event = mp.Event()
-        self._log_queue = None
+        super().__init__(*args, stop_event=mp.Event(), **kwargs)
         self._zmq_mgr = None
 
     def __call__(self):
         # Note: Don't wrap in sys.exit(). Allow consumer to manage that.
         return self._run()
-
-    def start_thread_or_proc(self, *args, **kwargs):
-        kwargs.setdefault('stop_event', self._stop_event)
-        kwargs.setdefault('log_queue', self._log_queue)
-        return super().start_thread_or_proc(*args, **kwargs)
 
     def _start_zmq_manager(self):
         self._zmq_mgr = self.enter_context(ZmqManager(auto_term=True))
@@ -223,19 +263,20 @@ class MainProgram(MultiprocMixin):
                 return 1
             finally:
                 logger.debug('Firing stop event')
-                self.set_stop_event()
+                self.trigger_stop_event()
 
     def run(self, zmq_mgr, args=None):
         raise NotImplementedError
 
     def config_logger(self, args=None):
         verbose = getattr(args, 'verbose', True)
-        self._log_queue = self.enter_context(
+        log_queue = self.enter_context(
             multiproc_logging(
                 verbose=verbose,
                 # file_name='main.log',
                 # app_dir='/home/rtaylor/Desktop/log_temp',
                 ))
+        self.set_log_queue(log_queue)
 
     def get_arg_parser(self):
         return None

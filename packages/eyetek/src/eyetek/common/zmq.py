@@ -76,15 +76,14 @@ class ZmqManager(ExitStackServer):
         # Default linger for socket closing
         self.linger = linger
 
-    def __enter__(self):
+    def start(self):
         if not self.context:
             logger.debug('Acquiring global ZMQ context')
             self.context = zmq.Context.instance()
-        super().__enter__()
-        return self
+        super().start()
 
-    def __exit__(self, *args):
-        super().__exit__(*args)
+    def stop(self, **kwargs):
+        super().stop(**kwargs)
         if self.auto_term:
             logger.debug('Terminating ZMQ context')
             self.context.term()

@@ -22,15 +22,6 @@ def abspath(path):
     return os.path.abspath(os.path.expanduser(path))
 
 
-def keep_running(stop_event):
-    """
-    Check the given stop event (threading or multiprocessing event) and return
-    False if it has been triggered. The event can be None, in which case
-    always return True.
-    """
-    return not (stop_event and stop_event.is_set())
-
-
 class ExitStackServer:
 
     """
@@ -42,33 +33,47 @@ class ExitStackServer:
         self._stack = None  # ExitStack
 
     def __enter__(self):
-        if self._stack:
-            raise RuntimeError('Exit stack server already started')
-        self._stack = ExitStack().__enter__()  # returns self
+        self.start()
         return self
 
     def __exit__(self, *args):
+        self.stop(exit_args=args)
+
+    def start(self):
+        self.start_exit_stack()
+
+    def stop(self, exit_args=None):
+        self.stop_exit_stack(exit_args=exit_args)
+
+    def start_exit_stack(self):
+        if self._stack:
+            raise RuntimeError('Exit stack server already started')
+        self._stack = ExitStack().__enter__()  # returns self
+
+    def stop_exit_stack(self, exit_args=None):
         if self._stack:
             assert isinstance(self._stack, ExitStack)
-            self._stack.__exit__(*args)
+            exit_args = exit_args or (None, None, None)
+            self._stack.__exit__(*exit_args)
         self._stack = None
 
     @contextmanager
     def new_exit_stack(self):
-        with self:
-            yield self
-
-    def start_exit_stack(self):
-        self.__enter__()
-
-    def stop_exit_stack(self, *args):
-        args = args or (None, None, None)
-        self.__exit__(*args)
+        self.start_exit_stack()
+        try:
+            yield
+        finally:
+            self.stop_exit_stack()
 
     def enter_context(self, obj):
         if not self._stack:
             raise RuntimeError('Exit stack server not yet started')
         return self._stack.enter_context(obj)
+
+    def add_finalizer(self, callback, *args, **kwargs):
+        if not self._stack:
+            raise RuntimeError('Exit stack server not yet started')
+        return self._stack.callback(callback, *args, **kwargs)
 
 
 def np_save(path, extra=None, compress=False, **kwargs):

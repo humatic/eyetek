@@ -142,12 +142,6 @@ class ShmCacheServer(ExitStackServer):
         super().__init__()
         self._shm_cache = {}
 
-    def start(self):
-        self.start_exit_stack()
-
-    def stop(self):
-        self.stop_exit_stack()
-
     def has_shm(self, shm_name):
         return shm_name in self._shm_cache
 
