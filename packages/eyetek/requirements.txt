@@ -12,5 +12,4 @@ build
 flake8
 virtualenv
 wheel
-python-minifier
-pyarmor
+openapi-generator-cli==7.20.0

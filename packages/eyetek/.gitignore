@@ -5,6 +5,7 @@ __pycache__/
 *.so
 /.venv/
 /build/
+/build_client/
 /dist/
 .ipynb_checkpoints/
 *.sqlite3

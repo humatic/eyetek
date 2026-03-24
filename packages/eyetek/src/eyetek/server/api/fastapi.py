@@ -1,5 +1,8 @@
 import logging
+import yaml
+
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from eyetek.common import (
@@ -18,7 +21,7 @@ app = FastAPI()
 
 class StatusResponse(BaseModel):
     time: int
-    running: bool
+    streaming: bool
     recording: bool
     calibrating: bool
     calib_progress: float | None
@@ -49,15 +52,15 @@ class CameraResponse(BaseModel):
     camera_uid: str
 
 
-class Model(BaseModel):
+class ModelInfo(BaseModel):
 
     path: str
 
 
 class ModelResponse(BaseModel):
 
-    base: Model
-    user: list[Model]
+    base: ModelInfo
+    user: list[ModelInfo]
 
 
 @app.get('/status')
@@ -84,22 +87,22 @@ def list_models() -> ModelResponse:
     base_path = get_base_model_path()
     user_paths = get_finetune_model_paths()
     return ModelResponse(
-        base=Model(path=base_path),
-        user=[Model(path=p) for p in user_paths],
+        base=ModelInfo(path=base_path),
+        user=[ModelInfo(path=p) for p in user_paths],
         )
 
 
-@app.post('/start_server')
-def start_server():
+@app.post('/start_stream')
+def start_stream():
     mgr = app.state.server_manager
-    mgr.start_server()
+    mgr.start_stream()
     return {}
 
 
-@app.post('/stop_server')
-def stop_server():
+@app.post('/stop_stream')
+def stop_stream():
     mgr = app.state.server_manager
-    mgr.stop_server()
+    mgr.stop_stream()
     return {}
 
 
@@ -129,3 +132,21 @@ def stop_calibrate():
     mgr = app.state.server_manager
     mgr.stop_calibrate()
     return {}
+
+
+def get_openapi_yaml():
+    openapi_spec = app.openapi()
+    return yaml.dump(openapi_spec, sort_keys=False)
+
+
+def use_route_names_as_operation_ids(app: FastAPI) -> None:
+    """
+    Simplifies operation IDs so that generated API clients have simpler
+    function names. Should be called only after all routes have been added.
+    """
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            route.operation_id = route.name  # the function's name
+
+
+use_route_names_as_operation_ids(app)

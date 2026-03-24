@@ -5,7 +5,7 @@ import uvicorn
 from contextlib import contextmanager
 
 from ..addresses import WEB_API_ADDR
-from .api_app import app
+from .fastapi import app
 
 logger = logging.getLogger(__name__)
 
