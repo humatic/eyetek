@@ -36,13 +36,6 @@ def get_app_dir(app_name=None):
     return app_dir
 
 
-def get_finetune_dir(base_dir=None):
-    base_dir = base_dir or get_app_dir()
-    path = join(base_dir, 'calib')
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
 def new_instance_uid():
     return uuid.uuid4().hex
 
@@ -69,3 +62,18 @@ def get_platform_info():
         ]))
     info['platform_name'] = ' '.join(name_args)
     return info
+
+
+def get_finetune_dir(base_dir=None):
+    base_dir = base_dir or get_app_dir()
+    path = join(base_dir, 'calib')
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def get_finetune_model_paths():
+    calib_dir = get_finetune_dir()
+    paths = [p for p in os.listdir(calib_dir) if p.endswith('.pt')]
+    paths = sorted(paths)
+    paths = [os.path.join(calib_dir, p) for p in paths]
+    return paths
