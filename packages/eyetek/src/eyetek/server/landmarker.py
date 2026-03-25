@@ -1,6 +1,6 @@
 import logging
 # import numpy as np
-import rich
+# import rich
 import time
 # import zmq
 
@@ -8,7 +8,7 @@ from queue import Queue, Empty
 
 from eyetek.common import ShmCacheServer, ShmRotatingBuffer, ZmqProcMethod
 
-from .addresses import EVENT_SINK_ADDR
+from .addresses import get_event_sink_addr
 from .camera import CameraFrameServer
 from .event_proxy import (
     FACE_RESULT_EVENT,
@@ -195,7 +195,8 @@ class LandmarkOutputHandler(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
+        sink_addr = get_event_sink_addr()
+        socket = zmq_mgr.connect('PUB', sink_addr)
 
         with ShmLandmarkBuffer(create=True) as shm:
             logger.debug('Created shared buffer for landmarkers: %s', shm.name)

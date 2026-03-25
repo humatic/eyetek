@@ -112,6 +112,11 @@ class LandmarkResultHeader(BaseMessage):
         RESULT_TYPE_POSE: 'pose',
         }
 
+    ARRAY_NAMES = {
+        RESULT_TYPE_FACE: ['landmarks', 'blendshapes', 'transforms'],
+        RESULT_TYPE_POSE: ['landmarks', 'world_landmarks'],
+        }
+
     def get_pack_args(self):
         return (
             bytes.fromhex(self.camera),
@@ -140,6 +145,10 @@ class LandmarkResultHeader(BaseMessage):
     @property
     def is_pose_result(self):
         return self.result_type == self.RESULT_TYPE_POSE
+
+    @property
+    def array_names(self):
+        return self.ARRAY_NAMES[self.result_type]
 
 
 @dataclass
@@ -310,3 +319,28 @@ class DwellEvent(BaseMessage):
     def unpack(cls, buf):
         args = cls._unpack(buf)
         return cls(*args[:2], args[2:4], *args[4:])
+
+
+@dataclass
+class TargetEvent(BaseMessage):
+
+    origin: tuple[float, float]  # as returned by `get_abs_origin`
+    coord: tuple[float, float]
+    vel: tuple[float, float]
+
+    # Note: Not including timestamp due to possibility of time discrepencies
+    # between devices. Better for server to provide own timestamp upon receipt.
+
+    PACK_FORMAT = '<ffffff'
+
+    def get_pack_args(self):
+        return (
+            *self.origin,
+            *self.coord,
+            *self.vel,
+            )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        return cls(args[:2], args[2:4], args[4:])

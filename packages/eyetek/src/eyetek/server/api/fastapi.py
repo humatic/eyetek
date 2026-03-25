@@ -1,7 +1,7 @@
 import logging
 import yaml
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
@@ -19,12 +19,20 @@ logger = logging.getLogger(__name__)
 app = FastAPI()
 
 
+# Turn all RuntimeError exceptions directly into HTTP errors
+@app.exception_handler(RuntimeError)
+async def runtime_error_handler(request, exc):
+    raise HTTPException(status_code=400, detail=str(exc))
+
+
 class StatusResponse(BaseModel):
     time: int
     streaming: bool
     recording: bool
     calibrating: bool
     calib_progress: float | None
+    event_port: int
+    sink_port: int
 
 
 class PlatformResponse(BaseModel):
@@ -124,24 +132,24 @@ def start_record(req: StartRecordRequest) -> StartRecordResponse:
 
 
 @app.post('/stop_record')
-def stop_record():
+def stop_record() -> None:
     mgr = app.state.server_manager
     mgr.stop_record()
-    return {}
+    return None
 
 
 @app.post('/start_calibrate')
-def start_calibrate():
+def start_calibrate() -> None:
     mgr = app.state.server_manager
     mgr.start_calibrate()
-    return {}
+    return None
 
 
 @app.post('/stop_calibrate')
-def stop_calibrate():
+def stop_calibrate() -> None:
     mgr = app.state.server_manager
     mgr.stop_calibrate()
-    return {}
+    return None
 
 
 def get_openapi_yaml():

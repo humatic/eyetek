@@ -4,7 +4,6 @@ import uvicorn
 
 from contextlib import contextmanager
 
-from ..addresses import WEB_API_ADDR
 from .fastapi import app
 
 logger = logging.getLogger(__name__)
@@ -47,7 +46,7 @@ def config_uvicorn_logging():
 
 
 @contextmanager
-def threaded_web_server(addr=None, init_state=None, join_timeout=None):
+def threaded_web_server(addr, init_state=None, join_timeout=None):
 
     # Add extra keys to FastAPI app state
     for k, v in (init_state or {}).items():
@@ -55,7 +54,6 @@ def threaded_web_server(addr=None, init_state=None, join_timeout=None):
             logger.warning('App state already has key: %s', repr(k))
         app.state[k] = v
 
-    addr = addr or WEB_API_ADDR
     host, port = split_addr(addr)
     server = uvicorn.Server(
         config=uvicorn.Config(

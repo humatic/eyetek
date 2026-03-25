@@ -1,7 +1,7 @@
 
 from eyetek.common import ZmqProcMethod, ZmqManager
 from . import messages
-from .addresses import EVENT_SINK_ADDR, EVENT_PUB_ADDR
+from .addresses import get_event_sink_addr, get_event_pub_addr
 
 
 # Event message types
@@ -13,6 +13,7 @@ RAW_GESTURE_EVENT = b'\x05'
 POSITION_EVENT = b'\x06'
 GESTURE_EVENT = b'\x07'
 DWELL_EVENT = b'\x08'
+TARGET_EVENT = b'\x09'
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -24,6 +25,7 @@ _MSG_TYPE_TO_MSG_CLS = {
     POSITION_EVENT: messages.FilteredPosition,
     GESTURE_EVENT: messages.FilteredGesture,
     DWELL_EVENT: messages.DwellEvent,
+    TARGET_EVENT: messages.TargetEvent,
     }
 
 
@@ -33,6 +35,7 @@ def unpack_event_message(msg_type, msg):
 
 def subscribe_events(
     zmq_mgr,
+    socket_addr=None,
     camera_frame=False,
     face_result=False,
     pose_result=False,
@@ -41,6 +44,7 @@ def subscribe_events(
     position=False,
     gesture=False,
     dwell=False,
+    target=False,
 ):
     if not isinstance(zmq_mgr, ZmqManager):
         raise TypeError('ZmqManager expected')
@@ -62,18 +66,29 @@ def subscribe_events(
         filters.append(GESTURE_EVENT)
     if dwell:
         filters.append(DWELL_EVENT)
+    if target:
+        filters.append(TARGET_EVENT)
 
+    socket_addr = socket_addr or get_event_pub_addr()
     filters = filters or b''  # subscribe all by default
-    return zmq_mgr.subscribe(EVENT_PUB_ADDR, filters)
+    socket = zmq_mgr.subscribe(socket_addr, filters)
+
+    return socket
 
 
 class EventProxy(ZmqProcMethod):
 
+    def __init__(self, *args, public=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._public = public
+
     def run(self, zmq_mgr):
 
-        sink = zmq_mgr.bind('XSUB', EVENT_SINK_ADDR)
-        pub = zmq_mgr.bind('XPUB', EVENT_PUB_ADDR)
-        # zmq.proxy(sink, pub)
+        sink_addr = get_event_sink_addr(public=self._public)
+        pub_addr = get_event_pub_addr(public=self._public)
+
+        sink = zmq_mgr.bind('XSUB', sink_addr)
+        pub = zmq_mgr.bind('XPUB', pub_addr)
 
         poller = zmq_mgr.get_poller(sink, pub)
 

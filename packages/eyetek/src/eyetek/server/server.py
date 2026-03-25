@@ -13,7 +13,13 @@ from functools import wraps
 from eyetek.common import (
     MainProgram, MultiprocMixin, get_now_ms, get_record_dir)
 
-from .addresses import SINGLETON_PORT, EVENT_PUB_ADDR
+from .addresses import (
+    SINGLETON_PORT,
+    EVENT_SINK_PORT,
+    EVENT_PUB_PORT,
+    get_event_pub_addr,
+    get_web_api_addr,
+    )
 from .api import threaded_web_server
 from .assets import get_base_model_path
 from .camera import CameraWorker, list_opencv_cameras
@@ -154,6 +160,8 @@ class ServerManager:
             recording=bool(self._instance and self._instance.is_recording),
             calibrating=False,
             calib_progress=None,
+            event_port=EVENT_PUB_PORT,
+            sink_port=EVENT_SINK_PORT,
             )
 
     @threadsafe
@@ -229,18 +237,23 @@ class ServerMixin:
 class ServerProgram(ServerMixin, MainProgram):
 
     def start_web_server(self):
+
+        # Init server manager object
         server_manager = ServerManager(log_queue=self.log_queue)
         self.add_finalizer(server_manager.cleanup)
-        self.enter_context(threaded_web_server(
-            init_state=dict(server_manager=server_manager),
-            ))
+
+        # Start API web server
+        addr = get_web_api_addr(public=True)
+        init_state = dict(server_manager=server_manager)
+        self.enter_context(threaded_web_server(addr, init_state=init_state))
 
     def run(self, zmq_mgr, args=None):
 
         self.start_web_server()
 
         # self.init_server(zmq_mgr)
-        socket = zmq_mgr.subscribe(EVENT_PUB_ADDR)
+        pub_addr = get_event_pub_addr()
+        socket = zmq_mgr.subscribe(pub_addr)
         while True:
             if socket.poll(1000):
                 parts = socket.recv_multipart()
@@ -273,9 +286,9 @@ if __name__ == '__main__':
 
         response = api.start_stream()
 
-        # response = api.start_record({})
+        response = api.start_record({})
         # print(response)
-        # time.sleep(10)
-        # response = api.stop_record()
+        time.sleep(10)
+        response = api.stop_record()
         # time.sleep(2)
         # response = api.stop_stream()

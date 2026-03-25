@@ -2,11 +2,11 @@ import logging
 import numpy as np
 import os
 
-from eyetek.common import ZmqProcMethod, abspath, np_save
+from eyetek.common import ZmqProcMethod, abspath, np_save, get_now_ms
 from .camera import CameraFrameServer, save_camera_list
 from .event_proxy import subscribe_events, unpack_event_message
 from .landmarker import LandmarkDataServer
-from .messages import CameraFrameHeader, LandmarkResultHeader
+from .messages import CameraFrameHeader, LandmarkResultHeader, TargetEvent
 from .video_writer import StreamingVideoWriter
 
 
@@ -133,14 +133,13 @@ class OutputRecorder(ZmqProcMethod):
         name = f'camera_{cam_uid[:6]}'
         return name
 
-    def _get_np_writer(self, cam_uid):
-        assert isinstance(cam_uid, str)
-        writer = self._np_writers.get(cam_uid)
+    def _get_np_writer(self, name):
+        assert isinstance(name, str)
+        writer = self._np_writers.get(name)
         if not writer:
-            name = self._get_cam_name(cam_uid)
             path = os.path.join(self.out_path, f'{name}.npz')
             writer = self.enter_context(NumpyWriter(path))
-            self._np_writers[cam_uid] = writer
+            self._np_writers[name] = writer
         return writer
 
     def _get_cam_writer(self, cam_uid):
@@ -169,6 +168,7 @@ class OutputRecorder(ZmqProcMethod):
             # position=False,
             # gesture=False,
             # dwell=False,
+            target=True,
             )
 
         logger.info('Recording output to: %s', self.out_path)
@@ -199,14 +199,31 @@ class OutputRecorder(ZmqProcMethod):
                     frame = frame_server.get_frame(msg)
                     cam_writer = self._get_cam_writer(msg.camera)
                     cam_writer.write(frame, msg)
-                    np_writer = self._get_np_writer(msg.camera)
+                    cam_name = self._get_cam_name(msg.camera)
+                    np_writer = self._get_np_writer(cam_name)
                     np_writer.append('frame_ts', msg.timestamp)
 
-                if isinstance(msg, LandmarkResultHeader):
+                elif isinstance(msg, LandmarkResultHeader):
                     result = landmark_server.get_result(msg, copy=True)
                     if result is not None:
-                        np_writer = self._get_np_writer(msg.camera)
+                        arr_names = msg.array_names
+                        assert len(result) == len(arr_names)
+                        cam_name = self._get_cam_name(msg.camera)
+                        np_writer = self._get_np_writer(cam_name)
                         prefix = msg.result_type_label
                         np_writer.append(f'{prefix}_ts', msg.timestamp)
-                        for i, arr in enumerate(result):
-                            np_writer.append(f'{prefix}_{i}', arr)
+                        for arr, name in zip(result, arr_names):
+                            np_writer.append(f'{prefix}_{name}', arr)
+
+                elif isinstance(msg, TargetEvent):
+
+                    # Target data could be coming from another device on the
+                    # network, potentially with an unsynchronized timestamp.
+                    # Use a locally generated timestamp.
+                    # TODO: better way to handle time sync?
+                    timestamp = get_now_ms()
+                    np_writer = self._get_np_writer('targets')
+                    np_writer.append('target_ts', timestamp)
+                    np_writer.append('target_origin', msg.origin)
+                    np_writer.append('target_coord', msg.coord)
+                    np_writer.append('target_vel', msg.vel)

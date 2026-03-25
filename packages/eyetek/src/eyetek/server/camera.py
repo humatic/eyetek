@@ -19,7 +19,7 @@ from eyetek.common import (
     get_now_ms,
     get_platform_info,
     )
-from .addresses import EVENT_SINK_ADDR
+from .addresses import get_event_sink_addr
 from .event_proxy import CAMERA_FRAME_EVENT
 from .messages import CAMERA_UID_BYTES, CameraFrameHeader
 
@@ -234,7 +234,8 @@ class CameraWorker(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
+        addr = get_event_sink_addr()
+        socket = zmq_mgr.connect('PUB', addr)
 
         with ShmCameraBuffer(create=True) as shm:
             logger.debug('Created shared buffer for camera: %s', shm.name)

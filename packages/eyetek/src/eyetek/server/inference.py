@@ -8,7 +8,7 @@ from scipy.special import softmax
 
 from eyetek.common import ZmqProcMethod
 
-from .addresses import EVENT_SINK_ADDR
+from .addresses import get_event_sink_addr
 from .event_proxy import (
     RAW_POSITION_EVENT,
     RAW_GESTURE_EVENT,
@@ -155,7 +155,9 @@ class FilterWorker(ZmqProcMethod):
 
         inference_in = subscribe_events(
             zmq_mgr, raw_position=True, raw_gesture=True)
-        inference_out = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
+
+        sink_addr = get_event_sink_addr()
+        inference_out = zmq_mgr.connect('PUB', sink_addr)
 
         with self.new_exit_stack():
 
@@ -376,7 +378,8 @@ class InferenceWorker(ZmqProcMethod):
         event_socket = subscribe_events(
             zmq_mgr, face_result=True, pose_result=True)
 
-        inference_socket = zmq_mgr.connect('PUB', EVENT_SINK_ADDR)
+        sink_addr = get_event_sink_addr()
+        inference_socket = zmq_mgr.connect('PUB', sink_addr)
 
         with self.new_exit_stack():
 
