@@ -239,14 +239,9 @@ class ServerMixin:
         init_state = dict(server_manager=server_manager)
         self.enter_context(threaded_web_server(addr, init_state=init_state))
 
-    def start_server(self, **kwargs):
-
-        # Assert that only a single instance is running at a time
-        self.single_instance(SINGLETON_PORT)
-
-        # Start API web server
-        manager = self.init_server_manager()
-        self.start_web_server(manager, **kwargs)
+    def single_instance(self, port=None):
+        """Assert that only a single instance is running at a time."""
+        super().single_instance(port or SINGLETON_PORT)
 
 
 class ServerProgram(ServerMixin, MainProgram):
@@ -264,13 +259,16 @@ class ServerProgram(ServerMixin, MainProgram):
 
     def run(self, zmq_mgr, args=None):
 
-        self.start_server()
+        # Assert single instance of server running
+        self.single_instance()
 
-        pub_addr = get_event_pub_addr()
-        socket = zmq_mgr.subscribe(pub_addr)
+        # Start API web server
+        manager = self.init_server_manager()
+        self.start_web_server(manager)
+
+        # Run until SIGINT
         while True:
-            if socket.poll(200):
-                parts = socket.recv_multipart()  # noqa: F841
+            time.sleep(1)
 
 
 def main():
