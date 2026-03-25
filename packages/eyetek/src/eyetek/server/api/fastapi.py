@@ -6,7 +6,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from eyetek.common import (
-    get_finetune_model_paths,
+    get_calib_model_paths,
     get_platform_info as _get_platform_info,
     )
 
@@ -63,6 +63,16 @@ class ModelResponse(BaseModel):
     user: list[ModelInfo]
 
 
+class StartRecordRequest(BaseModel):
+
+    out_path: str | None = None
+
+
+class StartRecordResponse(BaseModel):
+
+    out_path: str
+
+
 @app.get('/status')
 def get_status() -> StatusResponse:
     mgr = app.state.server_manager
@@ -85,7 +95,7 @@ def list_cameras() -> list[CameraResponse]:
 @app.get('/models')
 def list_models() -> ModelResponse:
     base_path = get_base_model_path()
-    user_paths = get_finetune_model_paths()
+    user_paths = get_calib_model_paths()
     return ModelResponse(
         base=ModelInfo(path=base_path),
         user=[ModelInfo(path=p) for p in user_paths],
@@ -107,10 +117,10 @@ def stop_stream():
 
 
 @app.post('/start_record')
-def start_record():
+def start_record(req: StartRecordRequest) -> StartRecordResponse:
     mgr = app.state.server_manager
-    mgr.start_record()
-    return {}
+    out_path = mgr.start_record(out_path=req.out_path)
+    return StartRecordResponse(out_path=out_path)
 
 
 @app.post('/stop_record')

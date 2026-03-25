@@ -29,10 +29,15 @@ __all__ = [
     "ApiAttributeError",
     "ApiException",
     "CameraResponse",
+    "HTTPValidationError",
+    "LocationInner",
     "ModelInfo",
     "ModelResponse",
     "PlatformResponse",
+    "StartRecordRequest",
+    "StartRecordResponse",
     "StatusResponse",
+    "ValidationError",
 ]
 
 # import apis into sdk package
@@ -51,8 +56,13 @@ from .exceptions import ApiException as ApiException
 
 # import models into sdk package
 from .models.camera_response import CameraResponse as CameraResponse
+from .models.http_validation_error import HTTPValidationError as HTTPValidationError
+from .models.location_inner import LocationInner as LocationInner
 from .models.model_info import ModelInfo as ModelInfo
 from .models.model_response import ModelResponse as ModelResponse
 from .models.platform_response import PlatformResponse as PlatformResponse
+from .models.start_record_request import StartRecordRequest as StartRecordRequest
+from .models.start_record_response import StartRecordResponse as StartRecordResponse
 from .models.status_response import StatusResponse as StatusResponse
+from .models.validation_error import ValidationError as ValidationError
 

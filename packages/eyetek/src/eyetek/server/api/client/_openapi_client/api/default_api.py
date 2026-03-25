@@ -19,6 +19,8 @@ from typing import Any, List
 from ..models.camera_response import CameraResponse
 from ..models.model_response import ModelResponse
 from ..models.platform_response import PlatformResponse
+from ..models.start_record_request import StartRecordRequest
+from ..models.start_record_response import StartRecordResponse
 from ..models.status_response import StatusResponse
 
 from ..api_client import ApiClient, RequestSerialized
@@ -1252,6 +1254,7 @@ class DefaultApi:
     @validate_call
     def start_record(
         self,
+        start_record_request: StartRecordRequest,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1264,10 +1267,12 @@ class DefaultApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> object:
+    ) -> StartRecordResponse:
         """Start Record
 
 
+        :param start_record_request: (required)
+        :type start_record_request: StartRecordRequest
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -1291,6 +1296,7 @@ class DefaultApi:
         """ # noqa: E501
 
         _param = self._start_record_serialize(
+            start_record_request=start_record_request,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -1298,7 +1304,8 @@ class DefaultApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "object",
+            '200': "StartRecordResponse",
+            '422': "HTTPValidationError",
         }
         response_data = self.api_client.call_api(
             *_param,
@@ -1314,6 +1321,7 @@ class DefaultApi:
     @validate_call
     def start_record_with_http_info(
         self,
+        start_record_request: StartRecordRequest,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1326,10 +1334,12 @@ class DefaultApi:
         _content_type: Optional[StrictStr] = None,
         _headers: Optional[Dict[StrictStr, Any]] = None,
         _host_index: Annotated[StrictInt, Field(ge=0, le=0)] = 0,
-    ) -> ApiResponse[object]:
+    ) -> ApiResponse[StartRecordResponse]:
         """Start Record
 
 
+        :param start_record_request: (required)
+        :type start_record_request: StartRecordRequest
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -1353,6 +1363,7 @@ class DefaultApi:
         """ # noqa: E501
 
         _param = self._start_record_serialize(
+            start_record_request=start_record_request,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -1360,7 +1371,8 @@ class DefaultApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "object",
+            '200': "StartRecordResponse",
+            '422': "HTTPValidationError",
         }
         response_data = self.api_client.call_api(
             *_param,
@@ -1376,6 +1388,7 @@ class DefaultApi:
     @validate_call
     def start_record_without_preload_content(
         self,
+        start_record_request: StartRecordRequest,
         _request_timeout: Union[
             None,
             Annotated[StrictFloat, Field(gt=0)],
@@ -1392,6 +1405,8 @@ class DefaultApi:
         """Start Record
 
 
+        :param start_record_request: (required)
+        :type start_record_request: StartRecordRequest
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
@@ -1415,6 +1430,7 @@ class DefaultApi:
         """ # noqa: E501
 
         _param = self._start_record_serialize(
+            start_record_request=start_record_request,
             _request_auth=_request_auth,
             _content_type=_content_type,
             _headers=_headers,
@@ -1422,7 +1438,8 @@ class DefaultApi:
         )
 
         _response_types_map: Dict[str, Optional[str]] = {
-            '200': "object",
+            '200': "StartRecordResponse",
+            '422': "HTTPValidationError",
         }
         response_data = self.api_client.call_api(
             *_param,
@@ -1433,6 +1450,7 @@ class DefaultApi:
 
     def _start_record_serialize(
         self,
+        start_record_request,
         _request_auth,
         _content_type,
         _headers,
@@ -1458,6 +1476,8 @@ class DefaultApi:
         # process the header parameters
         # process the form parameters
         # process the body parameter
+        if start_record_request is not None:
+            _body_params = start_record_request
 
 
         # set the HTTP header `Accept`
@@ -1468,6 +1488,19 @@ class DefaultApi:
                 ]
             )
 
+        # set the HTTP header `Content-Type`
+        if _content_type:
+            _header_params['Content-Type'] = _content_type
+        else:
+            _default_content_type = (
+                self.api_client.select_header_content_type(
+                    [
+                        'application/json'
+                    ]
+                )
+            )
+            if _default_content_type is not None:
+                _header_params['Content-Type'] = _default_content_type
 
         # authentication setting
         _auth_settings: List[str] = [

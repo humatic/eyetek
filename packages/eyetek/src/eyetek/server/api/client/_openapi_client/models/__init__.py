@@ -14,8 +14,13 @@
 
 # import models into model package
 from ..models.camera_response import CameraResponse
+from ..models.http_validation_error import HTTPValidationError
+from ..models.location_inner import LocationInner
 from ..models.model_info import ModelInfo
 from ..models.model_response import ModelResponse
 from ..models.platform_response import PlatformResponse
+from ..models.start_record_request import StartRecordRequest
+from ..models.start_record_response import StartRecordResponse
 from ..models.status_response import StatusResponse
+from ..models.validation_error import ValidationError
 

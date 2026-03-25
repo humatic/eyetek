@@ -1,10 +1,17 @@
 # import argparse
 import logging
 import multiprocessing as mp
+import os
 import rich
 import sys
+import threading
+import time
 
-from eyetek.common import MainProgram, MultiprocMixin, get_now_ms
+# from contextlib import contextmanager
+from functools import wraps
+
+from eyetek.common import (
+    MainProgram, MultiprocMixin, get_now_ms, get_record_dir)
 
 from .addresses import SINGLETON_PORT, EVENT_PUB_ADDR
 from .api import threaded_web_server
@@ -13,9 +20,15 @@ from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
+from .recorder import OutputRecorder, validate_out_path
 
 
 logger = logging.getLogger(__name__)
+
+
+def new_record_path():
+    record_dir = get_record_dir()
+    return os.path.join(record_dir, f'record_{get_now_ms()}')
 
 
 class ServerInstance(MultiprocMixin):
@@ -32,7 +45,6 @@ class ServerInstance(MultiprocMixin):
             model_path=None,
             landmark_kwargs=None,
             inference_kwargs=None,
-            record_kwargs=False,
             **kwargs,
             ):
 
@@ -52,8 +64,15 @@ class ServerInstance(MultiprocMixin):
         self._inference_kwargs = inference_kwargs or dict(
             model_path=model_path)
 
-        self._enable_record = record_kwargs is not False
-        self._record_kwargs = record_kwargs or dict()
+        self._record_stop_event = None
+
+    @property
+    def is_recording(self):
+        return bool(self._record_stop_event)
+
+    def trigger_stop_event(self):
+        self.stop_record()
+        super().trigger_stop_event()
 
     # def stop(self, **kwargs):
     #     super.stop(**kwargs)
@@ -81,22 +100,63 @@ class ServerInstance(MultiprocMixin):
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
 
+    def start_record(self, out_path=None):
+
+        if self._record_stop_event:
+            raise RuntimeError('Server already recording')
+
+        # Auto-gen output path if not provided
+        if not out_path:
+            out_path = new_record_path()
+        out_path = validate_out_path(out_path)
+
+        # Kick off new OutputRecorder with its own stop event for greater
+        # control (e.g. we can start/stop stream recording multiple times)
+        stop_event = mp.Event()
+        self.start_proc(
+            OutputRecorder, stop_event=stop_event, out_path=out_path)
+        self._record_stop_event = stop_event
+
+        return out_path
+
+    def stop_record(self):
+        if self._record_stop_event:
+            self._record_stop_event.set()
+            self._record_stop_event = None
+
+
+def threadsafe(f):
+    """Decorator for enhancing thread-safety of ServerManager methods."""
+    @wraps(f)
+    def wrapper(self, *args, **kwds):
+        with self._lock:
+            return f(self, *args, **kwds)
+    return wrapper
+
 
 class ServerManager:
 
     def __init__(self, log_queue):
         self._log_queue = log_queue
         self._instance = None
+        self._lock = threading.Lock()
+
+    def cleanup(self):
+        logger.debug('Cleaning up server manager')
+        self.stop_calibrate()
+        self.stop_record()
+        self.stop_stream()
 
     def get_status(self):
         return dict(
             time=get_now_ms(),
             streaming=bool(self._instance),
-            recording=False,
+            recording=bool(self._instance and self._instance.is_recording),
             calibrating=False,
             calib_progress=None,
             )
 
+    @threadsafe
     def start_stream(self, cameras=None, model_path=None):
 
         # Only one instance at a time
@@ -114,28 +174,35 @@ class ServerManager:
             )
         self._instance.start()
 
+    @threadsafe
     def stop_stream(self):
-
         if self._instance:
             self._instance.trigger_stop_event()
             self._instance.stop()
             self._instance = None
 
-    def start_record(self):
-        rich.print('[red]TODO[/red]')
+    @threadsafe
+    def start_record(self, **kwargs):
+        if not self._instance:
+            raise RuntimeError('Server not started')
+        return self._instance.start_record(**kwargs)
 
+    @threadsafe
     def stop_record(self):
-        rich.print('[red]TODO[/red]')
+        if self._instance:
+            self._instance.stop_record()
 
+    @threadsafe
     def start_calibrate(self):
         rich.print('[red]TODO[/red]')
 
+    @threadsafe
     def stop_calibrate(self):
         rich.print('[red]TODO[/red]')
 
-    def report_context(self):
-        # This may need to be handled by ZMQ_PULL
-        rich.print('[red]TODO[/red]')
+    # def report_context(self):
+    #     # This may need to be handled by ZMQ_PULL
+    #     rich.print('[red]TODO[/red]')
 
 
 class ServerMixin:
@@ -163,6 +230,7 @@ class ServerProgram(ServerMixin, MainProgram):
 
     def start_web_server(self):
         server_manager = ServerManager(log_queue=self.log_queue)
+        self.add_finalizer(server_manager.cleanup)
         self.enter_context(threaded_web_server(
             init_state=dict(server_manager=server_manager),
             ))
@@ -204,4 +272,10 @@ if __name__ == '__main__':
         # rich.print(response)
 
         response = api.start_stream()
+
+        # response = api.start_record({})
+        # print(response)
+        # time.sleep(10)
+        # response = api.stop_record()
+        # time.sleep(2)
         # response = api.stop_stream()
