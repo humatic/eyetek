@@ -894,8 +894,10 @@ class AppScreen(BaseScreen):
 
 class MainWindow(QMainWindow):
 
-    def __init__(self, advanced=True, init_screen=None):
+    def __init__(self, server_mgr, advanced=True, init_screen=None):
         super().__init__()
+
+        self._server_mgr = server_mgr  # ServerManager
 
         if init_screen:
             advanced = True
@@ -955,6 +957,10 @@ class MainWindow(QMainWindow):
         # Optionally quickly navigate to a screen for development/ debugging
         if init_screen:
             self._quick_navigate(init_screen)
+
+    @property
+    def server_mgr(self):
+        return self._server_mgr
 
     def on_inference_ready(self, *args):
         print('on_inference_ready')
@@ -1111,12 +1117,11 @@ class DemoProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
 
-        app = QApplication([])
-        win = MainWindow(advanced=args.advanced)
-        win.resize(800, 400)
+        server_mgr = self.init_server_manager()
 
-        # TODO: turn on/off features remotely
-        self.init_server(zmq_mgr)
+        app = QApplication([])
+        win = MainWindow(server_mgr, advanced=args.advanced)
+        win.resize(800, 400)
 
         win.show()
         return app.exec()

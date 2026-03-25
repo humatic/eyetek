@@ -3,6 +3,7 @@ import cv2
 import logging
 import multiprocessing as mp
 # import numpy as np
+import rich
 import signal
 import sys
 import time
@@ -24,7 +25,7 @@ from eyetek.common import BadInput, MainProgram
 from eyetek.server.camera import CameraFrameServer, list_opencv_cameras
 from eyetek.server.landmarker import LandmarkDataServer
 from eyetek.server.messages import CameraFrameHeader, LandmarkResultHeader
-from eyetek.server.recorder import OutputRecorder, validate_out_path
+from eyetek.server.recorder import validate_out_path
 from eyetek.server.server import ServerMixin
 
 from . import __version__
@@ -291,6 +292,9 @@ class MonitorProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
 
+        server_mgr = self.init_server_manager()
+        server_mgr.start_stream(cameras=camera_list)
+
         app = QApplication([])
         win = MonitorWindow(
             show_face=(args.show_landmarks or args.show_face),
@@ -299,7 +303,6 @@ class MonitorProgram(ServerMixin, MainProgram):
             )
         win.resize(800, 400)
 
-        self.init_server(zmq_mgr)
         self.start_thread(
             SignalBridgeLoop,
             bridge=win.bridge,
@@ -311,7 +314,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             )
 
         if out_path:
-            self.start_proc(OutputRecorder, out_path=out_path)
+            server_mgr.start_record(out_path=out_path, delay=3)
 
         win.show()
         return app.exec()

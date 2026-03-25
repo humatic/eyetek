@@ -4,7 +4,7 @@ from datetime import datetime
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QRect, QSize, QSizeF, Qt
 
-from eyetek.common.system import get_finetune_dir
+from eyetek.common.system import get_calib_dir
 
 
 INCH_TO_CM = 1 / 2.54
@@ -25,7 +25,7 @@ def _calib_model_path_to_label(path):
 
 
 def list_calib_models(labels=True, reverse=True):
-    calib_dir = get_finetune_dir()
+    calib_dir = get_calib_dir()
     paths = [p for p in os.listdir(calib_dir) if p.endswith('.pt')]
     paths = sorted(paths, reverse=reverse)
     paths = [os.path.join(calib_dir, p) for p in paths]

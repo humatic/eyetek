@@ -53,6 +53,7 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
         model_path = model_path or find_latest_calib_model()
         if not model_path:
             raise RuntimeError('No available model')
+        self._model_path = model_path
 
         self._is_inferencing = False
         self._pos_recency = 0
@@ -71,6 +72,10 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
     def results(self):
         rich.print('[red]BaseApp.results[/red]')
 
+    @property
+    def server_mgr(self):
+        return self.main_window.server_mgr
+
     def start(self):
         self.screen_params = get_screen_params()
         self.start_exit_stack()
@@ -85,6 +90,8 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
                 dwell=True,
                 ),
             )
+        self.server_mgr.start_stream(model_path=self._model_path)
+        self.add_finalizer(self.server_mgr.cleanup)
 
     def stop(self):
         self.trigger_stop_event()

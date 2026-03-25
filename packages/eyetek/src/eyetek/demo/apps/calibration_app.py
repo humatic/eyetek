@@ -13,7 +13,7 @@ from eyetek.server.dwell import (
     DEFAULT_E_BETA,
     )
 from ..assets import get_asset_path
-from ..utils import get_finetune_dir, get_abs_origin
+from ..utils import get_calib_dir, get_abs_origin
 from .base_app import BaseApp
 from .common import CenteredTextMixin, DwellTargetArtist
 from .recording_app import RecordingApp
@@ -32,7 +32,7 @@ class CalibrationApp(RecordingApp):
 
         # Open a file dialog
         file_name = self.get_output_file_name()
-        file_path = os.path.join(get_finetune_dir(), file_name)
+        file_path = os.path.join(get_calib_dir(), file_name)
 
         # Save results
         meta = self.get_meta_data()
@@ -238,7 +238,7 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
 
         # Open a file dialog
         file_name = self.get_output_file_name()
-        file_path = os.path.join(get_finetune_dir(), file_name)
+        file_path = os.path.join(get_calib_dir(), file_name)
 
         # Save results
         meta = self.get_meta_data()
