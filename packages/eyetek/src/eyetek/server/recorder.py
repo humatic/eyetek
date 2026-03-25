@@ -1,6 +1,7 @@
 import logging
 import numpy as np
 import os
+import time
 
 from eyetek.common import ZmqProcMethod, abspath, np_save, get_now_ms
 from .camera import CameraFrameServer, save_camera_list
@@ -123,9 +124,10 @@ class NumpyWriter:
 
 class OutputRecorder(ZmqProcMethod):
 
-    def __init__(self, *args, out_path=None, **kwargs):
+    def __init__(self, *args, out_path=None, delay=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.out_path = validate_out_path(out_path, exist_ok=True)
+        self._out_path = validate_out_path(out_path, exist_ok=True)
+        self._delay = delay or 0
         self._cam_writers = {}
         self._np_writers = {}
 
@@ -137,7 +139,7 @@ class OutputRecorder(ZmqProcMethod):
         assert isinstance(name, str)
         writer = self._np_writers.get(name)
         if not writer:
-            path = os.path.join(self.out_path, f'{name}.npz')
+            path = os.path.join(self._out_path, f'{name}.npz')
             writer = self.enter_context(NumpyWriter(path))
             self._np_writers[name] = writer
         return writer
@@ -148,7 +150,7 @@ class OutputRecorder(ZmqProcMethod):
         if not writer:
             name = self._get_cam_name(cam_uid)
             fourcc, ext = ('mp4v', 'mp4')  # smaller files, good quality
-            cam_path = os.path.join(self.out_path, f'{name}.{ext}')
+            cam_path = os.path.join(self._out_path, f'{name}.{ext}')
             logger.debug('Starting new video writer to %s', cam_path)
             writer = self.enter_context(
                 StreamingVideoWriter(cam_path, fourcc=fourcc))
@@ -157,7 +159,7 @@ class OutputRecorder(ZmqProcMethod):
 
     def run(self, zmq_mgr):
 
-        # TODO
+        # Subscribe to events we want to record
         socket = subscribe_events(
             zmq_mgr,
             camera_frame=True,
@@ -171,11 +173,19 @@ class OutputRecorder(ZmqProcMethod):
             target=True,
             )
 
-        logger.info('Recording output to: %s', self.out_path)
-        os.makedirs(self.out_path, exist_ok=True)
+        # Wait until delay timer completes
+        if self._delay:
+            logger.info('Delaying record for %0.1f seconds', self._delay)
+            t0 = time.perf_counter() + self._delay
+            while time.perf_counter() < t0:
+                if socket.poll(200):
+                    socket.recv_multipart()
+
+        logger.info('Recording output to: %s', self._out_path)
+        os.makedirs(self._out_path, exist_ok=True)
 
         # Save camera list to JSON file
-        save_camera_list(os.path.join(self.out_path, 'cameras.json'))
+        save_camera_list(os.path.join(self._out_path, 'cameras.json'))
 
         with self.new_exit_stack():
 

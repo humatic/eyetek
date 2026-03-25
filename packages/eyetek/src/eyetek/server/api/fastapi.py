@@ -118,10 +118,10 @@ def start_stream():
 
 
 @app.post('/stop_stream')
-def stop_stream():
+def stop_stream() -> None:
     mgr = app.state.server_manager
     mgr.stop_stream()
-    return {}
+    return None
 
 
 @app.post('/start_record')

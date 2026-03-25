@@ -1,4 +1,4 @@
-# import argparse
+import argparse
 import logging
 import multiprocessing as mp
 import os
@@ -13,6 +13,7 @@ from functools import wraps
 from eyetek.common import (
     MainProgram, MultiprocMixin, get_now_ms, get_record_dir)
 
+from . import __version__
 from .addresses import (
     SINGLETON_PORT,
     EVENT_SINK_PORT,
@@ -106,7 +107,7 @@ class ServerInstance(MultiprocMixin):
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
 
-    def start_record(self, out_path=None):
+    def start_record(self, out_path=None, delay=None):
 
         if self._record_stop_event:
             raise RuntimeError('Server already recording')
@@ -120,7 +121,10 @@ class ServerInstance(MultiprocMixin):
         # control (e.g. we can start/stop stream recording multiple times)
         stop_event = mp.Event()
         self.start_proc(
-            OutputRecorder, stop_event=stop_event, out_path=out_path)
+            OutputRecorder,
+            stop_event=stop_event,
+            out_path=out_path,
+            delay=delay)
         self._record_stop_event = stop_event
 
         return out_path
@@ -142,10 +146,11 @@ def threadsafe(f):
 
 class ServerManager:
 
+    _lock = threading.Lock()
+
     def __init__(self, log_queue):
         self._log_queue = log_queue
         self._instance = None
-        self._lock = threading.Lock()
 
     def cleanup(self):
         logger.debug('Cleaning up server manager')
@@ -215,49 +220,57 @@ class ServerManager:
 
 class ServerMixin:
 
-    def init_server(self, zmq_mgr):
+    def init_server_manager(self):
+        """
+        Create and return a new ServerManager object. Register its cleanup
+        function to be called upon program shutdown.
+        """
+        manager = ServerManager(log_queue=self.log_queue)
+        self.add_finalizer(manager.cleanup)
+        return manager
+
+    def start_web_server(self, server_manager, port=None, public=False):
+        """
+        Start the API web server. It will automatically exit upon program
+        shutdown.
+        """
+        assert isinstance(server_manager, ServerManager)
+        addr = get_web_api_addr(port=port, public=public)
+        init_state = dict(server_manager=server_manager)
+        self.enter_context(threaded_web_server(addr, init_state=init_state))
+
+    def start_server(self, **kwargs):
 
         # Assert that only a single instance is running at a time
         self.single_instance(SINGLETON_PORT)
 
-        # List available cameras
-        cameras = list_opencv_cameras(log=True)
-        model_path = get_base_model_path()
-
-        server = ServerInstance(
-            stop_event=self.stop_event,
-            log_queue=self.log_queue,
-            cameras=cameras,
-            model_path=model_path,
-            )
-        server.start()
-        self.add_finalizer(server.stop)
+        # Start API web server
+        manager = self.init_server_manager()
+        self.start_web_server(manager, **kwargs)
 
 
 class ServerProgram(ServerMixin, MainProgram):
 
-    def start_web_server(self):
+    def get_arg_parser(self):
 
-        # Init server manager object
-        server_manager = ServerManager(log_queue=self.log_queue)
-        self.add_finalizer(server_manager.cleanup)
+        parser = argparse.ArgumentParser('eyetek-server')
+        parser.add_argument(
+            '-v', '--verbose',
+            action='store_true',
+            help='enable verbose output')
+        parser.add_argument('--version', action='version', version=__version__)
 
-        # Start API web server
-        addr = get_web_api_addr(public=True)
-        init_state = dict(server_manager=server_manager)
-        self.enter_context(threaded_web_server(addr, init_state=init_state))
+        return parser
 
     def run(self, zmq_mgr, args=None):
 
-        self.start_web_server()
+        self.start_server()
 
-        # self.init_server(zmq_mgr)
         pub_addr = get_event_pub_addr()
         socket = zmq_mgr.subscribe(pub_addr)
         while True:
-            if socket.poll(1000):
-                parts = socket.recv_multipart()
-                # print(parts)
+            if socket.poll(200):
+                parts = socket.recv_multipart()  # noqa: F841
 
 
 def main():
@@ -286,9 +299,9 @@ if __name__ == '__main__':
 
         response = api.start_stream()
 
-        response = api.start_record({})
+        # response = api.start_record({})
         # print(response)
-        time.sleep(10)
-        response = api.stop_record()
+        # time.sleep(10)
+        # response = api.stop_record()
         # time.sleep(2)
         # response = api.stop_stream()
