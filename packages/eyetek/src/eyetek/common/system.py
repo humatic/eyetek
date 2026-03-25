@@ -64,16 +64,23 @@ def get_platform_info():
     return info
 
 
-def get_finetune_dir(base_dir=None):
+def get_calib_dir(base_dir=None):
     base_dir = base_dir or get_app_dir()
     path = join(base_dir, 'calib')
     os.makedirs(path, exist_ok=True)
     return path
 
 
-def get_finetune_model_paths():
-    calib_dir = get_finetune_dir()
+def get_calib_model_paths():
+    calib_dir = get_calib_dir()
     paths = [p for p in os.listdir(calib_dir) if p.endswith('.pt')]
     paths = sorted(paths)
     paths = [os.path.join(calib_dir, p) for p in paths]
     return paths
+
+
+def get_record_dir(base_dir=None):
+    base_dir = base_dir or get_app_dir()
+    path = join(base_dir, 'record')
+    os.makedirs(path, exist_ok=True)
+    return path
