@@ -1,13 +1,22 @@
+import logging
 import math
 import numpy as np
+import os
 import pathlib
-import time
+import shutil
+# import time
 
 from PySide6.QtWidgets import QFileDialog
 
-from ..utils import get_abs_origin
+from eyetek.common import ZmqManager
+from eyetek.server.addresses import get_event_sink_addr
+from eyetek.server.event_proxy import send_target_event
+from ..utils import get_abs_origin, get_screen_params
 from .base_app import BaseApp
 from .common import CenteredTextMixin, TargetMixin, LOCATION_OPTIONS
+
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_DWELL = 2.5
@@ -49,46 +58,54 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
             'fullscreen': self.fullscreen,
             }
 
-        # self.screen_params = None
-
+        self.out_path = None
         self.start_time = None
         self.stop_time = None
 
         self.countdown_done = self.countdown <= 0
 
-    # def start(self):
-    #     self.screen_params = get_screen_params()
-    #     super().start()
+        self._event_sink = None
 
-    def get_meta_data(self):
-        return {
-            'platform': dict(self.platform_info),
-            'screen': dict(self.screen_params),
-            'settings': dict(self.settings_dict),
-            }
+    @property
+    def recorder_ready(self):
+        # Return true iff all cameras are streaming and recorder is working
+        return self.server_mgr.is_streaming and self.server_mgr.is_recording
 
-    def get_output_file_name(self):
-        return 'record_%i.npz' % time.time()
+    def start(self):
+        super().start()
+
+        # Open socket to events stream so we can publish target data.
+        # The socket and ZMQ context will be cleaned up when app stops.
+        zmq_mgr = self.enter_context(ZmqManager())
+        self._event_sink = zmq_mgr.connect('PUB', get_event_sink_addr())
+
+        # Kick off recording
+        extra = dict(
+            screen=get_screen_params(),
+            settings=dict(self.settings_dict),
+            )
+        self.out_path = self.server_mgr.start_record(extra=extra)
+
+    def send_target_event(self, **kwargs):
+        send_target_event(self._event_sink, **kwargs)
 
     def finalize(self):
-        print('Finalizing')
-        results = self.results.get_all(clear=True)
 
-        # Only record data within start-stop range
-        results = {
-            t: d for t, d in results.items()
-            if self.start_time <= t and t < self.stop_time}
+        # Signal recorder to stop and wait for it to finish
+        self.server_mgr.stop_record()
 
         # Open a file dialog
-        init_name = self.get_output_file_name()
+        init_name = os.path.basename(self.out_path)
         init_path = str(pathlib.Path.home() / init_name)
-        file_path, _ = QFileDialog.getSaveFileName(
+        new_path, _ = QFileDialog.getSaveFileName(
             self.main_window, 'Save File', init_path)
 
-        # Save results
-        if file_path:
-            meta = self.get_meta_data()
-            self.save_results(file_path, results, meta)
+        # Move output results
+        if new_path:
+            try:
+                shutil.move(self.out_path, new_path)
+            except OSError as e:
+                logger.error(e)
 
         # Go to home screen
         self.main_window.goto_home_screen()
@@ -115,19 +132,17 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
 
         # Wait for camera and detector to come online
         if self.start_time is None:
-            if self.camera_ready:
-                print('Camera ready')
+            if self.recorder_ready:
                 self.start_time = self.get_time_ms()
             else:
                 self.render_acquiring_camera(widget, painter)
                 return True
 
-        # Wait for countdown to finish
+        # Recorder is now working. Start countdown and wait for it to finish.
+        # This will result in a few extra seconds of recording, but that's ok.
         if not self.countdown_done:
             self.render_countdown(widget, painter)
             if self.countdown_done:
-                print('Countdown done')
-                self.results.clear()
                 self.start_time = self.get_time_ms()  # reset
             else:
                 return True

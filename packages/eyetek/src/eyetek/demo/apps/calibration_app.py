@@ -35,8 +35,7 @@ class CalibrationApp(RecordingApp):
         file_path = os.path.join(get_calib_dir(), file_name)
 
         # Save results
-        meta = self.get_meta_data()
-        self.save_results(file_path, results, meta)
+        self.save_results(file_path, results)
 
         # Kick off calibration and go to progress screen
         self.main_window.start_calib(file_path)
@@ -192,15 +191,8 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
             'dwell_err': dwell and dwell.err,
         })
 
-    def get_meta_data(self):
-        return {
-            'platform': dict(self.platform_info),
-            'screen': dict(self.screen_params),
-            'settings': dict(self.settings_dict),
-            }
-
-    def get_output_file_name(self):
-        return 'record_%i.npz' % time.time()
+    # def get_output_file_name(self):
+    #     return 'record_%i.npz' % time.time()
 
     def finalize(self):
         print('Finalizing')

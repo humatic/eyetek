@@ -1,31 +1,14 @@
 import multiprocessing as mp
-import platform
 # import queue
 import rich
 import time
-import uuid
 
 from PySide6.QtCore import QObject, Signal
 
-from eyetek.common import MultiprocMixin
+from eyetek.common import MultiprocMixin, get_now_ms
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
-from ..utils import find_latest_calib_model, get_screen_params
-
-
-def get_platform_info(camera):
-    info = platform.uname()._asdict()
-    info['node_id'] = hex(uuid.getnode())  # hardware address
-    info['camera_id'] = str(camera.index)
-    info['camera_name'] = str(camera.name or camera.index)
-    info['camera_backend'] = str(camera.backend_name)
-
-    # TODO: include human-readable camera description using Qt
-    # See: utils.list_camera_names
-    info['id'] = ' '.join(info[k] for k in [
-        'node', 'system', 'machine', 'processor',
-        'camera_backend', 'camera_name'])
-    return info
+from ..utils import find_latest_calib_model
 
 
 class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
@@ -47,7 +30,6 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
 
         self.main_window = main_window
         self.fullscreen = fullscreen
-        self.screen_params = None
 
         # Find latest calibrated model
         model_path = model_path or find_latest_calib_model()
@@ -55,7 +37,6 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
             raise RuntimeError('No available model')
         self._model_path = model_path
 
-        self._is_inferencing = False
         self._pos_recency = 0
         self._max_recency = 3
         self._latest_pred = {}
@@ -77,7 +58,6 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
         return self.main_window.server_mgr
 
     def start(self):
-        self.screen_params = get_screen_params()
         self.start_exit_stack()
         self.start_thread(
             SignalBridgeLoop,
@@ -101,7 +81,6 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
         return dict(self._latest_pred)
 
     def on_new_event(self, msg_type, msg):
-        self._is_inferencing = True
 
         now = time.perf_counter()
 
@@ -110,7 +89,7 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
             # Track latest valid data time
             self._pos_recency = now
 
-            rich.print(msg.coord)
+            # rich.print(msg.coord)
 
             # Save predictions
             self._latest_pred.update(
@@ -182,17 +161,15 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
 
     @property
     def camera_ready(self):
-        return self._is_inferencing
+        return self.server_mgr.is_streaming
+
+    def get_time_ms(self):
+        return get_now_ms()
 
     def set_context(self, *args, **kwargs):
         # self._cam_thread.set_context(*args, **kwargs)
-        rich.print('[red]TODO: set_context[/red]')
-
-    @property
-    def platform_info(self):
-        # return get_platform_info(camera)
-        rich.print('[red]TODO: set_context[/red]')
-        return {}
+        # rich.print('[red]TODO: set_context[/red]')
+        pass
 
     @classmethod
     def save_results(cls, *args, **kwargs):
@@ -477,9 +454,6 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
 #     @property
 #     def camera_ready(self):
 #         return self._cam_thread.is_working()
-
-#     def get_time_ms(self):
-#         return get_time_ms()
 
 #     def set_context(self, *args, **kwargs):
 #         self._cam_thread.set_context(*args, **kwargs)

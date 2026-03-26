@@ -1115,10 +1115,12 @@ class DemoProgram(ServerMixin, MainProgram):
 
     def run(self, zmq_mgr, args=None):
 
-        signal.signal(signal.SIGINT, sigint_handler)
+        # Assert single instance of server running
+        self.single_instance()
 
         server_mgr = self.init_server_manager()
 
+        signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
         win = MainWindow(server_mgr, advanced=args.advanced)
         win.resize(800, 400)
