@@ -1,7 +1,7 @@
+import json
 import logging
 import numpy as np
 import os
-import time
 
 from eyetek.common import ZmqProcMethod, abspath, np_save, get_now_ms
 from .camera import CameraFrameServer, save_camera_list
@@ -124,12 +124,17 @@ class NumpyWriter:
 
 class OutputRecorder(ZmqProcMethod):
 
-    def __init__(self, *args, out_path=None, delay=None, **kwargs):
+    def __init__(self, *args, out_path=None, extra=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._out_path = validate_out_path(out_path, exist_ok=True)
-        self._delay = delay or 0
+        self._extra = extra
         self._cam_writers = {}
         self._np_writers = {}
+
+    def _save_extra_context(self, path):
+        if self._extra:
+            with open(path, 'w') as f:
+                json.dump(self._extra, f, indent=2)
 
     def _get_cam_name(self, cam_uid):
         name = f'camera_{cam_uid[:6]}'
@@ -173,29 +178,31 @@ class OutputRecorder(ZmqProcMethod):
             target=True,
             )
 
-        # Wait until delay timer completes
-        if self._delay:
-            logger.info('Delaying record for %0.1f seconds', self._delay)
-            t0 = time.perf_counter() + self._delay
-            while time.perf_counter() < t0:
-                if socket.poll(200):
-                    socket.recv_multipart()
-
         logger.info('Recording output to: %s', self._out_path)
         os.makedirs(self._out_path, exist_ok=True)
 
         # Save camera list to JSON file
         save_camera_list(os.path.join(self._out_path, 'cameras.json'))
 
+        # Save extra context, if any
+        extra_path = os.path.join(self._out_path, 'extra.json')
+        self._save_extra_context(extra_path)
+
         with self.new_exit_stack():
 
             frame_server = self.enter_context(CameraFrameServer())
             landmark_server = self.enter_context(LandmarkDataServer())
 
+            ready_triggered = False
             while self.keep_running():
 
                 if not socket.poll(200):
                     continue
+
+                # Signal "ready" as soon as first message comes in
+                if not ready_triggered:
+                    self.trigger_ready_event(strict=False)
+                    ready_triggered = True
 
                 msg_type, msg = socket.recv_multipart()
                 msg = unpack_event_message(msg_type, msg)

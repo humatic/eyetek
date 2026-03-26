@@ -76,6 +76,11 @@ def subscribe_events(
     return socket
 
 
+def send_target_event(sink_socket, **kwargs):
+    msg = messages.TargetEvent(**kwargs).pack()
+    sink_socket.send_multipart([TARGET_EVENT, msg])
+
+
 class EventProxy(ZmqProcMethod):
 
     def __init__(self, *args, public=True, **kwargs):

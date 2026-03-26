@@ -271,6 +271,7 @@ class CameraWorker(ZmqProcMethod):
 
                 prev_now = None
                 read_attempts = 0
+                ready_triggered = False
                 while self.keep_running():
 
                     # Capture frame-by-frame
@@ -291,6 +292,11 @@ class CameraWorker(ZmqProcMethod):
 
                     # Get a unique timestamp of the frame in milliseconds.
                     now = get_now_ms()
+
+                    # Signal "ready" as soon as first frame comes in
+                    if not ready_triggered:
+                        self.trigger_ready_event()
+                        ready_triggered = True
 
                     # Skip frame in the unlikely event that it shares the same
                     # timestamp as a previous frame. This can cause problems

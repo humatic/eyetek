@@ -1,6 +1,8 @@
 import argparse
+import json
 import logging
 import multiprocessing as mp
+import multiprocessing.synchronize
 import os
 import rich
 import sys
@@ -9,6 +11,7 @@ import time
 
 # from contextlib import contextmanager
 from functools import wraps
+from typing import NamedTuple
 
 from eyetek.common import (
     MainProgram, MultiprocMixin, get_now_ms, get_record_dir)
@@ -18,7 +21,6 @@ from .addresses import (
     SINGLETON_PORT,
     EVENT_SINK_PORT,
     EVENT_PUB_PORT,
-    get_event_pub_addr,
     get_web_api_addr,
     )
 from .api import threaded_web_server
@@ -36,6 +38,11 @@ logger = logging.getLogger(__name__)
 def new_record_path():
     record_dir = get_record_dir()
     return os.path.join(record_dir, f'record_{get_now_ms()}')
+
+
+class RecorderEvents(NamedTuple):
+    stop_event: multiprocessing.synchronize.Event
+    ready_event: multiprocessing.synchronize.Event
 
 
 class ServerInstance(MultiprocMixin):
@@ -63,6 +70,7 @@ class ServerInstance(MultiprocMixin):
         super().__init__(*args, **kwargs)
 
         self._cameras = cameras or []  # CameraInfo objects
+        self._camera_ready_events = [mp.Event() for _ in self._cameras]
 
         self._enable_landmark = landmark_kwargs is not False
         self._landmark_kwargs = landmark_kwargs or dict()
@@ -71,11 +79,19 @@ class ServerInstance(MultiprocMixin):
         self._inference_kwargs = inference_kwargs or dict(
             model_path=model_path)
 
-        self._record_stop_event = None
+        self._recorder_proc = None
+        self._recorder_events = None
+
+    @property
+    def is_streaming(self):
+        if not self._cameras:
+            return False
+        return all(e.is_set() for e in self._camera_ready_events)
 
     @property
     def is_recording(self):
-        return bool(self._record_stop_event)
+        event = self._recorder_events and self._recorder_events.ready_event
+        return event and event.is_set()
 
     def trigger_stop_event(self):
         self.stop_record()
@@ -86,6 +102,10 @@ class ServerInstance(MultiprocMixin):
 
     def start(self):
 
+        # Same instance cannot be started multiple times
+        if self.stop_event.is_set():
+            raise RuntimeError('ServerInstance cannot be started again')
+
         # Start new exit stack
         self.start_exit_stack()
 
@@ -93,11 +113,11 @@ class ServerInstance(MultiprocMixin):
         self.start_thread(EventProxy)
 
         # Start camera procs and camera manager thread
-        for i, info in enumerate(self._cameras):
+        for info, event in zip(self._cameras, self._camera_ready_events):
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
             # during shutdown due to bad order of operations.
-            self.start_proc(CameraWorker, cam_info=info)
+            self.start_proc(CameraWorker, cam_info=info, ready_event=event)
 
         # Start mediapipe-based landmarker
         if self._enable_landmark:
@@ -107,9 +127,9 @@ class ServerInstance(MultiprocMixin):
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
 
-    def start_record(self, out_path=None, delay=None):
+    def start_record(self, out_path=None, extra=None):
 
-        if self._record_stop_event:
+        if self._recorder_events:
             raise RuntimeError('Server already recording')
 
         # Auto-gen output path if not provided
@@ -117,22 +137,34 @@ class ServerInstance(MultiprocMixin):
             out_path = new_record_path()
         out_path = validate_out_path(out_path)
 
+        # Optional extra context to include in save folder (JSON file)
+        if extra:
+            try:
+                json.dumps(extra)
+            except TypeError:
+                raise RuntimeError(
+                    'Extra context for recording is not JSON serializable')
+
         # Kick off new OutputRecorder with its own stop event for greater
         # control (e.g. we can start/stop stream recording multiple times)
-        stop_event = mp.Event()
-        self.start_proc(
+        events = RecorderEvents(mp.Event(), mp.Event())
+        self._recorder_proc = self.start_proc(
             OutputRecorder,
-            stop_event=stop_event,
+            stop_event=events.stop_event,
+            ready_event=events.ready_event,
             out_path=out_path,
-            delay=delay)
-        self._record_stop_event = stop_event
+            extra=extra,
+            )
+        self._recorder_events = events
 
         return out_path
 
-    def stop_record(self):
-        if self._record_stop_event:
-            self._record_stop_event.set()
-            self._record_stop_event = None
+    def stop_record(self, timeout=None):
+        if self._recorder_events:
+            self._recorder_events.stop_event.set()
+            self._recorder_proc.join(timeout)
+            self._recorder_proc = None
+            self._recorder_events = None
 
 
 def threadsafe(f):
@@ -158,11 +190,19 @@ class ServerManager:
         self.stop_record()
         self.stop_stream()
 
+    @property
+    def is_streaming(self):
+        return self._instance and self._instance.is_streaming
+
+    @property
+    def is_recording(self):
+        return self._instance and self._instance.is_recording
+
     def get_status(self):
         return dict(
             time=get_now_ms(),
-            streaming=bool(self._instance),
-            recording=bool(self._instance and self._instance.is_recording),
+            streaming=self.is_streaming,
+            recording=self.is_recording,
             calibrating=False,
             calib_progress=None,
             event_port=EVENT_PUB_PORT,
@@ -191,7 +231,7 @@ class ServerManager:
     def stop_stream(self):
         if self._instance:
             self._instance.trigger_stop_event()
-            self._instance.stop()
+            self._instance.stop()  # waits until cleanup complete
             self._instance = None
 
     @threadsafe
