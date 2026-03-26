@@ -114,6 +114,7 @@ class MultiprocMixin(ExitStackServer):
             stop_event=None,
             log_queue=None,
             join_timeout=None,
+            ready_event=None,
             **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -126,6 +127,11 @@ class MultiprocMixin(ExitStackServer):
             self.set_log_queue(log_queue)
 
         self._join_timeout = join_timeout
+
+        # Optional proc-safe event that can be triggered by the subclass
+        # arbitrarily to signal that it is fully up and running and ready
+        # to do its primary work (e.g., entering main loop).
+        self._ready_event = ready_event
 
     @property
     def stop_event(self):
@@ -153,10 +159,15 @@ class MultiprocMixin(ExitStackServer):
     def keep_running(self):
         return keep_running(self._stop_event)
 
-    def trigger_stop_event(self):
-        if not self._stop_event:
+    def trigger_stop_event(self, strict=True):
+        if strict and not self._stop_event:
             raise ValueError('Stop event not available')
         self._stop_event.set()
+
+    def trigger_ready_event(self, strict=True):
+        if strict and not self._ready_event:
+            raise ValueError('Ready event not available')
+        self._ready_event.set()
 
     def start_thread_or_proc(self, start_meth, *args, **kwargs):
         kwargs.setdefault('stop_event', self._stop_event)
