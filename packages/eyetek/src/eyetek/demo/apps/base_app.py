@@ -3,15 +3,16 @@ import multiprocessing as mp
 import rich
 import time
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import Qt, QObject, Signal
+from PySide6.QtGui import QPainter
 
-from eyetek.common import MultiprocMixin, get_now_ms
+from eyetek.common import get_now_ms
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model
 
 
-class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
+class BaseApp(SignalBridgeMixin, QObject):
 
     _finalize_signal = Signal()
 
@@ -41,8 +42,8 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
         self._max_recency = 3
         self._latest_pred = {}
 
-        self._finalize_signal.connect(self.finalize)
-        # self._finalize_signal.connect(self.finalize, Qt.QueuedConnection)
+        # Connect signals using QueuedConnection to prevent UI hanging
+        self._finalize_signal.connect(self.finalize, Qt.QueuedConnection)
 
         # TODO: remove/replace
         rich.print('[red]camera[/red]', camera)
@@ -53,8 +54,7 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
     def results(self):
         rich.print('[red]BaseApp.results[/red]')
 
-    @property
-    def server_mgr(self):
+    def get_server_manager(self):
         return self.main_window.server_mgr
 
     def start(self):
@@ -70,12 +70,20 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
                 dwell=True,
                 ),
             )
-        self.server_mgr.start_stream(model_path=self._model_path)
-        self.add_finalizer(self.server_mgr.cleanup)
+        self.bridge.start_stream.emit(dict(model_path=self._model_path), [])
 
     def stop(self):
         self.trigger_stop_event()
         self.stop_exit_stack()
+
+    def handle_paint_event(self, widget):
+        with QPainter(widget) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.fillRect(widget.rect(), Qt.white)
+            self.render(widget, painter)
+
+    def render(self, widget, painter):
+        raise NotImplementedError
 
     def get_latest_pred(self):
         return dict(self._latest_pred)
@@ -161,7 +169,8 @@ class BaseApp(MultiprocMixin, SignalBridgeMixin, QObject):
 
     @property
     def camera_ready(self):
-        return self.server_mgr.is_streaming
+        server_mgr = self.get_server_manager()
+        return server_mgr.is_streaming
 
     def get_time_ms(self):
         return get_now_ms()

@@ -4,13 +4,10 @@ import numpy as np
 import os
 import pathlib
 import shutil
-# import time
+import time
 
 from PySide6.QtWidgets import QFileDialog
 
-from eyetek.common import ZmqManager
-from eyetek.server.addresses import get_event_sink_addr
-from eyetek.server.event_proxy import send_target_event
 from ..utils import get_abs_origin, get_screen_params
 from .base_app import BaseApp
 from .common import CenteredTextMixin, TargetMixin, LOCATION_OPTIONS
@@ -58,44 +55,49 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
             'fullscreen': self.fullscreen,
             }
 
-        self.out_path = None
         self.start_time = None
         self.stop_time = None
-
         self.countdown_done = self.countdown <= 0
 
-        self._event_sink = None
+        # For capturing output path
+        self._start_record_results = []
 
     @property
     def recorder_ready(self):
         # Return true iff all cameras are streaming and recorder is working
-        return self.server_mgr.is_streaming and self.server_mgr.is_recording
+        server_mgr = self.get_server_manager()
+        return server_mgr.is_streaming and server_mgr.is_recording
 
     def start(self):
         super().start()
 
-        # Open socket to events stream so we can publish target data.
-        # The socket and ZMQ context will be cleaned up when app stops.
-        zmq_mgr = self.enter_context(ZmqManager())
-        self._event_sink = zmq_mgr.connect('PUB', get_event_sink_addr())
-
-        # Kick off recording
+        # Gather extra context for recording
         extra = dict(
             screen=get_screen_params(),
             settings=dict(self.settings_dict),
             )
-        self.out_path = self.server_mgr.start_record(extra=extra)
 
-    def send_target_event(self, **kwargs):
-        send_target_event(self._event_sink, **kwargs)
+        # Kick off recording
+        self.bridge.start_record.emit(
+            dict(extra=extra), self._start_record_results)
+
+    def get_out_path(self):
+        results = self._start_record_results
+        if not results:
+            raise RuntimeError('Empty result')
+        assert isinstance(results, list) and len(results) == 1
+        return results[0]
 
     def finalize(self):
 
-        # Signal recorder to stop and wait for it to finish
-        self.server_mgr.stop_record()
+        # Wait for recorder to finish
+        server_mgr = self.get_server_manager()
+        while server_mgr.is_recording:
+            time.sleep(50)
 
         # Open a file dialog
-        init_name = os.path.basename(self.out_path)
+        out_path = self.get_out_path()
+        init_name = os.path.basename(out_path)
         init_path = str(pathlib.Path.home() / init_name)
         new_path, _ = QFileDialog.getSaveFileName(
             self.main_window, 'Save File', init_path)
@@ -103,7 +105,7 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
         # Move output results
         if new_path:
             try:
-                shutil.move(self.out_path, new_path)
+                shutil.move(out_path, new_path)
             except OSError as e:
                 logger.error(e)
 
@@ -122,6 +124,11 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     def stop_animation(self):
         self.stop_time = self.get_time_ms()
+
+        # Signal server to stream and recorder
+        self.bridge.stop_stream.emit({}, [])
+
+        # Finalize recording
         self.emit_finalize_signal()
 
     def render_init(self, widget, painter):
@@ -148,9 +155,6 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
                 return True
 
         return False
-
-    def render(self, widget, painter):
-        raise NotImplementedError
 
 
 class RecordingApp(BaseRecordingApp):

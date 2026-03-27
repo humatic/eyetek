@@ -6,7 +6,7 @@ import signal
 import sys
 
 from PySide6.QtCore import Qt, QTimer, QSize, QEvent, Signal
-from PySide6.QtGui import QPainter, QIcon, QStandardItemModel, QStandardItem
+from PySide6.QtGui import QIcon, QStandardItemModel, QStandardItem
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -882,10 +882,7 @@ class AppScreen(BaseScreen):
 
     def paintEvent(self, event):
         if self._app:
-            with QPainter(self) as painter:
-                painter.setRenderHint(QPainter.Antialiasing)
-                painter.fillRect(self.rect(), Qt.white)
-                self._app.render(self, painter)
+            self._app.handle_paint_event(self)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
