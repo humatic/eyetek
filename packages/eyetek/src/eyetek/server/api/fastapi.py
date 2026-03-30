@@ -33,6 +33,7 @@ class StatusResponse(BaseModel):
     calib_progress: float | None
     event_port: int
     sink_port: int
+    # TODO: add video broadcast port
 
 
 class PlatformResponse(BaseModel):

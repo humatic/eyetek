@@ -30,6 +30,7 @@ from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
 from .recorder import OutputRecorder, validate_out_path
+from .video_broadcast import VideoBroadcast
 
 
 logger = logging.getLogger(__name__)
@@ -55,10 +56,12 @@ class ServerInstance(MultiprocMixin):
     def __init__(
             self,
             *args,
+            public=True,
             cameras=None,
             model_path=None,
             landmark_kwargs=None,
             inference_kwargs=None,
+            broadcast_video=False,
             **kwargs,
             ):
 
@@ -69,6 +72,8 @@ class ServerInstance(MultiprocMixin):
         kwargs.setdefault('stop_event', mp.Event())
         super().__init__(*args, **kwargs)
 
+        self._public = public
+
         self._cameras = cameras or []  # CameraInfo objects
         self._camera_ready_events = [mp.Event() for _ in self._cameras]
 
@@ -78,6 +83,8 @@ class ServerInstance(MultiprocMixin):
         self._enable_inference = inference_kwargs is not False
         self._inference_kwargs = inference_kwargs or dict(
             model_path=model_path)
+
+        self._enable_video_broadcast = broadcast_video
 
         self._recorder_proc = None
         self._recorder_events = None
@@ -110,7 +117,7 @@ class ServerInstance(MultiprocMixin):
         self.start_exit_stack()
 
         # Start event proxy that publishes all events over a single socket
-        self.start_thread(EventProxy)
+        self.start_thread(EventProxy, public=self._public)
 
         # Start camera procs and camera manager thread
         for info, event in zip(self._cameras, self._camera_ready_events):
@@ -126,6 +133,10 @@ class ServerInstance(MultiprocMixin):
         # Start inference manager that produces screen coord predictions
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
+
+        # Start video broadcast thread
+        if self._enable_video_broadcast:
+            self.start_thread(VideoBroadcast, public=self._public)
 
     def start_record(self, out_path=None, extra=None):
 
@@ -180,8 +191,9 @@ class ServerManager:
 
     _lock = threading.Lock()
 
-    def __init__(self, log_queue):
+    def __init__(self, log_queue, public=True):
         self._log_queue = log_queue
+        self._public = public
         self._instance = None
 
     def cleanup(self):
@@ -219,11 +231,14 @@ class ServerManager:
         # TODO
         cameras = cameras or list_opencv_cameras(log=True)
         model_path = model_path or get_base_model_path()
+        broadcast_video = True
 
         self._instance = ServerInstance(
             log_queue=self._log_queue,
             cameras=cameras,
             model_path=model_path,
+            public=self._public,
+            broadcast_video=broadcast_video,
             )
         self._instance.start()
 
@@ -260,16 +275,16 @@ class ServerManager:
 
 class ServerMixin:
 
-    def init_server_manager(self):
+    def init_server_manager(self, public=True):
         """
         Create and return a new ServerManager object. Register its cleanup
         function to be called upon program shutdown.
         """
-        manager = ServerManager(log_queue=self.log_queue)
+        manager = ServerManager(log_queue=self.log_queue, public=public)
         self.add_finalizer(manager.cleanup)
         return manager
 
-    def start_web_server(self, server_manager, port=None, public=False):
+    def start_web_server(self, server_manager, port=None, public=True):
         """
         Start the API web server. It will automatically exit upon program
         shutdown.
@@ -289,6 +304,10 @@ class ServerProgram(ServerMixin, MainProgram):
     def get_arg_parser(self):
 
         parser = argparse.ArgumentParser('eyetek-server')
+        # parser.add_argument(
+        #     '--broadcast',
+        #     action='store_true',
+        #     help='enable video broadcasting')
         parser.add_argument(
             '-v', '--verbose',
             action='store_true',

@@ -1,23 +1,28 @@
 SINGLETON_PORT = 81110
 EVENT_SINK_PORT = 81111
 EVENT_PUB_PORT = 81112
+VIDEO_BROADCAST_PORT = 81113
 
 WEB_API_PORT = 8080
 
 
-def get_tcp_addr(port, public=False):
+def get_zmq_addr(port, public=False, transport='tcp'):
     if public:
-        return f'tcp://0.0.0.0:{port}'
+        return f'{transport}://*:{port}'
     else:
-        return f'tcp://127.0.0.1:{port}'
+        return f'{transport}://127.0.0.1:{port}'
 
 
 def get_event_sink_addr(port=None, public=False):
-    return get_tcp_addr(port or EVENT_SINK_PORT, public=public)
+    return get_zmq_addr(port or EVENT_SINK_PORT, public=public)
 
 
 def get_event_pub_addr(port=None, public=False):
-    return get_tcp_addr(port or EVENT_PUB_PORT, public=public)
+    return get_zmq_addr(port or EVENT_PUB_PORT, public=public)
+
+
+def get_video_broadcast_addr(port=None, public=False):
+    return get_zmq_addr(port or VIDEO_BROADCAST_PORT, public=public)
 
 
 def get_web_api_addr(port=None, public=False):
@@ -26,3 +31,15 @@ def get_web_api_addr(port=None, public=False):
         return f'0.0.0.0:{port}'
     else:
         return f'127.0.0.1:{port}'
+
+
+def validate_video_broadcast_addr(addr):
+    addr = addr.strip()
+    try:
+        # See if last part after colon (if any) is an int
+        int(addr.rsplit(':')[-1])
+    except ValueError:
+        addr += f':{VIDEO_BROADCAST_PORT}'
+    if '://' not in addr:
+        addr = 'tcp://' + addr
+    return addr
