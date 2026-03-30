@@ -118,7 +118,7 @@ class NumpyWriter:
 
     def append(self, key, arr):
         assert isinstance(key, str)
-        assert isinstance(arr, (int, float, np.ndarray))
+        assert isinstance(arr, (int, float, tuple, list, np.ndarray))
         self._named_arrs.setdefault(key, []).append(arr)
 
 
