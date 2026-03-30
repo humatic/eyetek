@@ -5,6 +5,7 @@ import os
 import time
 
 from contextlib import contextmanager, ExitStack
+from datetime import datetime, UTC
 
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,10 @@ def get_now_ms():
     the most accurate time reading available according to the docs.
     """
     return int(time.time() * 1000)
+
+
+def get_now_str():
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def abspath(path):
