@@ -181,22 +181,26 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         # Draw target
         self.target_artist.draw(painter, loc, scale)
 
-        # Set context
-        self.set_context({
-            'origin': get_abs_origin(self.main_window, widget),
-            'target': loc,
-            'moving': False,
-            'activated': self.activated,
-            'dwell_uid': dwell and dwell.uid,
-            'dwell_err': dwell and dwell.err,
-        })
-
-    # def get_output_file_name(self):
-    #     return 'record_%i.npz' % time.time()
+        # Publish target
+        origin = get_abs_origin(self.main_window, widget)
+        self.send_target_event(origin=origin, coord=loc)
 
     def finalize(self):
         print('Finalizing')
         # rich.print(self.dwell_results)
+
+        # TODO: context was originally set like this:
+        # self.set_context({
+        #     'origin': get_abs_origin(self.main_window, widget),
+        #     'target': loc,
+        #     'moving': False,
+        #     'activated': self.activated,
+        #     'dwell_uid': dwell and dwell.uid,
+        #     'dwell_err': dwell and dwell.err,
+        # })
+        # But now it will be recorded seperately from the events stream.
+        # The data loader for calibration will now be responsible for the
+        # following dwell filtering.
 
         results = self.results.get_all(clear=True)
 

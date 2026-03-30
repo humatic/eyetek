@@ -62,6 +62,9 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
         # For capturing output path
         self._start_record_results = []
 
+        # For measuring target velocity
+        self._targ_vel_vars = None
+
     @property
     def recorder_ready(self):
         # Return true iff all cameras are streaming and recorder is working
@@ -70,6 +73,7 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     def start(self):
         super().start()
+        self.connect_event_sink()  # for publishing targets
 
         # Gather extra context for recording
         extra = dict(
@@ -156,6 +160,23 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
 
         return False
 
+    def get_target_vel(self, loc):
+
+        # Compute target velocity
+        t = time.perf_counter()
+        if self._targ_vel_vars is None:
+            vel = (0, 0)  # zero velocity
+        else:
+            loc0, t0 = self._targ_vel_vars
+            td = t - t0
+            vel = (
+                (loc[0] - loc0[0]) / td,
+                (loc[1] - loc0[1]) / td,
+                )
+        self._targ_vel_vars = loc, t
+
+        return vel
+
 
 class RecordingApp(BaseRecordingApp):
 
@@ -193,7 +214,7 @@ class RecordingApp(BaseRecordingApp):
         t = (self.get_time_ms() - self.start_time) / 1000
         td = self.dwell + self.transit
         k = int(t / td)
-        kmod = t % td
+        kmod = t - (k*td)  # note: don't use modulus (rounding errors)
         n_targs = len(self.targets)
 
         # Get current dwell location
@@ -202,6 +223,7 @@ class RecordingApp(BaseRecordingApp):
         else:
             self.stop_animation()
             return
+        # print(f'td={td}, n_targs={n_targs}, t={t}, k={k}, kmod={kmod}')
 
         min_size = 8
         max_size = 32
@@ -210,7 +232,6 @@ class RecordingApp(BaseRecordingApp):
         if kmod < self.dwell:
             ratio = kmod / self.dwell
             size = (1 - ratio) * max_size + ratio * min_size
-            moving = False
         else:
             if k+1 < n_targs:
                 loc2 = self.targets[k+1]
@@ -219,24 +240,19 @@ class RecordingApp(BaseRecordingApp):
                 loc = (1-v)*loc + v*loc2
                 ratio = min(1, 1.8 * u)
                 size = ratio * max_size + (1 - ratio) * min_size
-                moving = True
             else:
                 self.stop_animation()
                 return
 
-        loc = (
-            loc[0] * widget.width(),
-            loc[1] * widget.height())
+        loc = (loc[0] * widget.width(), loc[1] * widget.height())
 
         # Draw target
         self.draw_target(painter, loc, size)
 
-        # Set context
-        self.set_context({
-            'origin': get_abs_origin(self.main_window, widget),
-            'target': loc,
-            'moving': moving,
-        })
+        # Publish targets
+        origin = get_abs_origin(self.main_window, widget)
+        vel = self.get_target_vel(loc)
+        self.send_target_event(origin=origin, coord=loc, vel=vel)
 
 
 class CycleRecordingApp(BaseRecordingApp):
@@ -288,9 +304,7 @@ class CycleRecordingApp(BaseRecordingApp):
         # Draw target
         self.draw_target(painter, loc, size)
 
-        # Set context
-        self.set_context({
-            'origin': get_abs_origin(self.main_window, widget),
-            'target': loc,
-            'moving': True,
-        })
+        # Publish targets
+        origin = get_abs_origin(self.main_window, widget)
+        vel = self.get_target_vel(loc)
+        self.send_target_event(origin=origin, coord=loc, vel=vel)

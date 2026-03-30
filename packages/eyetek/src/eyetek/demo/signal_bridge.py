@@ -109,5 +109,9 @@ class SignalBridgeMixin(MultiprocMixin):
             addr = get_event_sink_addr()
             self._event_sink = self._zmq_mgr.connect('PUB', addr)
 
-    def send_target_event(self, **kwargs):
-        send_target_event(self._event_sink, **kwargs)
+    def send_target_event(self, origin=None, coord=None, vel=None):
+        origin = (0, 0) if origin is None else origin
+        coord = (0, 0) if coord is None else coord
+        vel = (0, 0) if vel is None else vel
+        send_target_event(
+            self._event_sink, origin=origin, coord=coord, vel=vel)
