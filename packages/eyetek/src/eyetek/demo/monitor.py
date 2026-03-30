@@ -1,16 +1,17 @@
 import argparse
 import cv2
 import logging
+import math
 import multiprocessing as mp
 # import numpy as np
-import rich
+# import rich
 import signal
 import sys
 import time
 
 from collections import deque
-from PySide6.QtCore import Qt, QObject, Slot, Signal
-from PySide6.QtWidgets import QApplication, QLabel, QHBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QLabel, QGridLayout, QWidget
 from PySide6.QtGui import (
     QBrush,
     # QColor,
@@ -22,6 +23,7 @@ from PySide6.QtGui import (
 
 from eyetek.common import BadInput, MainProgram
 
+from eyetek.server.addresses import validate_video_broadcast_addr
 from eyetek.server.camera import CameraFrameServer, list_opencv_cameras
 from eyetek.server.landmarker import LandmarkDataServer
 from eyetek.server.messages import CameraFrameHeader, LandmarkResultHeader
@@ -62,11 +64,19 @@ class CameraLabel(QLabel):
         self.show_face = show_face
         self.show_pose = show_pose
 
+        # For remote video broadcast streams
+        self._remote_broadcast = False
+
         self._frames = deque(maxlen=15)  # (frame, header)
         self._face_results = deque(maxlen=15)  # (result, header)
         self._pose_results = deque(maxlen=15)  # (result, header)
         self._t = 0
         self._td = 1/30  # 30Hz
+
+    def set_broadcast_frame(self, frame):
+        self._remote_broadcast = True
+        self._frames.appendleft(frame)
+        self._throttled_draw()
 
     def set_frame(self, frame, header):
         self._frames.appendleft((frame, header))
@@ -84,7 +94,20 @@ class CameraLabel(QLabel):
         t = time.perf_counter()
         if t - self._t >= self._td:
             self._t = t
-            self._draw()
+            if self._remote_broadcast:
+                self._draw_grayscale()
+            else:
+                self._draw()
+
+    def _draw_grayscale(self):
+
+        # Draw camera frame
+        frame = self._frames[0]
+        h, w = frame.shape
+        img = QImage(frame.data, w, h, w, QImage.Format_Grayscale8)
+
+        self.setPixmap(QPixmap.fromImage(img).scaled(
+            self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def _draw_face_landmarks(self, painter, face_result, w, h):
 
@@ -172,25 +195,30 @@ class CameraLabel(QLabel):
             self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
 
-class SignalBridge(QObject):
-
-    # For relaying camera or landmark ZMQ messages to Qt window
-    data_ready = Signal(bytes, bytes)
-
-
 class MonitorWindow(SignalBridgeMixin, QWidget):
 
-    def __init__(self, show_face=False, show_pose=False, n_cams=3):
+    def __init__(self, show_face=False, show_pose=False, n_cams=6):
         super().__init__()
 
         self.setWindowTitle('Eyetek Monitor')
-        layout = QHBoxLayout(self)
 
+        layout = QGridLayout(self)
+
+        # Calculate optimal rows/cols (keep it as square as possible)
+        cols = math.ceil(math.sqrt(n_cams))
+        # rows = math.ceil(n_cams / cols)
+
+        # Add widgets to grid
         self.labels = []
         for i in range(n_cams):
             label = CameraLabel(show_face=show_face, show_pose=show_pose)
-            layout.addWidget(label)
+            row = i // cols
+            col = i % cols
+            layout.addWidget(label, row, col)
             self.labels.append(label)
+
+        layout.setSpacing(10)
+        layout.setContentsMargins(10, 10, 10, 10)
 
         self.label_lookup = {}
 
@@ -206,11 +234,7 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
         self.frame_server.stop()
         super().closeEvent(event)
 
-    @Slot(bytes, bytes)
-    def on_new_event(self, msg_type, msg):
-
-        cam_uid = msg.camera
-
+    def get_camera_label(self, cam_uid):
         label = self.label_lookup.get(cam_uid, None)
         if not label:
             i = len(self.label_lookup)
@@ -219,6 +243,15 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
                 self.label_lookup[cam_uid] = label
             else:
                 logger.warning('Ignoring camera: %s', cam_uid)
+        return label
+
+    def on_new_event(self, msg_type, msg):
+
+        cam_uid = msg.camera
+        label = self.get_camera_label(cam_uid)
+
+        if not label:
+            return
 
         if isinstance(msg, CameraFrameHeader):
             frame = self.frame_server.get_frame(msg, copy=True)
@@ -230,6 +263,15 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
                 label.set_face_result(result, msg)
             elif msg.is_pose_result:
                 label.set_pose_result(result, msg)
+
+    def on_video_broadcast(self, cam_uid, frame):
+
+        # Adding extra string useful for testing streams on localhost
+        cam_uid += '-remote'
+
+        label = self.get_camera_label(cam_uid)
+        if label:
+            label.set_broadcast_frame(frame)
 
 
 def sigint_handler(*args):
@@ -245,6 +287,14 @@ class MonitorProgram(ServerMixin, MainProgram):
             '--list-cameras',
             action='store_true',
             help='list all available cameras and exit')
+        parser.add_argument(
+            '--ncams',
+            type=int,
+            help='maximum number of camera streams to display')
+        parser.add_argument(
+            '--remote',
+            type=str,
+            help='additional remote hosts to monitor (comma-separated list of IP addresses)')  # noqa: E501
         parser.add_argument(
             '-o', '--out-path',
             type=str,
@@ -290,16 +340,32 @@ class MonitorProgram(ServerMixin, MainProgram):
             except OSError as e:
                 raise BadInput(e)
 
+        # Validate remote hosts
+        video_addr = None
+        if args.remote:
+            video_addr = [
+                validate_video_broadcast_addr(s)
+                for s in args.remote.split(',')]
+            logger.info('Additional video broadcast hosts: %s', video_addr)
+
         signal.signal(signal.SIGINT, sigint_handler)
 
         server_mgr = self.init_server_manager()
         server_mgr.start_stream(cameras=camera_list)
 
+        # Determine how many streams to display
+        n_cams = args.ncams
+        if not n_cams:
+            n_cams = len(camera_list)
+            if video_addr:
+                for _ in video_addr:
+                    n_cams += 3
+
         app = QApplication([])
         win = MonitorWindow(
             show_face=(args.show_landmarks or args.show_face),
             show_pose=(args.show_landmarks or args.show_pose),
-            n_cams=len(camera_list),
+            n_cams=n_cams,
             )
         win.resize(800, 400)
 
@@ -311,6 +377,7 @@ class MonitorProgram(ServerMixin, MainProgram):
                 face_result=True,
                 pose_result=True,
                 ),
+            video_addr=video_addr,
             )
 
         if out_path:
