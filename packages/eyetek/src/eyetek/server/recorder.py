@@ -2,9 +2,11 @@ import json
 import logging
 import numpy as np
 import os
+import uuid
 
-from eyetek.common import ZmqProcMethod, abspath, np_save, get_now_ms
-from .camera import CameraFrameServer, save_camera_list
+from eyetek.common import (
+    ZmqProcMethod, abspath, np_save, get_now_ms, get_now_str)
+from .camera import CameraFrameServer, list_opencv_cameras
 from .event_proxy import subscribe_events, unpack_event_message
 from .landmarker import LandmarkDataServer
 from .messages import CameraFrameHeader, LandmarkResultHeader, TargetEvent
@@ -131,10 +133,16 @@ class OutputRecorder(ZmqProcMethod):
         self._cam_writers = {}
         self._np_writers = {}
 
-    def _save_extra_context(self, path):
-        if self._extra:
-            with open(path, 'w') as f:
-                json.dump(self._extra, f, indent=2)
+    def _save_record_info(self, path, record_uid):
+        data = dict(
+            uid=record_uid,
+            time=get_now_str(),
+            time_ms=get_now_ms(),
+            cameras=[info._asdict() for info in list_opencv_cameras()],
+            extra=self._extra or None,
+            )
+        with open(path, 'w') as f:
+            json.dump(data, f, indent=2)
 
     def _get_cam_name(self, cam_uid):
         name = f'camera_{cam_uid[:6]}'
@@ -181,12 +189,10 @@ class OutputRecorder(ZmqProcMethod):
         logger.info('Recording output to: %s', self._out_path)
         os.makedirs(self._out_path, exist_ok=True)
 
-        # Save camera list to JSON file
-        save_camera_list(os.path.join(self._out_path, 'cameras.json'))
-
-        # Save extra context, if any
-        extra_path = os.path.join(self._out_path, 'extra.json')
-        self._save_extra_context(extra_path)
+        # Save record information as JSON file
+        record_uid = uuid.uuid4().hex
+        info_path = os.path.join(self._out_path, 'record.json')
+        self._save_record_info(info_path, record_uid)
 
         with self.new_exit_stack():
 
