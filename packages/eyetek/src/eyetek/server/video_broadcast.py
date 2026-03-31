@@ -56,10 +56,16 @@ class VideoBroadcast(ZmqProcMethod):
             event_sock = subscribe_events(zmq_mgr, camera_frame=True)
             frame_server = self.enter_context(CameraFrameServer())
 
+            ready_triggered = False
             while self.keep_running():
 
                 if not event_sock.poll(200):
                     continue
+
+                # Signal "ready" as soon as first message comes in
+                if not ready_triggered:
+                    self.trigger_ready_event(strict=False)
+                    ready_triggered = True
 
                 # Receive entire backlog of available camera messages.
                 # We only want to send the most recent frame per camera.

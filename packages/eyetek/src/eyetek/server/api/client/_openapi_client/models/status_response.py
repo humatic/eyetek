@@ -30,10 +30,12 @@ class StatusResponse(BaseModel):
     streaming: StrictBool
     recording: StrictBool
     calibrating: StrictBool
+    broadcasting: StrictBool
     calib_progress: Optional[Union[StrictFloat, StrictInt]]
     event_port: StrictInt
     sink_port: StrictInt
-    __properties: ClassVar[List[str]] = ["time", "streaming", "recording", "calibrating", "calib_progress", "event_port", "sink_port"]
+    video_port: StrictInt
+    __properties: ClassVar[List[str]] = ["time", "streaming", "recording", "calibrating", "broadcasting", "calib_progress", "event_port", "sink_port", "video_port"]
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -95,9 +97,11 @@ class StatusResponse(BaseModel):
             "streaming": obj.get("streaming"),
             "recording": obj.get("recording"),
             "calibrating": obj.get("calibrating"),
+            "broadcasting": obj.get("broadcasting"),
             "calib_progress": obj.get("calib_progress"),
             "event_port": obj.get("event_port"),
-            "sink_port": obj.get("sink_port")
+            "sink_port": obj.get("sink_port"),
+            "video_port": obj.get("video_port")
         })
         return _obj
 

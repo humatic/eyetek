@@ -10,6 +10,7 @@ import threading
 import time
 
 # from contextlib import contextmanager
+from copy import deepcopy
 from functools import wraps
 from typing import NamedTuple
 
@@ -21,11 +22,12 @@ from .addresses import (
     SINGLETON_PORT,
     EVENT_SINK_PORT,
     EVENT_PUB_PORT,
+    VIDEO_BROADCAST_PORT,
     get_web_api_addr,
     )
 from .api import threaded_web_server
 from .assets import get_base_model_path
-from .camera import CameraWorker, list_opencv_cameras
+from .camera import CameraWorker
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
@@ -83,8 +85,13 @@ class ServerInstance(MultiprocMixin):
         self._enable_inference = inference_kwargs is not False
         self._inference_kwargs = inference_kwargs or dict(
             model_path=model_path)
+        if not self._inference_kwargs.get('model_path'):
+            logger.warning(
+                'Model path not configured; using base model as fallback')
+            self._inference_kwargs['model_path'] = get_base_model_path()
 
         self._enable_video_broadcast = broadcast_video
+        self._video_broadcast_ready_event = mp.Event()
 
         self._recorder_proc = None
         self._recorder_events = None
@@ -99,6 +106,10 @@ class ServerInstance(MultiprocMixin):
     def is_recording(self):
         event = self._recorder_events and self._recorder_events.ready_event
         return event and event.is_set()
+
+    @property
+    def is_broadcasting_video(self):
+        return self._video_broadcast_ready_event.is_set()
 
     def trigger_stop_event(self):
         self.stop_record()
@@ -136,7 +147,10 @@ class ServerInstance(MultiprocMixin):
 
         # Start video broadcast thread
         if self._enable_video_broadcast:
-            self.start_thread(VideoBroadcast, public=self._public)
+            self.start_thread(
+                VideoBroadcast,
+                public=self._public,
+                ready_event=self._video_broadcast_ready_event)
 
     def start_record(self, out_path=None, extra=None):
 
@@ -191,9 +205,9 @@ class ServerManager:
 
     _lock = threading.Lock()
 
-    def __init__(self, log_queue, public=True):
+    def __init__(self, log_queue, defaults=None):
         self._log_queue = log_queue
-        self._public = public
+        self._defaults = deepcopy(defaults or {})
         self._instance = None
 
     def cleanup(self):
@@ -210,36 +224,37 @@ class ServerManager:
     def is_recording(self):
         return self._instance and self._instance.is_recording
 
+    @property
+    def is_broadcasting_video(self):
+        return self._instance and self._instance.is_broadcasting_video
+
     def get_status(self):
         return dict(
             time=get_now_ms(),
             streaming=self.is_streaming,
             recording=self.is_recording,
+            broadcasting=self.is_broadcasting_video,
             calibrating=False,
             calib_progress=None,
             event_port=EVENT_PUB_PORT,
             sink_port=EVENT_SINK_PORT,
+            video_port=VIDEO_BROADCAST_PORT,
             )
 
     @threadsafe
-    def start_stream(self, cameras=None, model_path=None):
+    def start_stream(self, **kwargs):
+        # kwargs are passed directly to ServerInstance
 
         # Only one instance at a time
         if self._instance:
             raise RuntimeError('Server already started')
 
-        # TODO
-        cameras = cameras or list_opencv_cameras(log=True)
-        model_path = model_path or get_base_model_path()
-        broadcast_video = True
+        # Update default settings with new kwargs
+        kwargs = deepcopy(self._defaults)
+        kwargs.update(log_queue=self._log_queue, **kwargs)
 
-        self._instance = ServerInstance(
-            log_queue=self._log_queue,
-            cameras=cameras,
-            model_path=model_path,
-            public=self._public,
-            broadcast_video=broadcast_video,
-            )
+        # Instantiate and start server
+        self._instance = ServerInstance(**kwargs)
         self._instance.start()
 
     @threadsafe
@@ -275,12 +290,13 @@ class ServerManager:
 
 class ServerMixin:
 
-    def init_server_manager(self, public=True):
+    def init_server_manager(self, **defaults):
         """
         Create and return a new ServerManager object. Register its cleanup
-        function to be called upon program shutdown.
+        function to be called upon program shutdown. Keyword arguments are
+        passed to new ServerInstance objects.
         """
-        manager = ServerManager(log_queue=self.log_queue, public=public)
+        manager = ServerManager(log_queue=self.log_queue, defaults=defaults)
         self.add_finalizer(manager.cleanup)
         return manager
 

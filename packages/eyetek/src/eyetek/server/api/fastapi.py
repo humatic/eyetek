@@ -30,10 +30,11 @@ class StatusResponse(BaseModel):
     streaming: bool
     recording: bool
     calibrating: bool
+    broadcasting: bool
     calib_progress: float | None
     event_port: int
     sink_port: int
-    # TODO: add video broadcast port
+    video_port: int
 
 
 class PlatformResponse(BaseModel):
