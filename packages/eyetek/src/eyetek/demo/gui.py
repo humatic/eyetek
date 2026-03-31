@@ -25,9 +25,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     )
-# from Custom_Widgets.QCustomLoadingIndicators import QCustomSpinner
 
-from eyetek.common import BadInput, MainProgram
+from eyetek.common import MainProgram
 from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.server import ServerMixin
 
@@ -1115,7 +1114,15 @@ class DemoProgram(ServerMixin, MainProgram):
         # Assert single instance of server running
         self.single_instance()
 
-        server_mgr = self.init_server_manager()
+        cameras = list_opencv_cameras(log=True)
+        server_mgr = self.init_server_manager(
+            public=True,
+            cameras=cameras,
+            # model_path=,
+            # landmark_kwargs=
+            # inference_kwargs=
+            broadcast_video=True,
+            )
 
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])

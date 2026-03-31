@@ -350,8 +350,15 @@ class MonitorProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
 
-        server_mgr = self.init_server_manager()
-        server_mgr.start_stream(cameras=camera_list)
+        server_mgr = self.init_server_manager(
+            public=True,
+            cameras=camera_list,
+            # model_path=,
+            # landmark_kwargs=
+            # inference_kwargs=
+            broadcast_video=True,
+            )
+        server_mgr.start_stream()
 
         # Determine how many streams to display
         n_cams = args.ncams
