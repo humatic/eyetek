@@ -315,6 +315,7 @@ class SystemIntrinsics(nn.Module):
         run_id = self.run_registry.register(run_uid_bytes)
 
         # Register the camera UID with the module
+        # TODO: change to 16 bytes
         assert len(cam_uid_bytes) == 32
         cam_id = self.cam_registry.register(cam_uid_bytes)
 

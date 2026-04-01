@@ -7,7 +7,7 @@ from copy import deepcopy
 from ..assets import get_base_model_path
 
 from .intrinsics import SystemIntrinsics
-from .data import ModelDataManager
+from .data_manager import ModelDataManager
 from .torch import SaveMixin, SoftClamp
 
 

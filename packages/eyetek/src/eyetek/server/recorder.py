@@ -7,6 +7,7 @@ import uuid
 from eyetek.common import (
     ZmqProcMethod, abspath, np_save, get_now_ms, get_now_str)
 from .camera import CameraFrameServer, list_opencv_cameras
+from .data_loader import META_FILE_NAME
 from .event_proxy import subscribe_events, unpack_event_message
 from .landmarker import LandmarkDataServer
 from .messages import CameraFrameHeader, LandmarkResultHeader, TargetEvent
@@ -14,71 +15,6 @@ from .video_writer import StreamingVideoWriter
 
 
 logger = logging.getLogger(__name__)
-
-
-# TODO: keeping for reference, but remove later
-def legacy_save_recording(file_path, results, meta):
-
-    from operator import itemgetter
-    from eyetek.sandbox.model.data import unpack_camera_result
-    import uuid, time, rich, json  # noqa: E401
-
-    # Sort results
-    results = sorted(results.items(), key=itemgetter(0))
-
-    data = []
-    blendshape_names = None
-    for t, d in results:
-        if ('face_result' not in d) or ('target' not in d):
-            continue
-
-        result = d['face_result']
-        try:
-            landmarks, blendshapes, transforms = unpack_camera_result(result)
-        except IndexError:
-            continue
-
-        if blendshape_names is None:
-            blendshape_names = tuple(
-                x.category_name for x in result.face_blendshapes[0])
-
-        image_dims = d['face_image_shape'][-2::-1]  # (width, height) pair
-
-        data.append((
-            t,
-            d['target'],
-            d['origin'],
-            d['moving'],
-            landmarks,
-            blendshapes,
-            transforms,
-            image_dims,
-            ))
-
-    # Stack into numpy arrays
-    data = [np.stack(arr) for arr in zip(*data)]
-
-    # Convert meta info to JSON to avoid using pickle
-    rich.print(meta)
-    meta['blendshapes'] = blendshape_names
-    meta = json.dumps(meta)
-
-    # Save to a compressed numpy file
-    kwargs = {
-        'timestamps':  data[0],
-        'targets':     data[1],
-        'origins':     data[2],
-        'moving':      data[3],
-        'landmarks':   data[4],
-        'blendshapes': data[5],
-        'transforms':  data[6],
-        'image_dims':  data[7],
-        'meta':        meta,
-        'uid':         uuid.uuid4().hex,
-        'created':     int(time.time() * 1000),
-        }
-    np.savez_compressed(file_path, **kwargs)
-    print(f'Saved results to: {file_path}')
 
 
 def validate_out_path(out_path, exist_ok=False):
@@ -103,10 +39,11 @@ def validate_out_path(out_path, exist_ok=False):
 
 class NumpyWriter:
 
-    def __init__(self, path, compress=True):
+    def __init__(self, path, compress=True, auto_float32=True):
         self._path = path
         self._compress = compress
         self._named_arrs = {}
+        self._auto_float32 = auto_float32
 
     def __enter__(self):
         return self
@@ -114,9 +51,18 @@ class NumpyWriter:
     def __exit__(self, *args):
         # Use asarray or stack to join list of data into single ndarray
         kwargs = {k: np.asarray(arr) for k, arr in self._named_arrs.items()}
+        kwargs = self._auto_cast(**kwargs)
         keys = ','.join(sorted(kwargs.keys()))
         logger.debug('Saving numpy data to %s (keys=%s)', self._path, keys)
         np_save(self._path, compress=self._compress, **kwargs)
+
+    def _auto_cast(self, **kwargs):
+        if self._auto_float32:
+            # Auto-cast float64 to float32
+            for k, arr in list(kwargs.items()):
+                if arr.dtype == np.float64:
+                    kwargs[k] = arr.astype(np.float32)
+        return kwargs
 
     def append(self, key, arr):
         assert isinstance(key, str)
@@ -191,7 +137,7 @@ class OutputRecorder(ZmqProcMethod):
 
         # Save record information as JSON file
         record_uid = uuid.uuid4().hex
-        info_path = os.path.join(self._out_path, 'record.json')
+        info_path = os.path.join(self._out_path, META_FILE_NAME)
         self._save_record_info(info_path, record_uid)
 
         with self.new_exit_stack():

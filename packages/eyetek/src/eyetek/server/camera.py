@@ -58,6 +58,18 @@ def _create_uid_hash(**kwargs):
     return bytes_
 
 
+def create_camera_uid(**kwargs):
+
+    # Generate unique 32-byte hash from kwargs
+    camera_uid = _create_uid_hash(**kwargs)
+
+    # Truncate hash and convert to hex string
+    camera_uid = camera_uid[:CAMERA_UID_BYTES].hex()
+    assert len(camera_uid) == 2*CAMERA_UID_BYTES
+
+    return camera_uid
+
+
 def get_camera_uid(cv_cam_info, platform_info):
     """
     Return a hex string that uniquely identifies a specific camera within the
@@ -69,8 +81,8 @@ def get_camera_uid(cv_cam_info, platform_info):
     assert isinstance(cv_cam_info, cv_enum_cams.CameraInfo)
     assert isinstance(platform_info, dict)
 
-    # Generate unique 32-byte hash with key values representing the camera
-    camera_uid = _create_uid_hash(
+    # Generate unique hex string from key values representing the camera
+    camera_uid = create_camera_uid(
         name=cv_cam_info.name,
         backend_name=getBackendName(cv_cam_info.backend),
         vid=cv_cam_info.vid,  # could be None
@@ -78,10 +90,6 @@ def get_camera_uid(cv_cam_info, platform_info):
         path=cv_cam_info.path,  # needed when vid==pid (e.g. Arducam)
         instance_uid=platform_info['instance_uid'],
         )
-
-    # Truncate hash and convert to hex string
-    camera_uid = camera_uid[:CAMERA_UID_BYTES].hex()
-    assert len(camera_uid) == 2*CAMERA_UID_BYTES
 
     return camera_uid
 
