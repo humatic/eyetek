@@ -75,6 +75,7 @@ def get_camera_uid(cv_cam_info, platform_info):
         backend_name=getBackendName(cv_cam_info.backend),
         vid=cv_cam_info.vid,  # could be None
         pid=cv_cam_info.pid,  # could be None
+        path=cv_cam_info.path,  # needed when vid==pid (e.g. Arducam)
         instance_uid=platform_info['instance_uid'],
         )
 
