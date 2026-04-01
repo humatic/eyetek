@@ -11,6 +11,25 @@ from .torch import (
 logger = logging.getLogger(__name__)
 
 
+class DataFilter:
+
+    def __call__(self, run_arr):
+        print(len(run_arr))
+
+
+        # Use the `moving` booleans to optionally mask out moving targets
+        # if not inc_transit:
+        #     targets = targets[~moving]
+        #     landmarks = landmarks[~moving]
+        #     blendshapes = blendshapes[~moving]
+        #     transforms = transforms[~moving]
+        #     origins = origins[~moving]
+        #     image_dims = image_dims[~moving]
+
+
+        return run_arr
+
+
 class Finetuner:
 
     def __init__(self, src_path, out_path, data_paths, callback=None):
@@ -24,19 +43,22 @@ class Finetuner:
         # Load eyetek model
         logger.info('Finetuning model')
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        model = Model.load(self.src_path, device=device)
+        model, _ = Model.load(self.src_path, device=device)
         model.to(device)
         model.eval()
+
+        # TODO: reset intrinsics?
 
         # Load training data
         batch_size = 5000
         epochs = 400
         max_lr = 0.9
+        data_filter = DataFilter()
         loader, _ = model.data_manager.get_data_loaders(
             data_paths=self.data_paths,
+            data_filter=data_filter,
             batch_size=batch_size,
             split_ratio=1.0,
-            update_default_run_id=True,
             )
         learner = OneCycleLearner(
             max_epochs=epochs,
@@ -77,3 +99,13 @@ class Finetuner:
         model.save(out_path, loss=loss)
 
         return out_path
+
+
+if __name__ == '__main__':
+    from eyetek.server.assets import get_base_model_path
+    finetune = Finetuner(
+        src_path=get_base_model_path(),
+        out_path='/home/rtaylor/Desktop/finetune.pt',
+        data_paths='/home/rtaylor/.local/share/eyetek/record/record_1775063505298',
+        )
+    finetune()

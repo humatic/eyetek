@@ -114,6 +114,8 @@ def _normalize_paths(path_arr):
 
     result = []
     for path in path_arr:
+        if not os.path.exists(path):
+            raise OSError(f'Path does not exist: {path}')
         ver = _sniff_version(path)
         if ver:
             # Path is a valid data format

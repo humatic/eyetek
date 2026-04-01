@@ -1,11 +1,12 @@
-import hashlib
 import numpy as np
 import torch
 import torch.nn as nn
-import uuid
 
+from eyetek.common import is_hex
 from ..assets import get_camera_specs
+from ..camera import create_camera_uid
 from .projector import ScreenProjector
+from .run_data import RunData
 from .torch import SoftClamp, TensorMap
 
 
@@ -111,12 +112,6 @@ def fix_orientation(transform_mat):
     return mat
 
 
-# TODO: remove this in favor of CameraInfo.camera_uid (8 byte hex string)
-def get_cam_uid_hash(cam_uid):
-    assert isinstance(cam_uid, str)
-    return hashlib.sha256(cam_uid.encode()).digest()
-
-
 # TODO: remove this
 class _OldBetterSoftPlus(nn.Softplus):
 
@@ -127,6 +122,13 @@ class _OldBetterSoftPlus(nn.Softplus):
 
     def forward(self, x):
         return super().forward(x * self.scale) / self.scale
+
+
+def _validate_cam_uid(cam_uid):
+    if not is_hex(cam_uid):
+        cam_uid = create_camera_uid(id=cam_uid)
+    cam_uid = cam_uid.zfill(64)  # TODO: change later
+    return cam_uid
 
 
 class SystemIntrinsics(nn.Module):
@@ -283,28 +285,31 @@ class SystemIntrinsics(nn.Module):
 
         return embed
 
-    def register_run(self, data, aliases={}):
+    def register_run(self, run, aliases={}):
 
         # Expects data dict loaded from raw run file
-        if not (isinstance(data, dict) and 'meta' in data):
-            raise TypeError('Run data dict expected')
+        if not isinstance(run, RunData):
+            raise TypeError('RunData object expected')
 
         # Run UID should be a 32 character hex string (uuid4)
-        run_uid_hex = data['uid']
-        if not (isinstance(run_uid_hex, str) and len(run_uid_hex) == 32):
-            raise TypeError('uuid4 run ID expected')
-        run_uid_bytes = uuid.UUID(hex=run_uid_hex).bytes
+        run_uid_hex = run.run_uid
+        if not (is_hex(run_uid_hex) and len(run_uid_hex) == 32):
+            raise TypeError('32-char hex string expected')
+        run_uid_bytes = bytes.fromhex(run_uid_hex)
 
         # The platform ID produced by the camera thread is the closest
         # thing we currently have for uniquely identifying the camera
-        cam_uid_str = data['meta']['platform']['id']
+        cam_uid_hex = run.camera_uid
+        if not is_hex(cam_uid_hex):
+            raise TypeError('hex string expected')
+        cam_uid_hex = _validate_cam_uid(cam_uid_hex)
 
         # The camera UID may be aliased, so resolve that now. We don't want
         # the various aliases to a camera to point to different IDs.
-        cam_uid_str = aliases.get(cam_uid_str, cam_uid_str)
+        cam_uid_hex = aliases.get(cam_uid_hex, cam_uid_hex)
 
-        # Convert to fixed-length byte string
-        cam_uid_bytes = get_cam_uid_hash(cam_uid_str)
+        # Convert to byte string
+        cam_uid_bytes = bytes.fromhex(cam_uid_hex)
 
         return self._register_uids(run_uid_bytes, cam_uid_bytes)
 
@@ -357,7 +362,7 @@ class SystemIntrinsics(nn.Module):
             # serving as a suitable proxy for screen ID 
             self.run_to_screen[run_ids] = run_ids[0].to(self.run_to_screen.dtype)  # noqa: E501
 
-    def configure(self, raw_data, camera_specs=None):
+    def configure(self, run_arr, camera_specs=None):
         """
         Configure run and camera embeddings and lookup tables.
         Can be run more than once with different run data.
@@ -370,20 +375,23 @@ class SystemIntrinsics(nn.Module):
         # Build camera alias dictionary (alias --> true name)
         aliases = dict()
         for cam_uid, spec in camera_specs.items():
+            cam_uid_hex = _validate_cam_uid(cam_uid)
             for uid in (spec.get('aliases') or []):
-                aliases[uid] = cam_uid
+                uid = _validate_cam_uid(uid)
+                aliases[uid] = cam_uid_hex
 
         # Register all runs and cameras present in the raw data
         id_arr = []
-        for d in raw_data:
-            run_id, cam_id = self.register_run(d, aliases=aliases)
+        for run in run_arr:
+            run_id, cam_id = self.register_run(run, aliases=aliases)
             id_arr.append((run_id, cam_id))
 
         # Save known camera parameters into the embeddings
         for cam_uid, spec in camera_specs.items():
 
             # Find corresponding cam_id
-            cam_uid_bytes = get_cam_uid_hash(cam_uid)
+            cam_uid_hex = _validate_cam_uid(cam_uid)
+            cam_uid_bytes = bytes.fromhex(cam_uid_hex)
             assert len(cam_uid_bytes) == 32
             try:
                 cam_id = self.cam_registry.find(cam_uid_bytes)
