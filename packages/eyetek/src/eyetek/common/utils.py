@@ -27,6 +27,14 @@ def abspath(path):
     return os.path.abspath(os.path.expanduser(path))
 
 
+def is_hex(s):
+    try:
+        int(s, 16)
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
 class ExitStackServer:
 
     """

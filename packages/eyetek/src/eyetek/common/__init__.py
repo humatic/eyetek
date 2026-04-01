@@ -17,6 +17,7 @@ from .utils import (
     ExitStackServer,
     get_now_ms,
     get_now_str,
+    is_hex,
     np_load,
     np_save,
     )
