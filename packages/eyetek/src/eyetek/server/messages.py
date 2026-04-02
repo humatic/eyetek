@@ -324,6 +324,7 @@ class DwellEvent(BaseMessage):
 @dataclass
 class TargetEvent(BaseMessage):
 
+    timestamp: int  # timestamp at original source of signal (e.g. UI)
     origin: tuple[float, float]  # as returned by `get_abs_origin`
     coord: tuple[float, float]
     vel: tuple[float, float]
@@ -331,10 +332,11 @@ class TargetEvent(BaseMessage):
     # Note: Not including timestamp due to possibility of time discrepencies
     # between devices. Better for server to provide own timestamp upon receipt.
 
-    PACK_FORMAT = '<ffffff'
+    PACK_FORMAT = '<Qffffff'
 
     def get_pack_args(self):
         return (
+            self.timestamp,
             *self.origin,
             *self.coord,
             *self.vel,
@@ -343,4 +345,4 @@ class TargetEvent(BaseMessage):
     @classmethod
     def unpack(cls, buf):
         args = cls._unpack(buf)
-        return cls(args[:2], args[2:4], args[4:])
+        return cls(args[0], args[1:3], args[3:5], args[5:])

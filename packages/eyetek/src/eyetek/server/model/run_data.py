@@ -14,11 +14,11 @@ class RunData(typing.NamedTuple):
     record_uid: str
     created: int
     ppcm: float  # pixels per centimeter
-    face_ts: np.ndarray | None
+    raw: RawData | None
+    timestamps: np.ndarray | None
     face_landmarks: np.ndarray | None
     face_blendshapes: np.ndarray | None
     face_transforms: np.ndarray | None
-    target_ts: np.ndarray | None
     target_origin: np.ndarray | None
     target_coord: np.ndarray | None
     target_vel: np.ndarray | None
@@ -57,11 +57,11 @@ def _normalize_runs_v1(raw_data):
         record_uid=record_uid,
         created=created,
         ppcm=ppcm,
-        face_ts=None,
+        raw=raw_data,
+        timestamps=None,
         face_landmarks=landmarks,
         face_blendshapes=blendshapes,
         face_transforms=transforms,
-        target_ts=None,
         target_origin=None,
         target_coord=targets,
         target_vel=None,
@@ -94,11 +94,11 @@ def _normalize_runs_v2(raw_data):
         record_uid=record_uid,
         created=data['created'],
         ppcm=ppcm,
-        face_ts=data['timestamps'],
+        raw=raw_data,
+        timestamps=data['timestamps'],
         face_landmarks=data['landmarks'],
         face_blendshapes=data['blendshapes'],
         face_transforms=data['transforms'],
-        target_ts=data['timestamps'],
         target_origin=data['origins'],
         target_coord=data['targets'],
         target_vel=None,
@@ -129,11 +129,54 @@ def _normalize_runs_v3(raw_data):
         run_uid += record_uid[:32-len(run_uid)]
         assert len(run_uid) == 32
 
+        # Data needed by position inferencing model ()
+        face_ts = cam_data.get('face_ts')
+        face_landmarks = cam_data.get('face_landmarks')
+        face_blendshapes = cam_data.get('face_blendshapes')
+        face_transforms = cam_data.get('face_transforms')
+        targ_ts = targets.get('target_ts')
+        targ_ts_recv = targets.get('target_ts_recv')
+        targ_origin = targets.get('target_origin')
+        targ_coord = targets.get('target_coord')
+        targ_vel = targets.get('target_vel')
+
+        # Some data could be not available
+        has_face = face_ts is not None
+        has_targ = targ_ts is not None
+
+        # Target data could have originated from another device on the
+        # network, potentially with an unsynchronized timestamp. Upon receipt,
+        # the local recorder add its own timestamp which we can now use to
+        # remove the effect of any clock mismatch. The difference between
+        # the generation timestamp and the receipt timestamp should be approx
+        # the clock mismatch plus network latency. By taking the minimum diff
+        # across the entire data set, thereby minimizing the effect of network
+        # latency, we should be able to largely isolate the clock mismatch.
+        # We then add this estimate to the generation timestamp to compensate
+        # for the mismatch. Just to be consistent, we'll do this for all
+        # recordings, even those whose targets originate from the same device.
+        if has_targ:
+            diff = targ_ts_recv - targ_ts
+            targ_ts += np.min(diff)
+
+        # Align target timestamps with those from other sources
+        if has_targ and has_face:
+
+            targ_idx, face_idx = align_timestamps(targ_ts, face_ts)
+
+            face_ts = face_ts[face_idx]
+            face_landmarks = face_landmarks[face_idx]
+            face_blendshapes = face_blendshapes[face_idx]
+            face_transforms = face_transforms[face_idx]
+
+            targ_ts = targ_ts[targ_idx]
+            # targ_ts_recv = targ_ts_recv[targ_idx]
+            targ_origin = targ_origin[targ_idx]
+            targ_coord = targ_coord[targ_idx]
+            targ_vel = targ_vel[targ_idx]
+
         # Convert velocity to moving boolean arr
-        moving = None
-        if targets.get('target_vel') is not None:
-            vel = targets['target_vel']
-            moving = np.all(vel > 1e-12, axis=1)
+        moving = np.all(targ_vel > 1e-12, axis=1) if has_targ else None
 
         runs.append(RunData(
             run_uid=run_uid,
@@ -141,18 +184,47 @@ def _normalize_runs_v3(raw_data):
             record_uid=record_uid,
             created=created,
             ppcm=ppcm,
-            face_ts=cam_data.get('face_ts'),
-            face_landmarks=cam_data.get('face_landmarks'),
-            face_blendshapes=cam_data.get('face_blendshapes'),
-            face_transforms=cam_data.get('face_transforms'),
-            target_ts=targets.get('target_ts'),
-            target_origin=targets.get('target_origin'),
-            target_coord=targets.get('target_coord'),
-            target_vel=targets.get('target_vel'),
+            raw=raw_data,
+            timestamps=face_ts,
+            face_landmarks=face_landmarks,
+            face_blendshapes=face_blendshapes,
+            face_transforms=face_transforms,
+            target_origin=targ_origin,
+            target_coord=targ_coord,
+            target_vel=targ_vel,
             target_moving=moving,
             ))
 
     return runs
+
+
+def align_timestamps(targ_ts, face_ts, tol=200):
+    """
+    Each row of input data must be aligned with a corresponding target, but
+    the timestamps for each do not correspond by default. We must find which
+    target is currently active whenever a new row of input data comes in.
+    """
+    assert targ_ts.ndim == face_ts.ndim == 1
+    assert np.all(targ_ts[:-1] <= targ_ts[1:])  # sorted
+    assert np.all(face_ts[:-1] <= face_ts[1:])  # sorted
+
+    targ_idx = np.searchsorted(targ_ts, face_ts, side='right')
+    face_idx = np.arange(len(face_ts))
+    assert len(face_idx) == len(targ_idx)
+
+    # Find corresponding index pairs
+    targ_idx -= 1
+    mask = targ_idx >= 0
+    face_idx = face_idx[mask]
+    targ_idx = targ_idx[mask]
+    assert np.all(targ_ts[targ_idx] <= face_ts[face_idx])
+
+    # Exclude pairs that exceed a given tolerance in milliseconds
+    mask = (face_ts[face_idx] - targ_ts[targ_idx]) <= tol
+    face_idx = face_idx[mask]
+    targ_idx = targ_idx[mask]
+
+    return targ_idx, face_idx
 
 
 def normalize_runs(raw_data_arr):
@@ -183,6 +255,6 @@ def load_runs(*paths, data_filter=None):
     raw_data_arr = load_raw_data(*paths)
     run_arr = normalize_runs(raw_data_arr)
     if data_filter:
+        run_arr = data_filter(run_arr)
         assert isinstance(run_arr, list)
-        run_arr = list(filter(data_filter, run_arr))
     return run_arr

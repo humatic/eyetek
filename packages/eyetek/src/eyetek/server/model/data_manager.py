@@ -4,7 +4,7 @@ import rich
 import torch
 
 from .intrinsics import SystemIntrinsics
-from .run_data import RunData, load_runs, INCH_TO_CM
+from .run_data import RunData, load_runs
 
 
 def extract_blendshapes(blendshapes):
@@ -72,36 +72,7 @@ class IdxLookup:
         return i
 
 
-def align_timestamps(targ_ts, face_ts, tol=200):
-    """
-    Each row of input data must be aligned with a corresponding target, but
-    the timestamps for each do not correspond by default. We must find which
-    target is currently active whenever a new row of input data comes in.
-    """
-    assert targ_ts.ndim == face_ts.ndim == 1
-    assert np.all(targ_ts[:-1] <= targ_ts[1:])  # sorted
-    assert np.all(face_ts[:-1] <= face_ts[1:])  # sorted
-
-    targ_idx = np.searchsorted(targ_ts, face_ts, side='right')
-    face_idx = np.arange(len(face_ts))
-    assert len(face_idx) == len(targ_idx)
-
-    # Find corresponding index pairs
-    targ_idx -= 1
-    mask = targ_idx >= 0
-    face_idx = face_idx[mask]
-    targ_idx = targ_idx[mask]
-    assert np.all(targ_ts[targ_idx] <= face_ts[face_idx])
-
-    # Exclude pairs that exceed a given tolerance in milliseconds
-    mask = (face_ts[face_idx] - targ_ts[targ_idx]) <= tol
-    face_idx = face_idx[mask]
-    targ_idx = targ_idx[mask]
-
-    return targ_idx, face_idx
-
-
-def prep_input_data(run_arr, run_ids=None):
+def prep_input_data(run_arr, run_ids=None, target_bins=None):
 
     if not all(isinstance(run, RunData) for run in run_arr):
         raise TypeError('List of RunData expected')
@@ -115,51 +86,23 @@ def prep_input_data(run_arr, run_ids=None):
     dtype = np.float32
     for run_id, data in zip(run_ids, run_arr):
 
-        # Align targets with input data
-        targ_idx, face_idx = align_timestamps(data.target_ts, data.face_ts)
-
-
-        raise
-
-        data.face_landmarks
-        data.face_blendshapes
-        data.face_transforms
-        data.target_origin
-        data.target_coord
-
-
         # Extract arrays and ensure correct dtype
-        targets = torch.tensor(d['targets'].astype(dtype))
-        landmarks = torch.tensor(d['landmarks'].astype(dtype))
-        blendshapes = torch.tensor(d['blendshapes'].astype(dtype))
-        transforms = torch.tensor(d['transforms'].astype(dtype))
-        origins = torch.tensor(d['origins'].astype(dtype))
+        targets = torch.tensor(data.target_coord.astype(dtype))
+        landmarks = torch.tensor(data.face_landmarks.astype(dtype))
+        blendshapes = torch.tensor(data.face_blendshapes.astype(dtype))
+        transforms = torch.tensor(data.face_transforms.astype(dtype))
+        origins = torch.tensor(data.target_origin.astype(dtype))
         assert len({x.shape[0] for x in (
             targets, landmarks, blendshapes, transforms, origins)}) == 1
+        assert targets.min() >= 0
 
         # Repeat run_id for all rows
         run_id_vec = torch.empty(len(targets), dtype=int)
         run_id_vec[:] = run_id
 
         # Convert targets and origins from pixels to centimeters
-        meta = d['meta']
-        screen = meta['screen']
-        # rich.print(screen)
-        ppcm = INCH_TO_CM * screen['physicalDotsPerInch']
-        targets /= ppcm
-        origins /= ppcm
-
-        # Get physical screen size
-        win_w, win_h = get_screen_dims(meta)
-        screen_dims = torch.empty((len(targets), 2), dtype=torch.float32)
-        screen_dims[:, 0] = win_w
-        screen_dims[:, 1] = win_h
-
-        # Sanity check. Note that depending on what information the
-        # underlying system provides the value for `physicalSize` might
-        # not be entirely accurate.
-        assert targets.min() >= 0
-        assert (targets <= screen_dims + 5).all()
+        targets /= data.ppcm
+        origins /= data.ppcm
 
         # Adjust the targets by their individual origin locations (the
         # absolute window position on the screen at the time the target
@@ -168,16 +111,6 @@ def prep_input_data(run_arr, run_ids=None):
         # monitor setups, the origin may be virtual in that it exists
         # outside of the physical monitor in which the recording was made.
         targets += origins
-
-        # TODO: Make the targets in relation to a common origin. In other
-        # words, add the origins to their corresponding targets, but
-        # subtract the common origin such that the targets stay mostly
-        # close to (0, 0). For example, if all origins are greater than
-        # (1920, 20), then use that as the common origin. Keeping the
-        # targets as close as possible to (0, 0) may make solving for the
-        # virtual cameras more consistent. Be careful though, because this
-        # common origin will need to be subtracted from the absolute window
-        # position during inferencing as well.
 
         # Compute bin IDs for the targets
         bin_id_vec = get_target_bins(targets, bin_count=target_bins)
@@ -191,8 +124,6 @@ def prep_input_data(run_arr, run_ids=None):
             landmarks,
             blendshapes,
             transforms,
-            image_dims,
-            screen_dims,
             run_id_vec,
             bin_id_vec,
             )
@@ -203,16 +134,6 @@ def prep_input_data(run_arr, run_ids=None):
     full_data = [torch.cat(col, 0) for col in zip(*full_data)]
 
     return full_data
-
-
-def get_screen_dims(meta):
-    # Physical screen dimensions (width, height) in centimeters per run.
-    # Note that depending on what information the underlying system
-    # provides the value for `physicalSize` might not be entirely accurate.
-    win_w, win_h = meta['screen']['physicalSize']  # millimeters
-    win_w /= 10
-    win_h /= 10
-    return win_w, win_h
 
 
 def get_target_bins(targets, bin_count=None):

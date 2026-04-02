@@ -188,11 +188,11 @@ class OutputRecorder(ZmqProcMethod):
 
                     # Target data could be coming from another device on the
                     # network, potentially with an unsynchronized timestamp.
-                    # Use a locally generated timestamp.
-                    # TODO: better way to handle time sync?
-                    timestamp = get_now_ms()
+                    # Include a local timestamp for later sync-ing.
+                    ts_recv = get_now_ms()
                     np_writer = self._get_np_writer('targets')
-                    np_writer.append('target_ts', timestamp)
+                    np_writer.append('target_ts', msg.timestamp)
                     np_writer.append('target_origin', msg.origin)
                     np_writer.append('target_coord', msg.coord)
                     np_writer.append('target_vel', msg.vel)
+                    np_writer.append('target_ts_recv', ts_recv)

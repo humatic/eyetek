@@ -6,6 +6,7 @@ import torch
 from .model import Model, AccLoss
 from .torch import (
     OneCycleLearner, freeze_params, unfreeze_params, generic_epoch)
+from .data_manager import prep_input_data
 
 
 logger = logging.getLogger(__name__)
@@ -14,9 +15,8 @@ logger = logging.getLogger(__name__)
 class DataFilter:
 
     def __call__(self, run_arr):
-        print(len(run_arr))
 
-
+        # TODO: remove moving targets (if any)
         # Use the `moving` booleans to optionally mask out moving targets
         # if not inc_transit:
         #     targets = targets[~moving]
@@ -26,6 +26,9 @@ class DataFilter:
         #     origins = origins[~moving]
         #     image_dims = image_dims[~moving]
 
+        data = prep_input_data(run_arr)
+        # TODO: run data through base model
+        # TODO: isolate dwell locations and remove outliers
 
         return run_arr
 
@@ -106,6 +109,6 @@ if __name__ == '__main__':
     finetune = Finetuner(
         src_path=get_base_model_path(),
         out_path='/home/rtaylor/Desktop/finetune.pt',
-        data_paths='/home/rtaylor/.local/share/eyetek/record/record_1775063505298',
+        data_paths='/home/rtaylor/.local/share/eyetek/record/record_1775136505107',
         )
     finetune()
