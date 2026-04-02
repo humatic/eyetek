@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 
-from eyetek.common import MultiprocMixin, ZmqProcMethod, ZmqManager
+from eyetek.common import MultiprocMixin, ZmqProcMethod, ZmqManager, get_now_ms
 from eyetek.server.addresses import get_event_sink_addr
 from eyetek.server.event_proxy import (
     subscribe_events, unpack_event_message, send_target_event)
@@ -145,9 +145,15 @@ class SignalBridgeMixin(MultiprocMixin):
             addr = get_event_sink_addr()
             self._event_sink = self._zmq_mgr.connect('PUB', addr)
 
-    def send_target_event(self, origin=None, coord=None, vel=None):
+    def send_target_event(
+            self, timestamp=None, origin=None, coord=None, vel=None):
+        timestamp = get_now_ms() if timestamp is None else timestamp
         origin = (0, 0) if origin is None else origin
         coord = (0, 0) if coord is None else coord
         vel = (0, 0) if vel is None else vel
         send_target_event(
-            self._event_sink, origin=origin, coord=coord, vel=vel)
+            self._event_sink,
+            timestamp=timestamp,
+            origin=origin,
+            coord=coord,
+            vel=vel)

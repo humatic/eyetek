@@ -104,6 +104,17 @@ def get_screen_params():
     return params
 
 
+def get_screen_dims(meta):
+    # Physical screen dimensions (width, height) in centimeters per run.
+    # Note that depending on what information the underlying system
+    # provides the value for `physicalSize` might not be entirely accurate.
+    screen = QApplication.instance().primaryScreen()
+    win_w, win_h = screen.physicalSize  # millimeters
+    win_w /= 10
+    win_h /= 10
+    return win_w, win_h
+
+
 def get_screen_ppcm():
 
     # Factor to convert cm to pixels
