@@ -3,10 +3,11 @@ import os
 import time
 import torch
 
+from .data_manager import prep_input_data
 from .model import Model, AccLoss
+from .run_data import RunData
 from .torch import (
     OneCycleLearner, freeze_params, unfreeze_params, generic_epoch)
-from .data_manager import prep_input_data
 
 
 logger = logging.getLogger(__name__)
@@ -14,23 +15,13 @@ logger = logging.getLogger(__name__)
 
 class DataFilter:
 
-    def __call__(self, run_arr):
+    def __call__(self, run_data: RunData):
 
-        # TODO: remove moving targets (if any)
-        # Use the `moving` booleans to optionally mask out moving targets
-        # if not inc_transit:
-        #     targets = targets[~moving]
-        #     landmarks = landmarks[~moving]
-        #     blendshapes = blendshapes[~moving]
-        #     transforms = transforms[~moving]
-        #     origins = origins[~moving]
-        #     image_dims = image_dims[~moving]
-
-        data = prep_input_data(run_arr)
+        data = prep_input_data(run_data)
         # TODO: run data through base model
         # TODO: isolate dwell locations and remove outliers
 
-        return run_arr
+        return run_data
 
 
 class Finetuner:

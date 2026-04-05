@@ -140,7 +140,7 @@ def _normalize_runs_v3(raw_data):
         targ_coord = targets.get('target_coord')
         targ_vel = targets.get('target_vel')
 
-        # Some data could be not available
+        # Some data might not be available
         has_face = face_ts is not None
         has_targ = targ_ts is not None
 
@@ -160,20 +160,26 @@ def _normalize_runs_v3(raw_data):
             targ_ts += np.min(diff)
 
         # Align target timestamps with those from other sources
+        timestamps = None
         if has_targ and has_face:
 
             targ_idx, face_idx = align_timestamps(targ_ts, face_ts)
+            timestamps = face_ts[face_idx]
 
-            face_ts = face_ts[face_idx]
             face_landmarks = face_landmarks[face_idx]
             face_blendshapes = face_blendshapes[face_idx]
             face_transforms = face_transforms[face_idx]
 
-            targ_ts = targ_ts[targ_idx]
+            # targ_ts = targ_ts[targ_idx]
             # targ_ts_recv = targ_ts_recv[targ_idx]
             targ_origin = targ_origin[targ_idx]
             targ_coord = targ_coord[targ_idx]
             targ_vel = targ_vel[targ_idx]
+
+        elif has_targ:
+            timestamps = targ_ts
+        elif has_face:
+            timestamps = face_ts
 
         # Convert velocity to moving boolean arr
         moving = np.all(targ_vel > 1e-12, axis=1) if has_targ else None
@@ -185,7 +191,7 @@ def _normalize_runs_v3(raw_data):
             created=created,
             ppcm=ppcm,
             raw=raw_data,
-            timestamps=face_ts,
+            timestamps=timestamps,
             face_landmarks=face_landmarks,
             face_blendshapes=face_blendshapes,
             face_transforms=face_transforms,
@@ -247,14 +253,44 @@ def normalize_runs(raw_data_arr):
     return runs
 
 
-def load_runs(*paths, data_filter=None):
+def exclude_moving_targets(data: RunData):
+    """
+    Filter out rows from RunData object that contain moving targets.
+    """
+
+    # Use the `moving` booleans to mask out moving targets
+    mov = data.target_moving
+    if mov is not None:
+        kwargs = data._asdict()
+        kwargs.update(
+            timestamps=data.timestamps[~mov],
+            target_origin=data.target_origin[~mov],
+            target_coord=data.target_coord[~mov],
+            target_vel=data.target_vel[~mov],
+            )
+        if data.face_landmarks is not None:
+            kwargs.update(
+                face_landmarks=data.face_landmarks[~mov],
+                face_blendshapes=data.face_blendshapes[~mov],
+                face_transforms=data.face_transforms[~mov],
+                )
+        data = RunData(**kwargs)
+
+    return data
+
+
+def load_runs(*paths, exclude_moving=False, data_filter=None):
     """
     Scan one or more system paths for recordings, load and normalize the
     raw data, and return a list of unique RunData objects.
     """
     raw_data_arr = load_raw_data(*paths)
     run_arr = normalize_runs(raw_data_arr)
+    if exclude_moving:
+        run_arr = list(map(exclude_moving_targets, run_arr))
     if data_filter:
-        run_arr = data_filter(run_arr)
-        assert isinstance(run_arr, list)
+        # Filter can return None to omit run
+        run_arr = list(filter(None, map(data_filter, run_arr)))
+        if not all(isinstance(x, RunData) for x in run_arr):
+            raise TypeError('RunData objects expected')
     return run_arr

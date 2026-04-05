@@ -74,6 +74,8 @@ class IdxLookup:
 
 def prep_input_data(run_arr, run_ids=None, target_bins=None):
 
+    if isinstance(run_arr, RunData):
+        run_arr = [run_arr]
     if not all(isinstance(run, RunData) for run in run_arr):
         raise TypeError('List of RunData expected')
     if run_ids is None:
@@ -154,6 +156,33 @@ def get_target_bins(targets, bin_count=None):
     bin_ids = bins[:, 1] * bin_count + bins[:, 0]
 
     return bin_ids
+
+
+def exclude_moving_targets(data: RunData):
+    """
+    Filter for removing rows from RunData object that contain moving targets.
+    """
+
+    # Use the `moving` booleans to mask out moving targets
+    moving = data.target_moving
+    if moving is not None:
+        assert len(moving) == len(data.timestamps)
+        kwargs = data._asdict()
+        kwargs.update(
+            timestamps=data.timestamps[~moving],
+            target_origin=data.target_origin[~moving],
+            target_coord=data.target_coord[~moving],
+            target_vel=data.target_vel[~moving],
+            )
+        if data.face_landmarks is not None:
+            kwargs.update(
+                face_landmarks=data.face_landmarks[~moving],
+                face_blendshapes=data.face_blendshapes[~moving],
+                face_transforms=data.face_transforms[~moving],
+                )
+        data = RunData(**kwargs)
+
+    return data
 
 
 class DictDataLoader(torch.utils.data.DataLoader):
@@ -258,7 +287,8 @@ class ModelDataManager(BaseDataManager):
         rich.print('Data filter:', bool(data_filter))
 
         # Load data
-        run_arr = load_runs(data_paths, data_filter=data_filter)
+        run_arr = load_runs(
+            data_paths, exclude_moving=True, data_filter=data_filter)
 
         # Register runs and cameras with intrinsics module
         system = self._model.system
