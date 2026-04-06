@@ -1,13 +1,14 @@
 import logging
+import numpy as np
 import os
 import time
 import torch
 
 from .data_manager import prep_input_data
-from .model import Model, AccLoss
+from .model import Model, AccLoss, load_model
 from .run_data import RunData
 from .torch import (
-    OneCycleLearner, freeze_params, unfreeze_params, generic_epoch)
+    OneCycleLearner, freeze_params, unfreeze_params, generic_epoch, quick_eval)
 
 
 logger = logging.getLogger(__name__)
@@ -15,11 +16,83 @@ logger = logging.getLogger(__name__)
 
 class DataFilter:
 
+    def __init__(self, drop=0.3, model_path=None):
+        assert 0 <= drop <= 1
+        self._drop = drop
+        self._model_path = model_path
+        self._model = None
+
+    def get_model(self):
+        if not self._model:
+            self._model = load_model(path=self._model_path)
+        return self._model
+
     def __call__(self, run_data: RunData):
 
-        data = prep_input_data(run_data)
-        # TODO: run data through base model
-        # TODO: isolate dwell locations and remove outliers
+        # Lazy load model
+        model = self.get_model()
+
+        # Prepare run data for model input
+        data = prep_input_data(run_data, run_ids=0)
+        dataset = model.data_manager.ModelDataset(data)
+        loader = model.data_manager.init_data_loader(dataset, shuffle=False)
+
+        # Evaluate input data
+        results = quick_eval(model, loader)
+        results = {k: v.cpu() for k, v in results.items()}
+
+        # Extract targets and model inferences
+        targets = data[0]
+        screen = results['screen']  # [batch, (left, right, head), (x, y)]
+        assert len(targets) == len(screen)
+        assert targets.shape[1] == 2
+        assert screen.shape[1:] == (3, 2)
+
+        # Combine left and right eye coords; discard head coord
+        coords = torch.stack([
+            (screen[:, 0, 0] + screen[:, 1, 0]) / 2,  # x
+            (screen[:, 0, 1] + screen[:, 1, 1]) / 2,  # y
+            ], 1)
+
+        # Build list of unique target coords
+        uniq, idx = torch.unique(
+            targets.round(decimals=6),
+            return_inverse=True,
+            sorted=False,
+            dim=0)
+
+        # For each target, identify outliers with highest L1 error and
+        # drop a portion of them
+        keep = torch.zeros_like(idx, dtype=bool)
+        for i, targ in enumerate(uniq):
+
+            # Isolate coords for current target
+            mask = idx == i
+            assert torch.allclose(targ, targets[mask])
+            _coords = coords[mask]
+
+            # Use median value to compute L1 errors
+            med = torch.median(_coords, 0).values
+            err = (_coords - med).abs().mean(1)
+
+            # Drop all outlier rows (errors above some threshold)
+            thresh = torch.quantile(err, 1-self._drop, dim=0)
+            keep[mask] = err < thresh
+
+        # Replace RunData data with filtered arrays
+        kwargs = run_data._asdict()
+        kwargs.update(
+            timestamps=run_data.timestamps[keep],
+            face_landmarks=run_data.face_landmarks[keep],
+            face_blendshapes=run_data.face_blendshapes[keep],
+            face_transforms=run_data.face_transforms[keep],
+            target_origin=run_data.target_origin[keep],
+            target_coord=run_data.target_coord[keep],
+            target_vel=run_data.target_vel[keep],
+            target_moving=run_data.target_moving[keep],
+            )
+        run_data = RunData(**kwargs)
+        assert isinstance(run_data.timestamps, np.ndarray)
 
         return run_data
 

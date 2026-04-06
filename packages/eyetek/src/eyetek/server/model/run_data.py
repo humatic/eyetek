@@ -182,7 +182,7 @@ def _normalize_runs_v3(raw_data):
             timestamps = face_ts
 
         # Convert velocity to moving boolean arr
-        moving = np.all(targ_vel > 1e-12, axis=1) if has_targ else None
+        moving = np.all(np.abs(targ_vel) > 1e-12, axis=1) if has_targ else None
 
         runs.append(RunData(
             run_uid=run_uid,
@@ -267,6 +267,7 @@ def exclude_moving_targets(data: RunData):
             target_origin=data.target_origin[~mov],
             target_coord=data.target_coord[~mov],
             target_vel=data.target_vel[~mov],
+            target_moving=data.target_moving[~mov],
             )
         if data.face_landmarks is not None:
             kwargs.update(

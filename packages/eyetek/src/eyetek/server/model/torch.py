@@ -173,6 +173,37 @@ def generic_epoch(
                 )
 
 
+def quick_eval(model, loader):
+    """
+    Use model to evaluate all rows from the loader and return results.
+    """
+
+    # Set model to evaluation mode
+    model.eval()
+    device = next(model.parameters()).device
+
+    # Evaluate all batches
+    batch_results = []
+    for data in loader:
+        assert isinstance(data, dict)
+        data = {k: v.to(device) for k, v in data.items()}
+        out = model(**data)
+        out = {k: v.detach() for k, v in out.items()}
+        batch_results.append(out)
+
+    # Concat tensors from different batches along batch dim
+    results = {}
+    if batch_results:
+        results = {k: [] for k in batch_results[0].keys()}
+        for batch in batch_results:
+            for k, arr in batch.items():
+                results[k].append(arr)
+        for k, group in list(results.items()):
+            results[k] = torch.cat(group, 0)
+
+    return results
+
+
 def generic_learn(
         model=None,
         max_epochs=None,

@@ -77,10 +77,12 @@ def prep_input_data(run_arr, run_ids=None, target_bins=None):
     if isinstance(run_arr, RunData):
         run_arr = [run_arr]
     if not all(isinstance(run, RunData) for run in run_arr):
-        raise TypeError('List of RunData expected')
+        raise TypeError('List of RunData objects expected')
     if run_ids is None:
         # Generate dummy run_id list on the fly
         run_ids = list(range(len(run_arr)))
+    elif isinstance(run_ids, int):
+        run_ids = [run_ids]
     if len(run_arr) != len(run_ids):
         raise ValueError('Run array and ID array not same length')
 
@@ -229,10 +231,8 @@ class ModelDataset(torch.utils.data.TensorDataset):
         'landmarks',
         'blendshapes',
         'transforms',
-        'image_dims',
-        'screen_dims',
-        'run_ids',
-        'bin_ids',
+        'run_id_vec',
+        'bin_id_vec',
         )
 
     def __init__(self, tensors):
