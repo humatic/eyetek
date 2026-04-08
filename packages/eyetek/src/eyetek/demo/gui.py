@@ -1114,10 +1114,9 @@ class DemoProgram(ServerMixin, MainProgram):
         # Assert single instance of server running
         self.single_instance()
 
-        cameras = list_opencv_cameras(log=True)
         server_mgr = self.init_server_manager(
             public=True,
-            cameras=cameras,
+            # cameras=,
             # model_path=,
             # landmark_kwargs=
             # inference_kwargs=

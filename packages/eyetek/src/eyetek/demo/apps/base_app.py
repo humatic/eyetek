@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QObject, Signal
 from PySide6.QtGui import QPainter
 
 from eyetek.common import get_now_ms
+from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model
@@ -70,7 +71,10 @@ class BaseApp(SignalBridgeMixin, QObject):
                 dwell=True,
                 ),
             )
-        self.bridge.start_stream.emit(dict(model_path=self._model_path), [])
+        self.bridge.start_stream.emit(dict(
+            model_path=self._model_path,
+            cameras=list_opencv_cameras(),
+            ), [])
 
     def stop(self):
         self.trigger_stop_event()
