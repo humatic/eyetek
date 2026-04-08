@@ -4,4 +4,4 @@ from .calibration_app import CalibrationApp, DwellCalibrationApp
 from .cursor_app import CursorApp
 from .grid_app import GridApp
 from .keyboard_app import KeyboardApp
-from .recording_app import RecordingApp, CycleRecordingApp
+from .recording_app import RecordingApp, CycleRecordingApp, GestureRecordingApp

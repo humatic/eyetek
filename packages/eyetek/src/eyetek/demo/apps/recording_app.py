@@ -6,11 +6,14 @@ import pathlib
 import shutil
 import time
 
+# from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QPen, QColor
 from PySide6.QtWidgets import QFileDialog
 
 from ..utils import get_abs_origin, get_screen_params
 from .base_app import BaseApp
-from .common import CenteredTextMixin, TargetMixin, LOCATION_OPTIONS
+from .common import (
+    CenteredTextArtist, CenteredTextMixin, TargetMixin, LOCATION_OPTIONS)
 
 
 logger = logging.getLogger(__name__)
@@ -33,8 +36,13 @@ def bezier(t):
 
 
 def lcm(a, b):
-    """Least common multiple"""
+    """Least common multiple."""
     return abs(a*b) // math.gcd(a, b)
+
+
+def countdown_text(t):
+    """Return text version of decreasing timer."""
+    return str(math.ceil(t))
 
 
 class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
@@ -48,7 +56,7 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
         kwargs['cam_kwargs'] = dict(face=True, pose=True, auto_clear=False)
         super().__init__(*args, **kwargs)
 
-        self.countdown = int(countdown)
+        self.countdown = max(0, int(countdown))
 
         # For inclusion with meta info
         self.settings_dict = {
@@ -123,7 +131,8 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
             self.countdown_done = True
             return
 
-        text = str(self.countdown - int(td))
+        text = countdown_text(self.countdown - td)
+        # text = str(self.countdown - int(td))
         self.render_centered_text(widget, painter, text, large=True)
 
     def stop_animation(self):
@@ -303,6 +312,118 @@ class CycleRecordingApp(BaseRecordingApp):
 
         # Draw target
         self.draw_target(painter, loc, size)
+
+        # Publish targets
+        origin = get_abs_origin(self.main_window, widget)
+        vel = self.get_target_vel(loc)
+        self.send_target_event(origin=origin, coord=loc, vel=vel)
+
+
+class GestureRecordingApp(BaseRecordingApp):
+
+    GESTURE_MODES = ['right', 'left', 'up', 'down']
+    DEFAULT_GESTURE_MODE = 'right'
+
+    def __init__(
+            self,
+            *args,
+            gesture_mode=DEFAULT_GESTURE_MODE,
+            **kwargs
+            ):
+        super().__init__(*args, **kwargs)
+
+        self.color1 = QColor.fromHsvF(1, 1, 0.1)  # very dark red
+        self.color2 = QColor.fromHsvF(1, 0.4, 1)  # very light red
+        self.target_border_pen = QPen(QBrush(self.color1), 4)
+        self.target_fill_brush = QBrush(self.color2)
+
+        assert gesture_mode in self.GESTURE_MODES
+        self.gesture_mode = gesture_mode
+
+        self.settings_dict.update(
+            repeat=self.target_repeat,
+            duration=self.gesture_mode,
+            )
+
+        self._target_text_artist = CenteredTextArtist(size=48, bold=True)
+        self._target_size = 64
+
+        self._period_start = None
+
+    def draw_target_text(self, painter, pos, text):
+        self._target_text_artist.draw_text(
+            painter, text, pos=pos, color=self.color1)
+
+    def render(self, widget, painter):
+
+        # Return immediately if procedure complete
+        if self.stop_time is not None:
+            return
+
+        # Wait for camera and detector to come online
+        if self.start_time is None:
+            if self.recorder_ready:
+                self.start_time = self.get_time_ms()
+            else:
+                self.render_acquiring_camera(widget, painter)
+                return
+
+        pause_dur = 2
+        gest_dur = 1.5
+        period = pause_dur + gest_dur
+
+        targ_text = ''
+        x = 0
+
+        if not self.countdown_done:
+            td = (self.get_time_ms() - self.start_time) / 1000
+            if td >= self.countdown:
+                self.countdown_done = True
+            else:
+                targ_text = countdown_text(pause_dur + self.countdown - td)
+
+        if self.countdown_done:
+
+            if self._period_start is None:
+                self._period_start = time.perf_counter()
+                t = 0
+            else:
+                t = time.perf_counter() - self._period_start
+
+            # Stop process after certain number of repetitions
+            if t >= self.target_repeat * period:
+                self.stop_animation()
+                return
+
+            t = t % period
+            if t < pause_dur:
+                targ_text = countdown_text(pause_dur - t)
+            else:
+                t0 = t - pause_dur
+                x = 0.5 - np.cos(2 * np.pi * t0 / gest_dur) / 2
+                x = x**2
+
+        mode = self.gesture_mode
+        if mode == 'right':
+            x, y = x, 0.5
+        elif mode == 'left':
+            x, y = 1-x, 0.5
+        elif mode == 'up':
+            x, y = 0.5, 1-x
+        elif mode == 'down':
+            x, y = 0.5, x
+
+        size = self._target_size
+        pad = 1.66 * size
+        loc = (
+            x * (widget.width() - 2*pad) + pad,
+            y * (widget.height() - 2*pad) + pad,
+            )
+
+        # Draw target
+        self.draw_target(painter, loc, size)
+        if targ_text:
+            self.draw_target_text(painter, loc, targ_text)
 
         # Publish targets
         origin = get_abs_origin(self.main_window, widget)

@@ -38,6 +38,7 @@ from .apps import (
     KeyboardApp,
     RecordingApp,
     CycleRecordingApp,
+    GestureRecordingApp,
     DwellCalibrationApp,
     )
 from .assets import get_asset_path
@@ -172,36 +173,48 @@ class BaseScreen(QWidget):
         return layout
 
 
-class HomeScreen(BaseScreen):
+class LargeButtonNavMixin(BaseScreen):
 
-    def __init__(self, main_window):
-        super().__init__(main_window)
-
-        # Exclude buttons if simplified view
-        exclude = []
-        if not self.is_advanced_view:
-            exclude = ['cursor_config', 'grid_config', 'record_config']
+    def get_buttons_widget(self, button_args):
+        assert isinstance(button_args, list)
 
         # Create a horizontal layout for the buttons
         buttons_layout = QHBoxLayout()
         buttons_layout.setContentsMargins(20, 20, 20, 20)
         buttons_layout.setSpacing(12)
-        self.buttons = {}
-        for args, screen in [
+        buttons = {}
+        for args, screen in button_args:
+            b = ProgramSelectButton(*args)
+            b.clicked.connect(self.change_screen_func(screen))
+            buttons_layout.addWidget(b)
+            buttons[screen] = b
+        buttons_widget = QWidget()
+        buttons_widget.setLayout(buttons_layout)
+
+        return buttons_widget, buttons
+
+
+class HomeScreen(LargeButtonNavMixin, BaseScreen):
+
+    def __init__(self, main_window):
+        super().__init__(main_window)
+
+        button_args = [
             (('cursor-move-direction', 'Calibrate'), 'calib_config'),
             (('alphabet', 'Keyboard'), 'keyboard_config'),
             (('cursor-double-click-3', 'Test Cursor'), 'cursor_config'),
             (('grid-artboard', 'Test Grid'), 'grid_config'),
             (('meeting-camera', 'Record Data'), 'record_config'),
-        ]:
-            if screen in exclude:
-                continue
-            b = ProgramSelectButton(*args)
-            b.clicked.connect(self.change_screen_func(screen))
-            buttons_layout.addWidget(b)
-            self.buttons[screen] = b
-        buttons_widget = QWidget()
-        buttons_widget.setLayout(buttons_layout)
+        ]
+
+        # Exclude buttons if simplified view
+        exclude = []
+        if not self.is_advanced_view:
+            exclude = ['cursor_config', 'grid_config', 'record_config']
+            button_args = list(
+                filter(lambda tup: tup[1] not in exclude, button_args))
+
+        buttons_widget, self.buttons = self.get_buttons_widget(button_args)
 
         self.alert_text = 'Calibrate to enable all functions'
         self.alert_label = QLabel(self.alert_text)
@@ -227,6 +240,25 @@ class HomeScreen(BaseScreen):
                 b.setEnabled(enable)
         text = '' if enable else self.alert_text
         self.alert_label.setText(text)
+
+
+class SelectRecordTypeScreen(LargeButtonNavMixin, BaseScreen):
+
+    def __init__(self, main_window):
+        super().__init__(main_window)
+
+        buttons_widget, self.buttons = self.get_buttons_widget([
+            (('meeting-camera', 'Random'), 'random_record_config'),
+            (('meeting-camera', 'Cycle'), 'cycle_record_config'),
+            (('meeting-camera', 'Gesture'), 'gesture_record_config'),
+        ])
+
+        # Create a main layout to center the white box
+        main_layout = QVBoxLayout()
+        main_layout.addStretch(stretch=1)
+        main_layout.addWidget(buttons_widget, alignment=Qt.AlignCenter)
+        main_layout.addStretch(stretch=1)
+        self.setLayout(main_layout)
 
 
 class ConfigDialog(QWidget):
@@ -691,6 +723,50 @@ class CycleRecordConfigScreen(BaseConfigScreen):
         return layout
 
 
+class GestureRecordConfigScreen(BaseConfigScreen):
+
+    def get_header_text(self):
+        return 'Configure Recording'
+
+    def get_settings(self):
+        return {
+            'repeat': self.repeat.value(),
+            'gesture_mode': self.gest_mode.currentText(),
+            'fullscreen': self._text2bool(self.fullscreen.currentText()),
+            'camera': self.get_camera_info(),
+            }
+
+    def get_app_instance(self):
+        settings = self.get_settings()
+        return GestureRecordingApp(
+            self.main_window, **settings)
+
+    def get_settings_layout(self, **defaults):
+
+        repeat = QSpinBox()
+        repeat.setRange(1, 99)
+        repeat.setValue(2)
+        self.repeat = repeat
+
+        gest_mode = QComboBox()
+        gest_mode.addItems(
+            [mode for mode in GestureRecordingApp.GESTURE_MODES])
+        gest_mode.setCurrentText(GestureRecordingApp.DEFAULT_GESTURE_MODE)
+        self.gest_mode = gest_mode
+
+        self.fullscreen = _get_fullscreen_combobox()
+
+        layout = QFormLayout()
+        # layout.setFormAlignment(Qt.AlignCenter)
+        if self.is_advanced_view:
+            layout.addRow('Repeat:', repeat)
+            layout.addRow('Mode:', gest_mode)
+        layout.addRow('Full screen:', self.fullscreen)
+        layout.addRow('Camera:', self.camera_combo)
+
+        return layout
+
+
 class CalibrateConfigScreen(RecordConfigScreen):
 
     def get_header_text(self):
@@ -928,16 +1004,23 @@ class MainWindow(QMainWindow):
         self.stacked_widget.addWidget(KeyboardConfigScreen(self))
         screen_nav.append('keyboard_config')
 
-        if advanced:
-            self.stacked_widget.addWidget(GridConfigScreen(self))
-            screen_nav.append('grid_config')
+        self.stacked_widget.addWidget(GridConfigScreen(self))
+        screen_nav.append('grid_config')
 
-            self.stacked_widget.addWidget(CursorConfigScreen(self))
-            screen_nav.append('cursor_config')
+        self.stacked_widget.addWidget(CursorConfigScreen(self))
+        screen_nav.append('cursor_config')
 
-            self.stacked_widget.addWidget(RecordConfigScreen(self))
-            # self.stacked_widget.addWidget(CycleRecordConfigScreen(self))
-            screen_nav.append('record_config')
+        self.stacked_widget.addWidget(SelectRecordTypeScreen(self))
+        screen_nav.append('record_config')
+
+        self.stacked_widget.addWidget(RecordConfigScreen(self))
+        screen_nav.append('random_record_config')
+
+        self.stacked_widget.addWidget(CycleRecordConfigScreen(self))
+        screen_nav.append('cycle_record_config')
+
+        self.stacked_widget.addWidget(GestureRecordConfigScreen(self))
+        screen_nav.append('gesture_record_config')
 
         self.stacked_widget.addWidget(CalibrateProgressScreen(self))
         screen_nav.append('calib_progress')

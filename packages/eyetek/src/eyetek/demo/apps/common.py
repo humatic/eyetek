@@ -166,39 +166,42 @@ class GridMixin:
         painter.restore()
 
 
+class CenteredTextArtist:
+
+    def __init__(self, size=24, bold=False):
+
+        self.font = QFont()
+        self.font.setPointSize(size)
+        self.font.setBold(bold)
+        self.metrics = QFontMetrics(self.font)
+
+    def draw_text(self, painter, text, pos=None, color=None):
+
+        pos = (0, 0) if pos is None else pos
+        painter.save()
+        painter.setFont(self.font)
+        if color:
+            painter.setPen(color)
+        # painter.drawEllipse(QPointF(0, 0), 10, 10)
+        text_center = self.metrics.boundingRect(text).center()
+        painter.translate(*pos)
+        painter.drawText(-text_center.x(), -text_center.y(), text)
+        painter.restore()
+
+
 class CenteredTextMixin:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-
-        self.ct_default_font = QFont()
-        self.ct_default_font.setPointSize(24)
-        # self.ct_default_font.setBold(True)
-        self.ct_default_font_metrics = QFontMetrics(self.ct_default_font)
-
-        self.ct_large_font = QFont()
-        self.ct_large_font.setPointSize(48)
-        self.ct_large_font.setBold(True)
-        self.ct_large_font_metrics = QFontMetrics(self.ct_large_font)
+        self.ct_default_text_artist = CenteredTextArtist(size=24, bold=False)
+        self.ct_large_text_artist = CenteredTextArtist(size=48, bold=True)
 
     def render_centered_text(
             self, widget, painter, text, large=False, color=None):
 
-        font = self.ct_default_font
-        metrics = self.ct_default_font_metrics
-        if large:
-            font = self.ct_large_font
-            metrics = self.ct_large_font_metrics
-
-        painter.save()
-        painter.setFont(font)
-        if color:
-            painter.setPen(color)
-        # painter.drawEllipse(QPointF(0, 0), 10, 10)
-        text_center = metrics.boundingRect(text).center()
-        painter.translate(widget.width() / 2, widget.height() / 2)
-        painter.drawText(-text_center.x(), -text_center.y(), text)
-        painter.restore()
+        pos = (widget.width() / 2, widget.height() / 2)
+        artist = self.ct_large_text_artist if large else self.ct_default_text_artist  # noqa: E501
+        artist.draw_text(painter, text, pos=pos, color=color)
 
     def render_acquiring_camera(self, widget, painter, **kwargs):
         text = 'Acquiring camera…'
