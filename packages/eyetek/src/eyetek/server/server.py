@@ -250,11 +250,11 @@ class ServerManager:
             raise RuntimeError('Server already started')
 
         # Update default settings with new kwargs
-        kwargs = deepcopy(self._defaults)
-        kwargs.update(log_queue=self._log_queue, **kwargs)
+        new_kwargs = deepcopy(self._defaults)
+        new_kwargs.update(log_queue=self._log_queue, **kwargs)
 
         # Instantiate and start server
-        self._instance = ServerInstance(**kwargs)
+        self._instance = ServerInstance(**new_kwargs)
         self._instance.start()
 
     @threadsafe
