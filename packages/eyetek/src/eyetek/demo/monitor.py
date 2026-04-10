@@ -388,7 +388,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             )
 
         if out_path:
-            server_mgr.start_record(out_path=out_path, delay=3)
+            server_mgr.start_record(out_path=out_path)
 
         win.show()
         return app.exec()
