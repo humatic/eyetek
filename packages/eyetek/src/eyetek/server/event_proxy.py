@@ -36,6 +36,7 @@ def unpack_event_message(msg_type, msg):
 def subscribe_events(
     zmq_mgr,
     socket_addr=None,
+    filters=None,
     camera_frame=False,
     face_result=False,
     pose_result=False,
@@ -49,28 +50,29 @@ def subscribe_events(
     if not isinstance(zmq_mgr, ZmqManager):
         raise TypeError('ZmqManager expected')
 
-    filters = []
-    if camera_frame:
-        filters.append(CAMERA_FRAME_EVENT)
-    if face_result:
-        filters.append(FACE_RESULT_EVENT)
-    if pose_result:
-        filters.append(POSE_RESULT_EVENT)
-    if raw_position:
-        filters.append(RAW_POSITION_EVENT)
-    if raw_gesture:
-        filters.append(RAW_GESTURE_EVENT)
-    if position:
-        filters.append(POSITION_EVENT)
-    if gesture:
-        filters.append(GESTURE_EVENT)
-    if dwell:
-        filters.append(DWELL_EVENT)
-    if target:
-        filters.append(TARGET_EVENT)
+    filters = set(filters or [])
 
+    if camera_frame:
+        filters.add(CAMERA_FRAME_EVENT)
+    if face_result:
+        filters.add(FACE_RESULT_EVENT)
+    if pose_result:
+        filters.add(POSE_RESULT_EVENT)
+    if raw_position:
+        filters.add(RAW_POSITION_EVENT)
+    if raw_gesture:
+        filters.add(RAW_GESTURE_EVENT)
+    if position:
+        filters.add(POSITION_EVENT)
+    if gesture:
+        filters.add(GESTURE_EVENT)
+    if dwell:
+        filters.add(DWELL_EVENT)
+    if target:
+        filters.add(TARGET_EVENT)
+
+    filters = list(filters) or b''  # subscribe all by default
     socket_addr = socket_addr or get_event_pub_addr()
-    filters = filters or b''  # subscribe all by default
     socket = zmq_mgr.subscribe(socket_addr, filters)
 
     return socket
