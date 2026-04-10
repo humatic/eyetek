@@ -150,9 +150,8 @@ def face_result_to_np(result, index=0):
     blendshapes = np.array([x.score for x in blendshapes], dtype=dtype)
     assert blendshapes.shape[:] == (52,)
 
-    transforms = result.facial_transformation_matrixes[index]
+    transforms = result.facial_transformation_matrixes[index].astype(dtype)
     assert transforms.shape[:] == (4, 4)
-    assert transforms.dtype == dtype
 
     return landmarks, blendshapes, transforms
 

@@ -27,7 +27,7 @@ from .addresses import (
     )
 from .api import threaded_web_server
 from .assets import get_base_model_path
-from .camera import CameraWorker
+from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
@@ -211,6 +211,9 @@ class ServerManager:
         self._instance = None
 
     def cleanup(self):
+
+        # TODO: don't use threadsafe locks here
+
         logger.debug('Cleaning up server manager')
         self.stop_calibrate()
         self.stop_record()
@@ -252,6 +255,9 @@ class ServerManager:
         # Update default settings with new kwargs
         new_kwargs = deepcopy(self._defaults)
         new_kwargs.update(log_queue=self._log_queue, **kwargs)
+
+        # TODO: remove this; allow cameras to be supplied via API
+        new_kwargs['cameras'] = list_opencv_cameras()
 
         # Instantiate and start server
         self._instance = ServerInstance(**new_kwargs)
@@ -355,26 +361,26 @@ def main():
 if __name__ == '__main__':
     from .api import get_api_client
 
-    host = 'http://localhost:8080'
+    host = 'http://192.168.1.19:8080'
     with get_api_client(host) as api:
 
         # response = api.get_status()
         # rich.print(response)
 
-        # response = api.get_platform_info()
-        # rich.print(response)
+        response = api.get_platform_info()
+        rich.print(response)
 
-        # response = api.list_cameras()
-        # rich.print(response)
+        response = api.list_cameras()
+        rich.print(response)
 
         # response = api.list_models()
         # rich.print(response)
 
         response = api.start_stream()
-
-        # response = api.start_record({})
-        # print(response)
-        # time.sleep(10)
-        # response = api.stop_record()
-        # time.sleep(2)
-        # response = api.stop_stream()
+        time.sleep(1)
+        response = api.start_record({})
+        print(response)
+        time.sleep(10)
+        response = api.stop_record()
+        time.sleep(2)
+        response = api.stop_stream()
