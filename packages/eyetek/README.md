@@ -119,7 +119,7 @@ ls -l /var/lib/apt/lists
 Once Python is installed, create your virtual environment with the new binary:
 
 ```bash
-~/.pyenv/versions/3.12.13/bin/python3 -m venv .venv
+~/.pyenv/versions/3.12.13/bin/python3 -m venv .venv --system-site-packages
 ```
 
 Warning: later versions of Mediapipe are not yet supported on the ARM64 Raspberry Pi 5 (ARM64). Hopefully wheels will eventually be published: https://github.com/google-ai-edge/mediapipe/issues/5965

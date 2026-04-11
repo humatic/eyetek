@@ -86,8 +86,9 @@ class ServerInstance(MultiprocMixin):
         self._inference_kwargs = inference_kwargs or dict(
             model_path=model_path)
         if not self._inference_kwargs.get('model_path'):
-            logger.warning(
-                'Model path not configured; using base model as fallback')
+            if self._enable_inference:
+                logger.warning(
+                    'Model path not configured; using base model as fallback')
             self._inference_kwargs['model_path'] = get_base_model_path()
 
         self._enable_video_broadcast = broadcast_video
