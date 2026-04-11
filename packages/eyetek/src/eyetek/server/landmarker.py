@@ -112,6 +112,13 @@ class CameraLandmarkers:
         # overall latency, face/ pose landmarker may drop the input images if
         # needed. In other words, it's not guaranteed to have output per input
         # image.
+
+        # -------------------------------------------------------------------#
+        # TODO: `detect_async` easily hangs on RPi5 (mediapipe 0.10.18),
+        # it would be better to replace it with synchronous `detect` and
+        # handle concurrency and backpressure with own threading solution.
+        # -------------------------------------------------------------------#
+
         if face_marker:
             face_marker.detect_async(*args)
         if pose_marker:
@@ -273,6 +280,7 @@ class LandmarkWorker(ZmqProcMethod):
 
                     # Pass frame to landmarkers
                     mp_frame = cv_to_mp(frame)
+                    # WARNING: this can hang; see TODO above
                     landmarkers.detect_async(cam_uid, mp_frame, frame_ts)
 
                 # Cleanup unused landmarkers after
