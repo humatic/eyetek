@@ -50,8 +50,13 @@ def subscribe_events(
     if not isinstance(zmq_mgr, ZmqManager):
         raise TypeError('ZmqManager expected')
 
-    filters = set(filters or [])
+    filters = filters or []
+    if isinstance(filters, bytes):
+        filters = [filters]
+    if not isinstance(filters, (list, tuple, set)):
+        raise TypeError('filters should be an iterable of byte strings')
 
+    filters = set(filters)
     if camera_frame:
         filters.add(CAMERA_FRAME_EVENT)
     if face_result:
