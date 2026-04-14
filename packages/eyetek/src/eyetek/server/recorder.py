@@ -45,20 +45,21 @@ def validate_out_path(out_path, exist_ok=False):
 
 
 def validate_handlers(handlers):
-    handlers = handlers or {}
 
-    exc = TypeError(
-        'Handlers object should be a dict mapping message types '
-        '(byte strings) to BaseRecordHandler subclasses')
-    if not isinstance(handlers, dict):
-        raise exc
-    for k, v in handlers.items():
-        if not isinstance(k, bytes):
-            raise exc
-        if not issubclass(v, BaseRecordHandler):
-            raise exc
+    # TODO: handle case where type->class mapping given explicitly
+    if not (
+        isinstance(handlers, (list, tuple)) and
+        all(issubclass(x, BaseRecordHandler) for x in handlers)
+    ):
+        raise TypeError('List of BaseRecordHandler subclasses expected')
 
-    return handlers
+    valid = []
+    for cls_ in handlers:
+        types = cls_.get_event_types()
+        for type_ in types:
+            valid.append((type_, cls_))
+
+    return valid
 
 
 class NumpyWriter:
@@ -96,6 +97,12 @@ class NumpyWriter:
 
 class BaseRecordHandler(ExitStackServer):
 
+    EVENT_TYPES = []
+
+    @classmethod
+    def get_event_types(cls):
+        return list(cls.EVENT_TYPES)
+
     def __init__(self, out_path, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.out_path = out_path
@@ -115,6 +122,12 @@ class BaseRecordHandler(ExitStackServer):
 
 
 class CameraRecordHandler(BaseRecordHandler):
+
+    EVENT_TYPES = [
+        CAMERA_FRAME_EVENT,
+        FACE_RESULT_EVENT,
+        POSE_RESULT_EVENT,
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -185,6 +198,8 @@ class CameraRecordHandler(BaseRecordHandler):
 
 class TargetRecordHandler(BaseRecordHandler):
 
+    EVENT_TYPES = [TARGET_EVENT]
+
     def __call__(self, msg_type, msg):
 
         # Unpack target message
@@ -209,7 +224,11 @@ class OutputRecorder(ZmqProcMethod):
     def __init__(self, *args, out_path=None, handlers=None, extra=None, **kwargs):  # noqa: E501
         super().__init__(*args, **kwargs)
         self._out_path = validate_out_path(out_path, exist_ok=True)
-        self._handlers = validate_handlers(handlers)
+        self._handlers = validate_handlers([
+            CameraRecordHandler,
+            TargetRecordHandler,
+            ])
+        self._handlers += validate_handlers(handlers or [])
         self._extra = extra
 
     def _save_record_info(self, path, record_uid):
@@ -226,20 +245,13 @@ class OutputRecorder(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         # Subscribe to events we want to record
-        extra_filters = list(self._handlers.keys())
-        socket = subscribe_events(
-            zmq_mgr,
-            filters=extra_filters,
-            camera_frame=True,
-            face_result=True,
-            pose_result=True,
-            # raw_position=False,
-            # raw_gesture=False,
-            # position=False,
-            # gesture=False,
-            # dwell=False,
-            target=True,
-            )
+        event_types, handler_classes = zip(*self._handlers)
+        event_types = set(event_types)
+        handler_classes = set(handler_classes)
+        socket = subscribe_events(zmq_mgr, filters=event_types)
+        logger.debug(
+            'Record handlers: %s',
+            ', '.join(c.__name__ for c in handler_classes))
 
         logger.info('Recording output to: %s', self._out_path)
         os.makedirs(self._out_path, exist_ok=True)
@@ -251,21 +263,11 @@ class OutputRecorder(ZmqProcMethod):
 
         with self.new_exit_stack():
 
-            # Init default message handlers
-            camera_handler = self.enter_context(
-                CameraRecordHandler(self._out_path))
-            target_handler = self.enter_context(
-                TargetRecordHandler(self._out_path))
-            handlers = {
-                CAMERA_FRAME_EVENT: camera_handler,
-                FACE_RESULT_EVENT: camera_handler,
-                POSE_RESULT_EVENT: camera_handler,
-                TARGET_EVENT: target_handler,
-                }
-
-            # Init any additional handlers provided externally
-            for type_, h_cls in self._handlers.items():
-                handlers[type_] = self.enter_context(h_cls(self._out_path))
+            # Init all handlers (core and plugins)
+            handlers = {type_: [] for type_ in event_types}
+            for type_, cls_ in self._handlers:
+                handlers[type_].append(
+                    self.enter_context(cls_(self._out_path)))
 
             # Enter event loop
             ready_triggered = False
@@ -281,4 +283,5 @@ class OutputRecorder(ZmqProcMethod):
 
                 parts = socket.recv_multipart()
                 msg_type = parts[0]
-                handlers[msg_type](*parts)
+                for h in handlers[msg_type]:
+                    h(*parts)

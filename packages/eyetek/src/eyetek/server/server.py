@@ -31,6 +31,7 @@ from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
+from .plugin import validate_plugins
 from .recorder import OutputRecorder, validate_out_path
 from .video_broadcast import VideoBroadcast
 
@@ -64,6 +65,7 @@ class ServerInstance(MultiprocMixin):
             landmark_kwargs=None,
             inference_kwargs=None,
             broadcast_video=False,
+            plugins=None,
             **kwargs,
             ):
 
@@ -93,6 +95,8 @@ class ServerInstance(MultiprocMixin):
 
         self._enable_video_broadcast = broadcast_video
         self._video_broadcast_ready_event = mp.Event()
+
+        self._plugins = validate_plugins(plugins) if plugins else []
 
         self._recorder_proc = None
         self._recorder_events = None
@@ -171,6 +175,12 @@ class ServerInstance(MultiprocMixin):
                 raise RuntimeError(
                     'Extra context for recording is not JSON serializable')
 
+        # Get record handlers from plugins, if any
+        handlers = []
+        for plugin_cls in self._plugins:
+            plugin = plugin_cls()
+            handlers += plugin.get_record_handlers()
+
         # Kick off new OutputRecorder with its own stop event for greater
         # control (e.g. we can start/stop stream recording multiple times)
         events = RecorderEvents(mp.Event(), mp.Event())
@@ -179,6 +189,7 @@ class ServerInstance(MultiprocMixin):
             stop_event=events.stop_event,
             ready_event=events.ready_event,
             out_path=out_path,
+            handlers=handlers,
             extra=extra,
             )
         self._recorder_events = events
