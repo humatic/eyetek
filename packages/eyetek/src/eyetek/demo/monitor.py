@@ -27,6 +27,7 @@ from eyetek.server.addresses import validate_video_broadcast_addr
 from eyetek.server.camera import CameraFrameServer, list_opencv_cameras
 from eyetek.server.landmarker import LandmarkDataServer
 from eyetek.server.messages import CameraFrameHeader, LandmarkResultHeader
+from eyetek.server.plugin import validate_plugins
 from eyetek.server.recorder import validate_out_path
 from eyetek.server.server import ServerMixin
 
@@ -292,6 +293,10 @@ class MonitorProgram(ServerMixin, MainProgram):
             type=int,
             help='maximum number of camera streams to display')
         parser.add_argument(
+            '--plugins',
+            type=str,
+            help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
+        parser.add_argument(
             '--remote',
             type=str,
             help='additional remote hosts to monitor (comma-separated list of IP addresses)')  # noqa: E501
@@ -340,6 +345,14 @@ class MonitorProgram(ServerMixin, MainProgram):
             except OSError as e:
                 raise BadInput(e)
 
+        # Validate server plugins
+        plugins = args.plugins
+        if plugins:
+            try:
+                plugins = validate_plugins(plugins)
+            except OSError as e:
+                raise BadInput(e)
+
         # Validate remote hosts
         video_addr = None
         if args.remote:
@@ -357,6 +370,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             # landmark_kwargs=
             # inference_kwargs=
             broadcast_video=True,
+            plugins=plugins,
             )
         server_mgr.start_stream()
 
