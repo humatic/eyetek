@@ -26,9 +26,10 @@ from PySide6.QtWidgets import (
     QWidget,
     )
 
-from eyetek.common import MainProgram
+from eyetek.common import MainProgram, BadInput
 from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.server import ServerMixin
+from eyetek.server.plugin import validate_plugins
 
 from . import __version__
 from .apps import (
@@ -1185,6 +1186,10 @@ class DemoProgram(ServerMixin, MainProgram):
             action='store_true',
             help='enable advanced features')
         parser.add_argument(
+            '--plugins',
+            type=str,
+            help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
+        parser.add_argument(
             '-v', '--verbose',
             action='store_true',
             help='enable verbose output')
@@ -1197,6 +1202,14 @@ class DemoProgram(ServerMixin, MainProgram):
         # Assert single instance of server running
         self.single_instance()
 
+        # Validate server plugins
+        plugins = args.plugins
+        if plugins:
+            try:
+                plugins = validate_plugins(plugins)
+            except OSError as e:
+                raise BadInput(e)
+
         server_mgr = self.init_server_manager(
             public=True,
             # cameras=,
@@ -1204,6 +1217,7 @@ class DemoProgram(ServerMixin, MainProgram):
             # landmark_kwargs=
             # inference_kwargs=
             broadcast_video=True,
+            plugins=plugins,
             )
 
         signal.signal(signal.SIGINT, sigint_handler)
