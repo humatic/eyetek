@@ -733,6 +733,8 @@ class GestureRecordConfigScreen(BaseConfigScreen):
         return {
             'repeat': self.repeat.value(),
             'gesture_mode': self.gest_mode.currentText(),
+            'pause_dur': self.pause_dur.value(),
+            'gest_dur': self.gest_dur.value(),
             'fullscreen': self._text2bool(self.fullscreen.currentText()),
             'camera': self.get_camera_info(),
             }
@@ -755,6 +757,20 @@ class GestureRecordConfigScreen(BaseConfigScreen):
         gest_mode.setCurrentText(GestureRecordingApp.DEFAULT_GESTURE_MODE)
         self.gest_mode = gest_mode
 
+        gest_dur = QDoubleSpinBox()
+        gest_dur.setRange(0.1, 60)
+        gest_dur.setSingleStep(0.1)
+        gest_dur.setDecimals(1)
+        gest_dur.setValue(GestureRecordingApp.DEFAULT_GEST_DUR)
+        self.gest_dur = gest_dur
+
+        pause_dur = QDoubleSpinBox()
+        pause_dur.setRange(0.1, 60)
+        pause_dur.setSingleStep(0.1)
+        pause_dur.setDecimals(1)
+        pause_dur.setValue(GestureRecordingApp.DEFAULT_PAUSE_DUR)
+        self.pause_dur = pause_dur
+
         self.fullscreen = _get_fullscreen_combobox()
 
         layout = QFormLayout()
@@ -762,6 +778,8 @@ class GestureRecordConfigScreen(BaseConfigScreen):
         if self.is_advanced_view:
             layout.addRow('Repeat:', repeat)
             layout.addRow('Mode:', gest_mode)
+            layout.addRow('Transit time (s):', gest_dur)
+            layout.addRow('Pause time (s):', pause_dur)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 

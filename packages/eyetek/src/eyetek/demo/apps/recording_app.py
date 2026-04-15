@@ -323,11 +323,15 @@ class GestureRecordingApp(BaseRecordingApp):
 
     GESTURE_MODES = ['right', 'left', 'up', 'down']
     DEFAULT_GESTURE_MODE = 'right'
+    DEFAULT_PAUSE_DUR = 2
+    DEFAULT_GEST_DUR = 1.5
 
     def __init__(
             self,
             *args,
             gesture_mode=DEFAULT_GESTURE_MODE,
+            pause_dur=DEFAULT_PAUSE_DUR,
+            gest_dur=DEFAULT_GEST_DUR,
             **kwargs
             ):
         super().__init__(*args, **kwargs)
@@ -337,16 +341,20 @@ class GestureRecordingApp(BaseRecordingApp):
         self.target_border_pen = QPen(QBrush(self.color1), 4)
         self.target_fill_brush = QBrush(self.color2)
 
+        self._target_text_artist = CenteredTextArtist(size=48, bold=True)
+        self._target_size = 64
+
         assert gesture_mode in self.GESTURE_MODES
         self.gesture_mode = gesture_mode
+        self.pause_dur = pause_dur
+        self.gest_dur = gest_dur
 
         self.settings_dict.update(
             repeat=self.target_repeat,
             duration=self.gesture_mode,
+            pause_dur=self.pause_dur,
+            gest_dur=self.gest_dur,
             )
-
-        self._target_text_artist = CenteredTextArtist(size=48, bold=True)
-        self._target_size = 64
 
         self._period_start = None
 
@@ -368,8 +376,8 @@ class GestureRecordingApp(BaseRecordingApp):
                 self.render_acquiring_camera(widget, painter)
                 return
 
-        pause_dur = 2
-        gest_dur = 1.5
+        pause_dur = self.pause_dur
+        gest_dur = self.gest_dur
         period = pause_dur + gest_dur
 
         targ_text = ''
