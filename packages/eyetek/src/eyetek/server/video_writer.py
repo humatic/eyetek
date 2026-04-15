@@ -3,6 +3,7 @@ import logging
 import numpy as np
 import os
 # import rich
+import subprocess
 
 from tempfile import TemporaryDirectory
 
@@ -17,7 +18,7 @@ def get_cv_video_writer(path, fps, width, height, fourcc):
     return cv.VideoWriter(path, fourcc, fps, (width, height))
 
 
-def rewrite_video(src_path, writer):
+def cv_rewrite_video(src_path, writer):
     assert isinstance(src_path, str)
     assert isinstance(writer, cv.VideoWriter)
     cap = cv.VideoCapture(src_path)
@@ -29,6 +30,41 @@ def rewrite_video(src_path, writer):
             writer.write(frame)
     finally:
         cap.release()
+
+
+def count_frames(src_path):
+    i = 0
+    cap = cv.VideoCapture(src_path)
+    try:
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            i += 1
+    finally:
+        cap.release()
+    return i
+
+
+def ffmpeg_change_fps(src_path, out_path, fps):
+    if not src_path.endswith('.mp4'):
+        logger.warning('not MP4')
+    cmd = [
+        "ffmpeg",
+        "-y",  # overwrite output without prompting
+        "-i", src_path,
+        "-c", "copy",
+        "-bsf:v", f"setts=pts=N/({fps}*TB)",
+        out_path
+    ]
+    result = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True
+        )
+    if result.returncode != 0:
+        raise RuntimeError("FFmpeg command failed: %s" % result.stderr)
 
 
 class VideoWriter:
@@ -106,52 +142,35 @@ class StreamingVideoWriter(VideoWriter):
         self._ts_arr = []
         self._tmp_dir = None
 
-        # Min frames required to estimate true fps and auto-rewrite video file
-        self._rewrite_thresh = rewrite_thresh or 200
-        self._rewritten = False
-
     def __enter__(self):
         self._tmp_dir = TemporaryDirectory()
         return super().__enter__()
 
     def __exit__(self, *args):
-        if self._is_rewritable():
-            self._rewrite()
         super().__exit__(*args)
+        self._rewrite_fps()
         self._tmp_dir.cleanup()
         self._tmp_dir = None
 
     def estimate_fps(self):
         if len(self._ts_arr) < 2:
             raise RuntimeError('Two or more timesteps required')
-        # Find mean of time deltas between frames (in ms).
-        # Note: Using median instead of mean to remove outliers might seem
-        # intuitive, but it will also likely cause the total length of the
-        # video to be off. This matters most when recording synchronous
-        # videos that are intended to line up (e.g. for later editing).
-        td = np.mean(np.diff(self._ts_arr))
+        # Find median of time deltas between frames (in ms)
+        td = np.median(np.diff(self._ts_arr))
         return 1000 / td  # frames per second
 
     def _get_tmp_video_path(self):
         if not self._tmp_dir:
             raise RuntimeError('Temporary directory not ready')
-        return os.path.join(self._tmp_dir.name, 'video.mkv')
-
-    def _is_rewritable(self):
-        return (not self._rewritten) and os.path.isfile(self._get_tmp_video_path())  # noqa: E501
+        file_name = os.path.basename(self._out_path)
+        return os.path.join(self._tmp_dir.name, file_name)
 
     def _init_writer(self, default=False):
         assert self._width and self._height and self._fps
-        if default:
-            return super()._init_writer()
-        else:
-            # This is the first time writing to file where we don't know the
-            # true FPS yet. So write to a temp file using a lossless format.
-            fourcc = 'FFV1'
-            path = self._get_tmp_video_path()
-            logger.debug('Temporary video for initial streaming: %s', path)
-            return get_cv_video_writer(
-                path, self._fps, self._width, self._height, fourcc)
+        path = self._get_tmp_video_path()
+        logger.debug('Temporary video for initial streaming: %s', path)
+        return get_cv_video_writer(
+            path, self._fps, self._width, self._height, self._fourcc)
 
     def write(self, frame, header):
 
@@ -165,31 +184,22 @@ class StreamingVideoWriter(VideoWriter):
         self._ts_arr.append(header.timestamp)
         # print('true FPS:', self.estimate_fps())
 
-        # Auto-rewrite if minimum requirements met
-        if self._is_rewritable() and len(self._ts_arr) >= self._rewrite_thresh:
-            self._rewrite()
-
-    def _rewrite(self):
+    def _rewrite_fps(self):
 
         # Use lossless temporary video as source
         tmp_path = self._get_tmp_video_path()
         assert os.path.isfile(tmp_path)
 
         # Estimate a better FPS
+        fps = self._fps
         if len(self._ts_arr) >= 2:
-            self._fps = self.estimate_fps()
+            fps = self.estimate_fps()
 
-        # Replace temporary writer with the default writer
-        if self._writer:
-            self._writer.release()
-        self._writer = self._init_writer(default=True)
-
-        # Rewrite old video using new settings
+        # Rewrite old video using new FPS
         logger.debug(
             'Rewriting streamed video file "%s" with FPS=%0.2f',
-            os.path.basename(self._out_path), self._fps)
-        rewrite_video(tmp_path, self._writer)
-        self._rewritten = True
+            os.path.basename(self._out_path), fps)
+        ffmpeg_change_fps(tmp_path, self._out_path, fps)
 
-        # Delete temp file
-        os.remove(tmp_path)
+        # Sanity check: ensure identical numbers of frames
+        assert count_frames(tmp_path) == count_frames(self._out_path)
