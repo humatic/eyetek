@@ -351,7 +351,7 @@ class GestureRecordingApp(BaseRecordingApp):
 
         self.settings_dict.update(
             repeat=self.target_repeat,
-            duration=self.gesture_mode,
+            mode=self.gesture_mode,
             pause_dur=self.pause_dur,
             gest_dur=self.gest_dur,
             )
