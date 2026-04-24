@@ -21,6 +21,7 @@ DEFAULT_THROTTLED = [
     'numba',
     'matplotlib',
     'zmq.auth',
+    'pydub',
     ]
 
 
