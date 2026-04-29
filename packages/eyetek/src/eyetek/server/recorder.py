@@ -41,7 +41,7 @@ def validate_out_path(out_path, exist_ok=False):
         if not os.path.isdir(parent):
             raise OSError(f'Parent directory must exist: {parent}')
 
-    return out_path
+    return path
 
 
 def validate_handlers(handlers):
