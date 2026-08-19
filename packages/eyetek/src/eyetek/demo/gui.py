@@ -153,6 +153,10 @@ class BaseScreen(QWidget):
     def is_advanced_view(self):
         return self.main_window.advanced
 
+    @property
+    def is_record_only_view(self):
+        return self.main_window.record_only
+
     def change_screen_func(self, screen_name):
         def func():
             self.main_window.change_screen(screen_name)
@@ -210,7 +214,10 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
 
         # Exclude buttons if simplified view
         exclude = []
-        if not self.is_advanced_view:
+        if self.is_record_only_view:
+            button_args = [
+                tup for tup in button_args if tup[1] == 'record_config']
+        elif not self.is_advanced_view:
             exclude = ['cursor_config', 'grid_config', 'record_config']
             button_args = list(
                 filter(lambda tup: tup[1] not in exclude, button_args))
@@ -985,7 +992,13 @@ class AppScreen(BaseScreen):
 
 class MainWindow(QMainWindow):
 
-    def __init__(self, server_mgr, advanced=True, init_screen=None):
+    def __init__(
+            self,
+            server_mgr,
+            advanced=True,
+            record_only=False,
+            init_screen=None,
+            ):
         super().__init__()
 
         self._server_mgr = server_mgr  # ServerManager
@@ -993,6 +1006,7 @@ class MainWindow(QMainWindow):
         if init_screen:
             advanced = True
         self.advanced = advanced
+        self.record_only = record_only
 
         self.setWindowTitle(f'Eyetek {__version__} (EXPERIMENTAL)')
         min_w, min_h = 800, 600
@@ -1204,6 +1218,10 @@ class DemoProgram(ServerMixin, MainProgram):
             action='store_true',
             help='enable advanced features')
         parser.add_argument(
+            '--record-only',
+            action='store_true',
+            help='disable all features except for recording')
+        parser.add_argument(
             '--plugins',
             type=str,
             help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
@@ -1240,7 +1258,8 @@ class DemoProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
-        win = MainWindow(server_mgr, advanced=args.advanced)
+        win = MainWindow(
+            server_mgr, advanced=args.advanced, record_only=args.record_only)
         win.resize(800, 400)
 
         win.show()
