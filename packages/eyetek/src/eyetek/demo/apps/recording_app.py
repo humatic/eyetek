@@ -51,10 +51,12 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
             self,
             *args,
             countdown=DEFAULT_COUNTDOWN,
+            auto_save_records=False,
             **kwargs
             ):
         kwargs['cam_kwargs'] = dict(face=True, pose=True, auto_clear=False)
         super().__init__(*args, **kwargs)
+        self.auto_save_records = auto_save_records
 
         self.countdown = max(0, int(countdown))
 
@@ -108,18 +110,19 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
             time.sleep(50)
 
         # Open a file dialog
-        out_path = self.get_out_path()
-        init_name = os.path.basename(out_path)
-        init_path = str(pathlib.Path.home() / init_name)
-        new_path, _ = QFileDialog.getSaveFileName(
-            self.main_window, 'Save File', init_path)
+        if not self.auto_save_records:
+            out_path = self.get_out_path()
+            init_name = os.path.basename(out_path)
+            init_path = str(pathlib.Path.home() / init_name)
+            new_path, _ = QFileDialog.getSaveFileName(
+                self.main_window, 'Save File', init_path)
 
-        # Move output results
-        if new_path:
-            try:
-                shutil.move(out_path, new_path)
-            except OSError as e:
-                logger.error(e)
+            # Move output results
+            if new_path:
+                try:
+                    shutil.move(out_path, new_path)
+                except OSError as e:
+                    logger.error(e)
 
         # Go to home screen
         self.main_window.goto_home_screen()

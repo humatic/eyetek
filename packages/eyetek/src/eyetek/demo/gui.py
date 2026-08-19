@@ -157,6 +157,10 @@ class BaseScreen(QWidget):
     def is_record_only_view(self):
         return self.main_window.record_only
 
+    @property
+    def should_auto_save_records(self):
+        return self.main_window.auto_save_records
+
     def change_screen_func(self, screen_name):
         def func():
             self.main_window.change_screen(screen_name)
@@ -629,7 +633,11 @@ class RecordConfigScreen(BaseConfigScreen):
         settings = self.get_settings()
         locs = settings.pop('locs')
         return RecordingApp(
-            self.main_window, rows=locs[1], cols=locs[0], **settings)
+            self.main_window,
+            rows=locs[1],
+            cols=locs[0],
+            auto_save_records=self.should_auto_save_records,
+            **settings)
 
     def get_settings_layout(self, **defaults):
 
@@ -698,7 +706,9 @@ class CycleRecordConfigScreen(BaseConfigScreen):
     def get_app_instance(self):
         settings = self.get_settings()
         return CycleRecordingApp(
-            self.main_window, **settings)
+            self.main_window,
+            auto_save_records=self.should_auto_save_records,
+            **settings)
 
     def get_settings_layout(self, **defaults):
 
@@ -749,7 +759,9 @@ class GestureRecordConfigScreen(BaseConfigScreen):
     def get_app_instance(self):
         settings = self.get_settings()
         return GestureRecordingApp(
-            self.main_window, **settings)
+            self.main_window,
+            auto_save_records=self.should_auto_save_records,
+            **settings)
 
     def get_settings_layout(self, **defaults):
 
@@ -997,6 +1009,7 @@ class MainWindow(QMainWindow):
             server_mgr,
             advanced=True,
             record_only=False,
+            auto_save_records=False,
             init_screen=None,
             ):
         super().__init__()
@@ -1007,6 +1020,7 @@ class MainWindow(QMainWindow):
             advanced = True
         self.advanced = advanced
         self.record_only = record_only
+        self.auto_save_records = auto_save_records
 
         self.setWindowTitle(f'Eyetek {__version__} (EXPERIMENTAL)')
         min_w, min_h = 800, 600
@@ -1222,6 +1236,10 @@ class DemoProgram(ServerMixin, MainProgram):
             action='store_true',
             help='disable all features except for recording')
         parser.add_argument(
+            '--auto-save-records',
+            action='store_true',
+            help='save recorded data to app directory without prompting')
+        parser.add_argument(
             '--plugins',
             type=str,
             help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
@@ -1259,7 +1277,11 @@ class DemoProgram(ServerMixin, MainProgram):
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
         win = MainWindow(
-            server_mgr, advanced=args.advanced, record_only=args.record_only)
+            server_mgr,
+            advanced=args.advanced,
+            record_only=args.record_only,
+            auto_save_records=args.auto_save_records,
+            )
         win.resize(800, 400)
 
         win.show()
