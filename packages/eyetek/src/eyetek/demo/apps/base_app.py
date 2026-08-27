@@ -1,3 +1,4 @@
+import logging
 import multiprocessing as mp
 # import queue
 import rich
@@ -11,6 +12,9 @@ from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model
+
+
+logger = logging.getLogger(__name__)
 
 
 class BaseApp(SignalBridgeMixin, QObject):
@@ -36,7 +40,7 @@ class BaseApp(SignalBridgeMixin, QObject):
         # Find latest calibrated model
         model_path = model_path or find_latest_calib_model()
         if not model_path:
-            raise RuntimeError('No available model')
+            logger.warning('No available model')
         self._model_path = model_path
 
         self._pos_recency = 0
