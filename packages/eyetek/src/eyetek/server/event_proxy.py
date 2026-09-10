@@ -12,8 +12,7 @@ RAW_POSITION_EVENT = b'\x04'
 RAW_GESTURE_EVENT = b'\x05'
 POSITION_EVENT = b'\x06'
 GESTURE_EVENT = b'\x07'
-DWELL_EVENT = b'\x08'
-TARGET_EVENT = b'\x09'
+TARGET_EVENT = b'\x08'
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -24,7 +23,6 @@ _MSG_TYPE_TO_MSG_CLS = {
     RAW_GESTURE_EVENT: messages.RawGesture,
     POSITION_EVENT: messages.FilteredPosition,
     GESTURE_EVENT: messages.FilteredGesture,
-    DWELL_EVENT: messages.DwellEvent,
     TARGET_EVENT: messages.TargetEvent,
     }
 
@@ -44,7 +42,6 @@ def subscribe_events(
     raw_gesture=False,
     position=False,
     gesture=False,
-    dwell=False,
     target=False,
 ):
     if not isinstance(zmq_mgr, ZmqManager):
@@ -71,8 +68,6 @@ def subscribe_events(
         filters.add(POSITION_EVENT)
     if gesture:
         filters.add(GESTURE_EVENT)
-    if dwell:
-        filters.add(DWELL_EVENT)
     if target:
         filters.add(TARGET_EVENT)
 

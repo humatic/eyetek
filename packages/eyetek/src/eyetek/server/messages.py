@@ -232,21 +232,25 @@ class RawPosition(BaseMessage):
 @dataclass
 class FilteredPosition(BaseMessage):
 
-    timestamp: int
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
     coord: tuple[float, float]
+    dwell_uid: int  # timestamp that uniquely identifies a single dwell event
+    dwell_act: float
 
     # timestamp (8)
     # x (4)
     # y (4)
-    PACK_FORMAT = '<Qff'
+    # uid (8)
+    # act (4)
+    PACK_FORMAT = '<QffQf'
 
     def get_pack_args(self):
-        return (self.timestamp, *self.coord)
+        return (self.timestamp, *self.coord, self.dwell_uid, self.dwell_act)
 
     @classmethod
     def unpack(cls, buf):
         args = cls._unpack(buf)
-        return cls(args[0], args[1:])
+        return cls(args[0], args[1:3], *args[3:])
 
 
 @dataclass
@@ -284,41 +288,6 @@ class RawGesture(BaseMessage):
 class FilteredGesture(BaseMessage):
 
     pass  # TODO
-
-
-@dataclass
-class DwellEvent(BaseMessage):
-
-    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-    uid: int        # timestamp that uniquely identifies a single dwell event
-    coord: tuple[float, float]
-    error: float
-    act: float
-    n: int
-
-    # timestamp (8)
-    # uid (8)
-    # x (4)
-    # y (4)
-    # error (4)
-    # act (4)
-    # n (4)
-    PACK_FORMAT = '<QQffffL'
-
-    def get_pack_args(self):
-        return (
-            self.timestamp,
-            self.uid,
-            *self.coord,
-            self.error,
-            self.act,
-            self.n,
-            )
-
-    @classmethod
-    def unpack(cls, buf):
-        args = cls._unpack(buf)
-        return cls(*args[:2], args[2:4], *args[4:])
 
 
 @dataclass

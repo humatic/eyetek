@@ -1,14 +1,18 @@
 import logging
 import numpy as np
+import rich  # noqa: F401
 # import time
 import torch
+# import typing
 
 from collections import deque
+from dataclasses import dataclass
 from scipy.special import softmax
 
 from eyetek.common import ZmqProcMethod
 
 from .addresses import get_event_sink_addr
+from .dwell import DwellFilter
 from .event_proxy import (
     RAW_POSITION_EVENT,
     RAW_GESTURE_EVENT,
@@ -31,64 +35,6 @@ from .model import load_model
 logger = logging.getLogger(__name__)
 
 
-class SmoothCoords:
-
-    def __init__(self, alpha=0.3, win_len=15):
-        if alpha <= 0:
-            raise ValueError('alpha must be strictly positive')
-        self._alpha = alpha  # higher alpha results in more smoothing
-        self._window = deque(maxlen=win_len)
-        self._max_ts_ms = 0  # milliseconds, int
-        self._max_ts = 0     # seconds, float
-
-    def __call__(self, coord, timestamp_ms, variance):
-        assert isinstance(coord, (tuple, list))
-        assert isinstance(timestamp_ms, int)
-        assert isinstance(variance, (float, int))
-
-        # Convert millisecond timestamp to seconds
-        ts = timestamp_ms / 1000
-
-        # Track most recent timestamp
-        if self._max_ts < ts:
-            self._max_ts = ts
-            self._max_ts_ms = timestamp_ms
-
-        # Invert the variance
-        if variance <= 0:
-            raise ValueError('Variance must be strictly positive')
-        iv = 1 / variance
-
-        # Append new data to window
-        self._window.append((coord, ts, iv))
-
-        # Get window as numpy arrays
-        C, ts_arr, iv_arr = zip(*self._window)
-        C = np.array(C)
-        ts_arr = np.array(ts_arr)
-        iv_arr = np.array(iv_arr)
-
-        # Obtain coefficients for weighted mean by taking softmax of all
-        # negative time deltas (relative to most recent time). Weights add
-        # up to one and more recent coordinates will have higher weights.
-        # Use in-place operations where possible.
-        ts_arr -= self._max_ts
-        ts_arr /= self._alpha
-        w = softmax(ts_arr)
-
-        # Multiply weights by inverse variance. This allows us to scale the
-        # custom time-based weights by the inference precision. Use in-place
-        # operations where possible.
-        # iv_arr /= iv_arr.sum()  # redundant, so commenting out
-        w *= iv_arr
-        w /= w.sum()
-
-        # Compute weighted mean
-        mean = w @ C
-
-        return mean, self._max_ts_ms
-
-
 def _validate_weights(weights):
     if not (isinstance(weights, (list, tuple)) and len(weights) == 3):
         raise ValueError('Weights must be a 3-tuple')
@@ -101,55 +47,282 @@ def _validate_weights(weights):
     return weights
 
 
-class Aggregator:
+class EWMA:
+
+    """Exponentially weighted moving average."""
+
+    def __init__(self, alpha):
+        if not (0 < alpha < 1):
+            raise ValueError('alpha must be between 0 and 1')
+        self.alpha = alpha
+        self.value = None
+
+    def __call__(self, value):
+        if self.value is None:
+            self.value = value
+        else:
+            self.value = self.alpha * value + (1 - self.alpha) * self.value
+        return self.value
+
+
+@dataclass
+class FilterWindowItem:
+    timestamp: int
+    combined: tuple[float]
+    average: tuple[float] = None
+
+
+class RawPositionFilter:
+
+    """
+    Smooth coordinates and estimate residual variance from stream of
+    coordinate data coming from single camera.
+    """
 
     def __init__(
             self,
-            weights=None,
-            smooth_kwargs=None,
+            src_bias=None,
+            alpha=0.3,
+            win_len=15,
+            ts_cutoff=1000,
+            resid_alpha=0.3,
             ):
+        if alpha <= 0:
+            raise ValueError('alpha must be strictly positive')
+        self._alpha = alpha  # higher alpha results in more smoothing
+        self._window = deque(maxlen=win_len)
+        self._ts_cutoff = ts_cutoff  # milliseconds
+        self._resid_ewma = EWMA(resid_alpha)
 
         # Weights for left eye, right eye, and head
-        weights = (1, 1, 1)  # equally weighted by default
-        self._weights = _validate_weights(weights)
-        logger.debug(
-            'Aggregator weights: l=%0.3f r=%0.3f h=%0.3f', *self._weights)
+        src_bias = src_bias or (1, 1, 1)  # equally weighted by default
+        self._src_bias = _validate_weights(src_bias)
 
-        # Position smoothing
-        self._smooth = None
-        if smooth_kwargs is not False:
-            self._smooth = SmoothCoords(**(smooth_kwargs or {}))
-
-    def _combine_coord(self, raw_pos):
+    def _combine_sources(self, raw_pos):
         xl, yl = raw_pos.eye_l.screen
         xr, yr = raw_pos.eye_r.screen
         xh, yh = raw_pos.head.screen
-        wl, wr, wh = self._weights
+        wl, wr, wh = self._src_bias
         x = wl*xl + wr*xr + wh*xh
         y = wl*yl + wr*yr + wh*yh
         return x, y
 
-    def proc_raw_pos(self, socket, raw_pos):
+    def __call__(self, raw_pos: RawPosition):
 
-        # Extract and combine unfiltered eye and head coordinates
-        coord = self._combine_coord(raw_pos)
-        ts = raw_pos.timestamp
+        # Combine coords from eyes and head
+        timestamp = raw_pos.timestamp
+        combined = self._combine_sources(raw_pos)
+
+        # Append latest data to rolling window
+        win_item = FilterWindowItem(timestamp, combined)
+        self._window.append(win_item)
+
+        # Filter out stale samples from window
+        min_ts = timestamp - self._ts_cutoff
+        window = [x for x in self._window if min_ts <= x.timestamp]
+
+        # Split window into numpy arrays
+        ts_arr = np.array([x.timestamp for x in window], dtype=float)
+        coord_arr = np.array([x.combined for x in window], dtype=float)
+
+        # Obtain coefficients for weighted mean by taking softmax of all
+        # negative time deltas (relative to most recent time). Weights add
+        # up to one and more recent coordinates will have higher weights.
+        # Use in-place operations where possible.
+        ts_arr -= ts_arr.max()
+        ts_arr /= self._alpha
+        w = softmax(ts_arr)
+
+        # Compute weighted mean
+        average = w @ coord_arr
+        win_item.average = average
+        avg_arr = np.array([x.average for x in window], dtype=float)
+
+        # Compute and smooth residual variance
+        resid = np.mean((coord_arr - avg_arr)**2, axis=0)
+        resid = self._resid_ewma(resid)
+
+        return average, resid
+
+
+def fuse_coords(
+    ts_arr: np.ndarray,
+    coord: np.ndarray,
+    resid: np.ndarray,
+    recency_tau_ms: float = 250.0,
+    min_variance: float = 1e-6,
+):
+    """
+    Fuse already-smoothed coordinate estimates from multiple streams.
+
+    Parameters
+    ----------
+    ts_arr : (N,)
+        Age of each sample relative to the most recent sample, in ms.
+        0 = most recent.
+
+    coord : (N, 2)
+        Smoothed [x, y] coordinate for each stream/sample.
+
+    resid : (N, 2)
+        Residual variance [var_x, var_y] for each coordinate.
+
+    recency_tau_ms : float
+        Time constant for exponential recency weighting.
+        Weight contribution falls as exp(-age / tau).
+
+    min_variance : float
+        Lower bound on variance to prevent a near-zero variance
+        from completely dominating the fusion.
+
+    Returns
+    -------
+    fused : (2,)
+        Fused [x, y] coordinate.
+
+    fused_var : (2,)
+        Estimated variance of the fused x/y coordinates.
+
+    weights : (N, 2)
+        Final normalized weight assigned to each input for x/y.
+    """
+
+    ts_arr = np.asarray(ts_arr, dtype=float)
+    coord = np.asarray(coord, dtype=float)
+    resid = np.asarray(resid, dtype=float)
+
+    if ts_arr.ndim != 1:
+        raise ValueError("ts_arr must be 1D")
+
+    if coord.shape != (len(ts_arr), 2):
+        raise ValueError("coord must have shape (N, 2)")
+
+    if resid.shape != (len(ts_arr), 2):
+        raise ValueError("resid must have shape (N, 2)")
+
+    # Age-based recency weight
+    ts_arr = ts_arr - ts_arr.max()
+    recency = np.exp(ts_arr / recency_tau_ms)
+
+    # Precision = inverse variance.
+    variance = np.maximum(resid, min_variance)
+    precision = 1.0 / variance
+
+    # Combined weight: precision × recency.
+    weights = precision * recency[:, None]
+
+    # Ignore invalid rows.
+    # valid = (
+    #     np.isfinite(ts_arr)
+    #     & np.isfinite(coord).all(axis=1)
+    #     & np.isfinite(resid).all(axis=1)
+    #     & (resid >= 0).all(axis=1)
+    # )
+    # weights[~valid] = 0.0
+
+    weight_sum = weights.sum(axis=0)
+    assert len(weight_sum) == 2
+
+    if np.any(weight_sum <= 0):
+        raise ValueError("No valid samples available for fusion")
+
+    # Normalize weights independently for x/y.
+    weights /= weight_sum
+
+    # Weighted coordinate.
+    fused = np.sum(weights * coord, axis=0)
+
+    # Variance of precision-weighted independent measurements.
+    fused_var = 1.0 / weight_sum
+
+    return fused, fused_var, weights
+
+
+class RawPositionAggregator:
+
+    def __init__(
+            self,
+            raw_pos_kwargs=None,
+            dwell_kwargs=None,
+            fuse_kwargs=None,
+            ):
+        self._raw_pos_kwargs = raw_pos_kwargs or {}
+        self._fuse_kwargs = fuse_kwargs or {}
+        self._filters = {}  # camera uid -> pos and dwell filters
+        self._latest = {}  # camera uid -> most recent results
+
+        # Dwell filter to be applied to fused coordinates
+        self._filter_dwell = None
+        if dwell_kwargs is not False:
+            self._filter_dwell = DwellFilter(**(dwell_kwargs or {}))
+
+    def __call__(self, raw_pos):
+        return self.proc_raw_pos(raw_pos)
+
+    def _init_filter(self):
+        return RawPositionFilter(**self._raw_pos_kwargs)
+
+    def _get_filter(self, camera):
+        assert isinstance(camera, str)
+        f = self._filters.get(camera, None)
+        if f is None:
+            f = self._init_filter()
+            self._filters[camera] = f
+        return f
+
+    def fuse_coords(self, ts_arr, coord_arr, resid_arr):
+        if len(ts_arr) >= 2:
+            fused, _, _ = fuse_coords(
+                ts_arr,
+                coord_arr,
+                resid_arr,
+                **self._fuse_kwargs,
+                )
+        else:
+            fused = coord_arr.squeeze(0)
+
+        assert fused.shape[:] == (2,)
+
+        return fused
+
+    def proc_raw_pos(self, raw_pos):
+
+        # Compute and track filtered coord per-camera
+        camera = raw_pos.camera
+        filter_pos = self._get_filter(camera)
+        coord, resid = filter_pos(raw_pos)
+        self._latest[camera] = (raw_pos.timestamp, coord, resid)
+
+        # Gather latest coords from all sources into numpy arrays
+        ts_arr, coord_arr, resid_arr = zip(*self._latest.values())
+        ts_arr = np.array(ts_arr, dtype=float)
+        coord_arr = np.array(coord_arr, dtype=float)
+        resid_arr = np.array(resid_arr, dtype=float)
 
         # Fuse coordinates from all cameras over time
-        if self._smooth:
-            # TODO: obtain a per-camera estimate of variance
-            coord, ts = self._smooth(coord, ts, 1)
+        fused = self.fuse_coords(ts_arr, coord_arr, resid_arr).tolist()
+        timestamp_ms = int(ts_arr.max())
 
-        # Publish final result
-        msg = FilteredPosition(ts, coord)
-        socket.send_multipart([POSITION_EVENT, msg.pack()])
+        dwell_uid = 0
+        dwell_act = 0
+        if self._filter_dwell:
+            dwell = self._filter_dwell(fused, timestamp_ms)
+            dwell_uid = dwell.uid or 0
+            dwell_act = dwell.act
+
+        return FilteredPosition(
+            timestamp=timestamp_ms,
+            coord=fused,
+            dwell_uid=dwell_uid,
+            dwell_act=dwell_act,
+            )
 
 
 class FilterWorker(ZmqProcMethod):
 
-    def __init__(self, *args, aggregator=None, **kwargs):
+    def __init__(self, *args, raw_pos_agg=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self._aggregator = aggregator or Aggregator()
+        self._raw_pos_agg = raw_pos_agg or RawPositionAggregator()
 
     def run(self, zmq_mgr):
 
@@ -168,9 +341,13 @@ class FilterWorker(ZmqProcMethod):
                     msg = unpack_event_message(msg_type, msg)
 
                     if msg_type == RAW_POSITION_EVENT:
-                        self._aggregator.proc_raw_pos(inference_out, msg)
+                        # rich.print('RAW_POSITION_EVENT', msg)
+                        out_msg = self._raw_pos_agg(msg)
+                        inference_out.send_multipart(
+                            [POSITION_EVENT, out_msg.pack()])
 
                     elif msg_type == RAW_GESTURE_EVENT:
+                        # rich.print('RAW_GESTURE_EVENT', msg)
                         pass  # TODO
 
 
@@ -405,3 +582,44 @@ class InferenceWorker(ZmqProcMethod):
 
                     # Process all results as a single batch
                     self._processor(inference_socket, result_arr)
+
+
+def _test():
+
+    import time
+
+    agg = RawPositionAggregator()
+
+    for i in range(3):
+
+        for cam in ('1234', '3456', '3456e'):
+
+            msg = RawPosition(
+                cam,
+                int(time.time()*1000 + i),
+                RawPositionPart(  # left eye
+                    screen=(6+i, 5+i),
+                    pos=(1, 2, 3),
+                    ori=(2, 3, 4),
+                    rel_ori=(3, 4, 5),
+                    ),
+                RawPositionPart(  # right eye
+                    screen=(6+i, 5-2*i),
+                    pos=(1, 2, 3),
+                    ori=(2, 3, 4),
+                    rel_ori=(3, 4, 5),
+                    ),
+                RawPositionPart(  # head
+                    screen=(6, 5),
+                    pos=(1, 2, 3),
+                    ori=(2, 3, 4),
+                    rel_ori=(3, 4, 5),
+                    ),
+                )
+
+            msg2 = agg(msg)
+            rich.print(msg2)
+
+
+if __name__ == '__main__':
+    _test()

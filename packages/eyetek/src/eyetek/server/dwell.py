@@ -3,8 +3,6 @@ import torch
 
 from typing import NamedTuple
 
-from .messages import DwellEvent, RawPosition
-
 
 DEFAULT_DWELL_TIME = 2.5
 DEFAULT_ERR_THRESH = 0.2
@@ -131,23 +129,6 @@ class RollingMedian:
         return med, err, n
 
 
-class EWMA:
-
-    """Exponentially weighted moving average."""
-
-    def __init__(self, alpha):
-        assert 0 < alpha and alpha < 1
-        self.alpha = alpha
-        self.value = None
-
-    def report(self, value):
-        if self.value is None:
-            self.value = value
-        else:
-            self.value = self.alpha * value + (1 - self.alpha) * self.value
-        return self.value
-
-
 class DwellFilter:
 
     def __init__(
@@ -197,6 +178,8 @@ class DwellFilter:
         return uid
 
     def __call__(self, coord, timestamp_ms):
+        assert isinstance(coord, (tuple, list, np.ndarray))
+        assert isinstance(timestamp_ms, int)
 
         # Current time in seconds
         t = timestamp_ms / 1000
@@ -224,39 +207,153 @@ class DwellFilter:
         return DwellData(loc=loc, err=err, n=n, act=act, uid=uid)
 
 
-class DwellEventProcessor(DwellFilter):
+class DwellFuser:
 
-    def __call__(self, coord, timestamp_ms):
-        assert isinstance(coord, (tuple, list))
-        assert isinstance(timestamp_ms, int)
+    """
+    EXPERIMENTAL
 
-        # Process dwell events
-        dwell = super().__call__(coord, timestamp_ms)
-        if dwell.uid:
-            return DwellEvent(
-                timestamp=timestamp_ms,
-                uid=dwell.uid,
-                coord=dwell.loc,
-                error=dwell.err,
-                act=dwell.act,
-                n=dwell.n,
-                )
+    Merge dwell state from multiple streams into one DwellData.
 
-        return None
+    Parameters
+    ----------
+    dwells : sequence[DwellData]
+        One dwell record per stream.
 
+    fused_coord : (2,) array-like
+        Coordinate produced by the position fusion stage.
 
-class RawPositionDwellEventProcessor(DwellEventProcessor):
+    resid_arr : (N, 2) array-like
+        Per-stream x/y residual variances from position fusion.
 
-    def __call__(self, raw_pos):
-        assert isinstance(raw_pos, RawPosition)
+    state : DwellFusionState
+        Persistent state across calls.
 
-        # Extract and combine unfiltered eye coordinates
-        bias = 0.5
-        wl, wr = bias, (1-bias)
-        xl, yl = raw_pos.eye_l.screen
-        xr, yr = raw_pos.eye_r.screen
-        x = wl*xl + wr*xr
-        y = wl*yl + wr*yr
-        coord = (x, y)
+    dt_ms : float
+        Time since previous fusion step.
 
-        return super().__call__(coord, raw_pos.timestamp)
+    activation_threshold : float
+        Aggregate activation required to start a dwell.
+
+    release_threshold : float
+        Aggregate activation below which an active dwell begins
+        its release timer.
+
+    release_ms : float
+        How long activation must remain below release_threshold
+        before ending the dwell.
+
+    err_scale : float
+        Scale factor controlling how strongly DwellData.err
+        affects confidence.
+
+    Returns
+    -------
+    merged : DwellData
+        Merged dwell event.
+
+    state : DwellFusionState
+        Updated state.
+    """
+
+    def __init__(
+        self,
+        activation_threshold=0.75,
+        release_threshold=0.35,
+        release_ms=150.0,
+        err_scale=10.0,
+        recency_tau_ms=250,
+    ):
+        self._activation_threshold = activation_threshold
+        self._release_threshold = release_threshold
+        self._release_ms = release_ms
+        self._err_scale = err_scale
+        self._recency_tau_ms = recency_tau_ms
+
+        # Vars for dwell UID and reset logic
+        self._latest_act = (None, 0)  # uid, time
+
+    def _handle_act(self, act, timestamp_ms):
+
+        uid, t0 = self._latest_act
+        active = bool(uid)
+
+        if not active:
+
+            if act >= self._activation_threshold:
+                # New dwell event
+                uid = timestamp_ms
+                t0 = timestamp_ms
+
+        else:
+            # Existing dwell
+            if act < self._release_threshold:
+                if (timestamp_ms - t0) >= self._release_ms:
+                    uid = None
+            else:
+                # Still active
+                t0 = timestamp_ms
+
+        self._latest_act = (uid, t0)
+
+        return uid
+
+    def __call__(self, dwells, ts_arr, resid_arr=None):
+
+        if len(dwells) < 2:
+            raise ValueError('2 or more DwellData required')
+
+        acts = np.asarray([d.act for d in dwells], dtype=float)
+        errs = np.asarray([d.err for d in dwells], dtype=float)
+
+        # Dwell err is L1 spatial error. Smaller is better.
+        #
+        # exp(-err / scale) gives:
+        #   err = 0       -> 1.0
+        #   err = scale   -> ~0.37
+        #
+        err_conf = np.exp(-np.maximum(errs, 0.0) / self._err_scale)
+
+        # TODO: maybe don't use "errs" because it is already used to manufacture "acts"
+
+        # Time recency
+        timestamp_ms = ts_arr.max()
+        ts_arr = ts_arr - timestamp_ms
+        recency = np.exp(ts_arr / self._recency_tau_ms)
+
+        # Combine error and recency to get confidence measure
+        conf_arr = err_conf * recency
+
+        # Augment confidence with residual variance of positions if available
+        if resid_arr is not None:
+
+            # Position uncertainty. Use mean x/y variance as a simple scalar.
+            assert resid_arr.shape[:] == (len(dwells), 2)
+            pos_var = np.mean(np.maximum(resid_arr, 1e-9), axis=1)
+
+            # Higher uncertainty -> lower confidence.
+            pos_conf = 1.0 / (1.0 + pos_var)
+
+            # Combined confidence.
+            conf_arr = conf_arr * pos_conf
+
+        # Ignore invalid streams.
+        # valid = (
+        #     np.isfinite(acts)
+        #     & np.isfinite(errs)
+        #     & np.isfinite(confidence)
+        # )
+        # conf_arr[~valid] = 0.0
+        # acts = np.clip(acts, 0.0, 1.0)
+
+        weight_sum = conf_arr.sum()
+
+        if weight_sum > 0:
+            weights = conf_arr / weight_sum
+        else:
+            weights = np.zeros(len(dwells))
+
+        # Merge activation
+        merged_act = float(np.sum(weights * acts))
+        uid = self._handle_act(merged_act, timestamp_ms)
+
+        return uid, merged_act
