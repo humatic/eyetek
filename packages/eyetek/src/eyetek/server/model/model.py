@@ -406,6 +406,7 @@ class GazeProcessor(nn.Module):
         #   eyeLookOutRight
         #   eyeLookUpLeft
         #   eyeLookUpRight
+        assert blendshapes.shape[-1] == 14
         Bl = blendshapes[:, 2:10:2]  # down, in, out, up
         Br = blendshapes[:, 3:10:2]  # down, in, out, up
         Blx, Bly = Bl[:, 1:3], Bl[:, [0, 3]]

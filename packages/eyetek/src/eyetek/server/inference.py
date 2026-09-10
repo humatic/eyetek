@@ -30,7 +30,7 @@ from .messages import (
     RawPosition,
     RawPositionPart,
     )
-from .model import load_model
+from .model import load_model, extract_blendshapes
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +95,7 @@ class RawPositionFilter:
         self._resid_ewma = EWMA(resid_alpha)
 
         # Weights for left eye, right eye, and head
-        src_bias = src_bias or (1, 1, 1)  # equally weighted by default
+        src_bias = src_bias or (3, 3, 4)
         self._src_bias = _validate_weights(src_bias)
 
     def _combine_sources(self, raw_pos):
@@ -386,6 +386,9 @@ class InferenceProcessor:
         blendshapes = np.stack(blendshapes, 0)
         transforms = np.stack(transforms, 0)
 
+        # Extract blendshapes of interest (related to the eyes)
+        blendshapes = extract_blendshapes(blendshapes)
+
         # Convert to pytorch tensors
         landmarks = torch.tensor(landmarks)
         blendshapes = torch.tensor(blendshapes)
@@ -401,6 +404,10 @@ class InferenceProcessor:
         blendshapes = blendshapes.to(self._device)
         transforms = transforms.to(self._device)
         run_ids = run_ids.to(self._device)
+
+        # TODO: Without the correct run ids corresponding to our cameras,
+        # the output will be all messed up. For now just use the default_run_id
+        run_ids = None
 
         # Model inference
         with torch.no_grad():
