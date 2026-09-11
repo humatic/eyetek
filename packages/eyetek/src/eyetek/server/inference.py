@@ -67,7 +67,7 @@ class EWMA:
 
 class ResidualVarianceEstimator:
 
-    def __init__(self, alpha=0.1, beta=0.1):
+    def __init__(self, alpha=0.4, beta=0.1):
         self._est_ma = EWMA(alpha)
         self._var_ma = EWMA(beta)
 
@@ -97,7 +97,7 @@ class FuseCoordinateStreams:
     def __init__(
         self,
         win_len=24,
-        ts_grace_ms=100,
+        ts_grace_ms=50,
         ts_tau_ms=100,
         min_variance=1e-6,
         resvar_kwargs=None,
