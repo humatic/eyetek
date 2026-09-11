@@ -1,128 +1,16 @@
 import numpy as np
 import os
+import rich  # noqa: F401
 import time
 
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QPen, QBrush, QRadialGradient, QColor
 
-from ..utils import get_abs_origin, get_screen_ppcm
-
 from .base_app import BaseApp
 from .common import TargetMixin, CenteredTextMixin, DwellTargetArtist
 
 
-TRACK_MODE_BOTH = 'Head + Eyes'
-TRACK_MODE_HEAD = 'Head'
-TRACK_MODE_EYES = 'Eyes'
-TRACK_MODES = [
-    TRACK_MODE_BOTH,
-    TRACK_MODE_HEAD,
-    TRACK_MODE_EYES,
-    ]
-
-DEFAULT_TRACK_MODE = TRACK_MODE_BOTH
 DEFAULT_CURSOR_SIZE = 120
-
-
-def clamp_to_region(pos, region, margin=None):
-
-    x, y = pos
-    m = margin or 0
-    left, top, w, h = region
-    right = left + w
-    bot = top + h
-    assert m >= 0 and w > 0 and h > 0
-
-    # Clamp pointer position to region
-    pos = (
-        min(max(x, left), right),
-        min(max(y, top), bot))
-
-    # Indicate if clamped position is suitable to use or too far out
-    xok = left - m <= x and x <= right + m
-    yok = top - m <= y and y <= bot + m
-    pos_ok = xok and yok
-
-    return pos, pos_ok
-
-
-class PredToCursor:
-
-    def __init__(
-            self,
-            main_window,
-            track_mode=DEFAULT_TRACK_MODE,
-            eyes_sens=1,
-            head_sens=1.8,
-            mix_ratio=0.6,
-            ):
-        self.main_window = main_window
-        self.track_mode = track_mode
-        self.eyes_sens = eyes_sens
-        self.head_sens = head_sens
-        self.mix_ratio = mix_ratio
-        self.ppcm = get_screen_ppcm()
-
-    @classmethod
-    def clamp_to_region(cls, *args, **kwargs):
-        return clamp_to_region(*args, **kwargs)
-
-    def _get_relative_pos(self, pos, origin):
-        # Convert absolute positions to pixel space relative to widget
-        return (
-            self.ppcm * pos[0] - origin[0],
-            self.ppcm * pos[1] - origin[1])
-
-    def _apply_sensitivity(self, pos, center, sens):
-        # Apply sensitivity scaling
-        return (
-            sens * (pos[0] - center[0]) + center[0],
-            sens * (pos[1] - center[1]) + center[1])
-
-    def __call__(self, pred, widget):
-
-        # Get absolute eye and head positions in cm
-        if not pred:
-            return None
-        eyes = pred.get('eyes', None)
-        head = pred.get('head', None)
-
-        # Discard data if not needed
-        if self.track_mode == TRACK_MODE_EYES:
-            head = None
-        elif self.track_mode == TRACK_MODE_HEAD:
-            eyes = None
-
-        # Get dimensions of widget within monitor setup
-        origin = get_abs_origin(self.main_window, widget)
-        width = widget.width()
-        height = widget.height()
-        center = (width / 2, height / 2)
-        print('origin:', origin)
-        print('center:', center)
-
-        # Convert to pixels and apply sensitivity scaling (if any)
-        if eyes:
-            eyes = self._get_relative_pos(eyes, origin)
-            eyes = self._apply_sensitivity(eyes, center, self.eyes_sens)
-        if head:
-            head = self._get_relative_pos(head, origin)
-            head = self._apply_sensitivity(head, center, self.head_sens)
-
-        # Combine eye and head if indicated
-        if eyes and head:
-            r = self.mix_ratio
-            pointer = (
-                (r * eyes[0] + (1 - r) * head[0]),
-                (r * eyes[1] + (1 - r) * head[1]))
-        elif eyes:
-            pointer = eyes
-        elif head:
-            pointer = head
-        else:
-            pointer = None
-
-        return pointer
 
 
 class Artist(DwellTargetArtist):
@@ -168,8 +56,6 @@ class Artist(DwellTargetArtist):
 
 class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
-    TRACK_MODES = TRACK_MODES
-    DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
     DEFAULT_CURSOR_SIZE = DEFAULT_CURSOR_SIZE
     DEFAULT_DWELL_TIME = 0.7
     DEFAULT_DWELL_ERR_THRESH = 0.4
@@ -177,7 +63,6 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
     def __init__(
             self,
             *args,
-            track_mode=DEFAULT_TRACK_MODE,
             cursor_size=DEFAULT_CURSOR_SIZE,
             dwell_time=DEFAULT_DWELL_TIME,
             dwell_err_thresh=DEFAULT_DWELL_ERR_THRESH,
@@ -211,17 +96,10 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
         super().__init__(*args, **kwargs)
 
-        self.track_mode = track_mode
         self.cursor_size = cursor_size
         self.dwell_time = dwell_time
 
         self.cursor_pen = QPen(QBrush(Qt.black), 2)
-
-        if self.track_mode not in TRACK_MODES:
-            raise RuntimeError('Invalid tracking mode')
-
-        self.pred_to_curs = PredToCursor(
-            self.main_window, track_mode=self.track_mode)
 
         self.target_idx = 0
         self.hover_start_time = None
@@ -256,14 +134,15 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
         W, H = widget.width(), widget.height()
         pred = self.get_latest_pred()
+
         curs_pos = self.pred_to_curs(pred, widget)  # could be None
         curs_ok = curs_pos is not None
 
         # Clamp cursor to region so that it remains partly visible except
         # when extremely way out of bounds
         if curs_ok:
-            print(curs_pos)
-            print()
+            # print(curs_pos)
+            # print()
             margin = max(W, H) / 2
             curs_pos, curs_ok = self.pred_to_curs.clamp_to_region(
                 curs_pos, (0, 0, W, H), margin=margin)

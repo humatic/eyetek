@@ -13,7 +13,6 @@ from eyetek.server.gestures import Gesture
 from ..assets import get_asset_path
 from .base_app import BaseApp
 from .common import CenteredTextMixin, GridMixin
-from .cursor_app import PredToCursor, TRACK_MODE_BOTH
 from .grid_app import (
     get_gesture_label, SELECT_MODES_MAP, SELECT_MODES, IndexDwellTracker)
 
@@ -605,10 +604,6 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
             )
         super().__init__(*args, **kwargs)
         self.gestures = validate_gestures(gestures)
-        self.track_mode = TRACK_MODE_BOTH
-
-        self.pred_to_curs = PredToCursor(
-            self.main_window, track_mode=self.track_mode)
 
         self.track_dwell = IndexDwellTracker()
 

@@ -1,5 +1,6 @@
 import logging
 import multiprocessing as mp
+import numpy as np
 # import queue
 import rich
 import time
@@ -11,13 +12,130 @@ from eyetek.common import get_now_ms
 from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
-from ..utils import find_latest_calib_model
+from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
 
 logger = logging.getLogger(__name__)
 
 
+TRACK_MODE_BOTH = 'Head + Eyes'
+TRACK_MODE_HEAD = 'Head'
+TRACK_MODE_EYES = 'Eyes'
+TRACK_MODES = [
+    TRACK_MODE_BOTH,
+    TRACK_MODE_HEAD,
+    TRACK_MODE_EYES,
+    ]
+
+DEFAULT_TRACK_MODE = TRACK_MODE_BOTH
+
+
+def clamp_to_region(pos, region, margin=None):
+
+    x, y = pos
+    m = margin or 0
+    left, top, w, h = region
+    right = left + w
+    bot = top + h
+    assert m >= 0 and w > 0 and h > 0
+
+    # Clamp pointer position to region
+    pos = (
+        min(max(x, left), right),
+        min(max(y, top), bot))
+
+    # Indicate if clamped position is suitable to use or too far out
+    xok = left - m <= x and x <= right + m
+    yok = top - m <= y and y <= bot + m
+    pos_ok = xok and yok
+
+    return pos, pos_ok
+
+
+def _normalize_mix_weights(w_arr):
+    w_arr = np.asarray(w_arr, dtype=float)
+    sum_ = w_arr.sum()
+    assert sum_ > 0
+    w_arr /= sum_
+    return w_arr
+
+
+DEFAULT_TRACK_MODE_WEIGHTS = {
+    TRACK_MODE_BOTH: _normalize_mix_weights([1, 1, 2]),
+    TRACK_MODE_HEAD: _normalize_mix_weights([0, 0, 1]),
+    TRACK_MODE_EYES: _normalize_mix_weights([1, 1, 0]),
+}
+
+
+class PredToCursor:
+
+    def __init__(
+            self,
+            main_window,
+            track_mode=DEFAULT_TRACK_MODE,
+            eyes_sens=1,
+            head_sens=1.8,
+            mix_ratio=0.6,
+            ):
+        self.main_window = main_window
+        self.track_mode = track_mode
+        self.ppcm = get_screen_ppcm()
+
+        self.sens_scales = np.array(
+            [eyes_sens, eyes_sens, head_sens], dtype=float)
+        self.mix_weights = DEFAULT_TRACK_MODE_WEIGHTS[self.track_mode]
+
+    @classmethod
+    def clamp_to_region(cls, *args, **kwargs):
+        return clamp_to_region(*args, **kwargs)
+
+    def __call__(self, pred, widget):
+
+        # Get absolute eye and head positions in cm
+        if not pred:
+            return None
+        fpos = pred.get('pos', None)  # FilteredPosition object
+        if not fpos:
+            return None
+
+        # All 3 coords as single numpy array
+        coords = np.array([
+            fpos.eye_l_coord, fpos.eye_r_coord, fpos.head_coord], dtype=float)
+        vars_ = np.array([
+            fpos.eye_l_var, fpos.eye_r_var, fpos.head_var], dtype=float)
+
+        # Get dimensions of widget within monitor setup
+        origin = get_abs_origin(self.main_window, widget)
+        width = widget.width()
+        height = widget.height()
+        center = (width / 2, height / 2)
+        # print('origin:', origin)
+        # print('center:', center)
+
+        # Convert absolute positions to pixel space relative to widget
+        coords *= self.ppcm
+        coords -= origin
+
+        # Apply sensitivity scaling
+        coords = self.sens_scales[:, None] * (coords - center) + center
+
+        # Create combination of weights
+        precision = 1 / np.maximum(vars_, 1e-6)
+        weights = precision * self.mix_weights[:, None]
+        weight_sum = weights.sum(axis=0)
+        assert len(weight_sum) == 2 and not np.any(weight_sum <= 0)
+        weights /= weight_sum
+
+        # Get final coord value
+        xy = (weights * coords).sum(axis=0)
+
+        return xy
+
+
 class BaseApp(SignalBridgeMixin, QObject):
+
+    TRACK_MODES = TRACK_MODES
+    DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
 
     _finalize_signal = Signal()
 
@@ -27,6 +145,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             *args,
             fullscreen=False,
             model_path=None,
+            track_mode=None,
             camera=None,
             cam_kwargs=None,
             inf_kwargs=None,
@@ -42,6 +161,14 @@ class BaseApp(SignalBridgeMixin, QObject):
         if not model_path:
             logger.warning('No available model')
         self._model_path = model_path
+
+        # Tracking mode (head+eyes, eyes only, head only)
+        self.track_mode = track_mode or DEFAULT_TRACK_MODE
+        if self.track_mode not in TRACK_MODES:
+            raise RuntimeError('Invalid tracking mode')
+        self.pred_to_curs = PredToCursor(
+            self.main_window,
+            track_mode=self.track_mode)
 
         self._pos_recency = 0
         self._max_recency = 3
@@ -72,7 +199,6 @@ class BaseApp(SignalBridgeMixin, QObject):
                 raw_gesture=True,
                 position=True,
                 gesture=True,
-                dwell=True,
                 ),
             )
         self.bridge.start_stream.emit(dict(
@@ -105,24 +231,19 @@ class BaseApp(SignalBridgeMixin, QObject):
             # Track latest valid data time
             self._pos_recency = now
 
-            # rich.print(msg.coord)
-
-            # Save predictions
-            self._latest_pred.update(
-                eyes=msg.coord,
-                # head=msg.coord,  # TODO
-                # face_gest=gestures,
-                # eyes_dwell=eyes_dwell,
-                )
+            # Save filtered position
+            self._latest_pred.update(pos=msg)
 
         elif now - self._pos_recency > self._max_recency:
-            # Clear positions if now stale
-            self._latest_pred.update(
-                eyes=None,
-                # head=None,  # TODO
-                # face_gest=None,
-                # eyes_dwell=None,
-                )
+            # Clear position if now stale
+            self._latest_pred.update(pos=None)
+
+        # if isinstance(msg, DwellEvent):
+        #     self._dwell_recency = now
+        #     self._latest_pred.update(dwell=msg)
+
+        # elif now - self._dwell_recency > self._max_recency:
+        #     self._latest_pred.update(dwell=None)  # clear
 
         # # Extract screen positions of eyes and head
         # screen = output['screen'].cpu().numpy()

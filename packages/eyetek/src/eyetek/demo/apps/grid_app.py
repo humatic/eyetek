@@ -11,7 +11,6 @@ from eyetek.server.gestures import Gesture
 from .base_app import BaseApp
 from .common import (
     PRIMARY_COLORS, LOCATION_OPTIONS, CenteredTextMixin, GridMixin)
-from .cursor_app import TRACK_MODES, DEFAULT_TRACK_MODE, PredToCursor
 
 
 def get_gesture_label(gest):
@@ -137,8 +136,6 @@ class Checkmark:
 
 class GridApp(CenteredTextMixin, GridMixin, BaseApp):
 
-    TRACK_MODES = TRACK_MODES
-    DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
     SELECT_MODES = SELECT_MODES
     DEFAULT_SELECT_MODE = DEFAULT_SELECT_MODE
     LOCATION_OPTIONS = LOCATION_OPTIONS
@@ -148,7 +145,6 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
     def __init__(
             self,
             *args,
-            track_mode=DEFAULT_TRACK_MODE,
             select_mode=DEFAULT_SELECT_MODE,
             fit_mode=DEFAULT_FIT_MODE,
             **kwargs
@@ -156,17 +152,11 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
         kwargs['cam_kwargs'] = dict(face=True, pose=True)
         super().__init__(*args, **kwargs)
 
-        self.track_mode = track_mode
         self.select_mode = select_mode
         self.fit_mode = fit_mode
 
-        if self.track_mode not in TRACK_MODES:
-            raise RuntimeError('Invalid tracking mode')
         if self.select_mode not in SELECT_MODES:
             raise RuntimeError('Invalid selection mode')
-
-        self.pred_to_curs = PredToCursor(
-            self.main_window, track_mode=self.track_mode)
 
         # self.track_dwell = PositionDwellTracker(
         #     alpha=0.05, thresh=0.1, min_count=7, expiry=0.3)
