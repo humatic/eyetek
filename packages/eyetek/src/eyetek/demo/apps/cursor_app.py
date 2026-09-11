@@ -81,19 +81,6 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
         cam_kwargs['video_out_path'] = (
             os.path.expanduser('~/camera.avi') if save_video else None)
 
-        # Configure inferencing
-        kwargs['inf_kwargs'] = dict(
-            # smooth_eyes=False,
-            # smooth_head=False,
-            dwell_kwargs=dict(
-                dwell_time=dwell_time,
-                # err_thresh=err_thresh,
-                # reset_time=reset_time,
-                # e_alpha=e_alpha,
-                # e_beta=e_beta,
-                ),
-            )
-
         super().__init__(*args, **kwargs)
 
         self.cursor_size = cursor_size

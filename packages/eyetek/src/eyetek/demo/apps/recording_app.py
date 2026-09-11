@@ -45,7 +45,7 @@ def countdown_text(t):
     return str(math.ceil(t))
 
 
-class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
+class BaseRecordingApp(CenteredTextMixin, BaseApp):
 
     def __init__(
             self,
@@ -190,7 +190,7 @@ class BaseRecordingApp(CenteredTextMixin, TargetMixin, BaseApp):
         return vel
 
 
-class RecordingApp(BaseRecordingApp):
+class RecordingApp(TargetMixin, BaseRecordingApp):
 
     DEFAULT_DWELL = DEFAULT_DWELL
     DEFAULT_TRANSIT = DEFAULT_TRANSIT
@@ -267,7 +267,7 @@ class RecordingApp(BaseRecordingApp):
         self.send_target_event(origin=origin, coord=loc, vel=vel)
 
 
-class CycleRecordingApp(BaseRecordingApp):
+class CycleRecordingApp(TargetMixin, BaseRecordingApp):
 
     DEFAULT_LAMBDA_X = DEFAULT_LAMBDA_X
     DEFAULT_LAMBDA_Y = DEFAULT_LAMBDA_Y
@@ -322,7 +322,7 @@ class CycleRecordingApp(BaseRecordingApp):
         self.send_target_event(origin=origin, coord=loc, vel=vel)
 
 
-class GestureRecordingApp(BaseRecordingApp):
+class GestureRecordingApp(TargetMixin, BaseRecordingApp):
 
     GESTURE_MODES = ['right', 'left', 'up', 'down']
     DEFAULT_GESTURE_MODE = 'right'

@@ -5,6 +5,8 @@ import time
 
 from collections import OrderedDict
 
+from eyetek.common.system import get_calib_dir
+from eyetek.server.assets import get_base_model_path
 from eyetek.server.dwell import (
     DEFAULT_DWELL_TIME,
     DEFAULT_ERR_THRESH,
@@ -12,11 +14,10 @@ from eyetek.server.dwell import (
     DEFAULT_E_ALPHA,
     DEFAULT_E_BETA,
     )
-from ..assets import get_asset_path
-from ..utils import get_calib_dir, get_abs_origin
-from .base_app import BaseApp
-from .common import CenteredTextMixin, DwellTargetArtist
-from .recording_app import RecordingApp
+from ..utils import get_abs_origin
+from .base_app import TRACK_MODE_EYES
+from .common import DwellTargetArtist
+from .recording_app import BaseRecordingApp, RecordingApp
 
 
 class CalibrationApp(RecordingApp):
@@ -41,7 +42,7 @@ class CalibrationApp(RecordingApp):
         self.main_window.start_calib(file_path)
 
 
-class DwellCalibrationApp(CenteredTextMixin, BaseApp):
+class DwellCalibrationApp(BaseRecordingApp):
 
     DEFAULT_DWELL_TIME = DEFAULT_DWELL_TIME
     DEFAULT_ERR_THRESH = DEFAULT_ERR_THRESH
@@ -65,24 +66,25 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         # For dwell calibration, we need the base model to perform some of the
         # initial number crunching.
         rich.print('[green]Loading base model[/green]')
-        model_path = get_asset_path('base.pt')
-        kwargs['model_path'] = model_path
+        kwargs['model_path'] = get_base_model_path()
 
         # Track all face data
         kwargs['cam_kwargs'] = dict(face=True, pose=False, auto_clear=False)
 
-        # Disable smoothing during inferencing
-        kwargs['inf_kwargs'] = dict(
-            smooth_eyes=False,
-            smooth_head=False,
-            dwell_kwargs=dict(
-                dwell_time=dwell_time,
-                err_thresh=err_thresh,
-                reset_time=reset_time,
-                e_alpha=e_alpha,
-                e_beta=e_beta,
-                ),
+        # Set dwell parameters
+        dwell_kwargs = dict(
+            dwell_time=dwell_time,
+            err_thresh=err_thresh,
+            reset_time=reset_time,
+            e_alpha=e_alpha,
+            e_beta=e_beta,
             )
+        kwargs['dwell_kwargs'] = dwell_kwargs
+
+        # Ignore head position data when filtering for dwell events
+        kwargs['track_mode'] = TRACK_MODE_EYES
+
+        # TODO: Disable smoothing during inferencing?
 
         super().__init__(*args, **kwargs)
 
@@ -92,11 +94,9 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         self.repeat = repeat
 
         # For inclusion with meta info
-        self.settings_dict = dict(
-            dwell_time=self.dwell_time,
-            err_thresh=self.err_thresh,
-            reset_time=self.reset_time,
+        self.settings_dict.update(
             repeat=self.repeat,
+            **dwell_kwargs,
             )
 
         self.targets = np.array([
@@ -109,6 +109,7 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
 
         self.dwell_results = OrderedDict()  # uid -> (loc, err)
         self.dwell_grace = 0
+        self.ignore_until = 0
         self.activated = False
 
         self.stopped = False
@@ -119,7 +120,8 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         self.activated = False
         self.dwell_grace = 0
         self.targ_id += 1
-        self._inf_thread.reset_dwell()
+        self.pred_to_curs.reset_dwell()
+        self.ignore_until = time.time() + 1.5
 
     def render(self, widget, painter):
 
@@ -138,8 +140,9 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
 
         # return self.target_artist.draw_demo(painter)
 
+        # Get latest dwell data
         pred = self.get_latest_pred()
-        dwell = pred['eyes_dwell']
+        xy, dwell = self.pred_to_curs(pred, widget, dwell=True)
 
         loc = self.targets[self.targ_id % len(self.targets)]
 
@@ -151,7 +154,13 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         loc = (x, y)
         scale = 1
 
-        if dwell:
+        if time.time() < self.ignore_until:
+            # Ignoring whatever accidental dwells between transitions,
+            # giving time to use to move eyes to new location
+
+            # TODO: make the visual transition less abrupt
+            pass
+        elif dwell:
             print('e=%0.4f a=%0.2f n=%i %s' % (dwell.err, dwell.act, dwell.n, dwell.uid or ''))  # noqa: E501
             scale = 1 - dwell.act
 
@@ -165,8 +174,7 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
                 elif self.activated:
                     if new_result[1] < old_result[1]:
                         self.dwell_results[dwell.uid] = new_result
-                    else:
-                        self.dwell_grace -= 1
+                    self.dwell_grace -= 1
 
             elif self.activated:
                 self.move_target()
@@ -219,7 +227,7 @@ class DwellCalibrationApp(CenteredTextMixin, BaseApp):
         # Infer dwell start times to produce time ranges for each event
         events = [(uid, t-self.dwell_time, t) for uid, t in events.items()]
 
-        # Only record results that meaningfully contribute to an events
+        # Only record results that meaningfully contribute to events
         def filter_(item):
             t, d = item
             if d.get('activated') and d['dwell_err'] <= self.err_thresh:

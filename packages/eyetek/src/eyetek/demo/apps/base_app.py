@@ -10,6 +10,7 @@ from PySide6.QtGui import QPainter
 
 from eyetek.common import get_now_ms
 from eyetek.server.camera import list_opencv_cameras
+from eyetek.server.dwell import DwellFilter
 from eyetek.server.messages import FilteredPosition
 from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
@@ -76,6 +77,7 @@ class PredToCursor:
             eyes_sens=1,
             head_sens=1.8,
             mix_ratio=0.6,
+            dwell_kwargs=None,
             ):
         self.main_window = main_window
         self.track_mode = track_mode
@@ -85,18 +87,40 @@ class PredToCursor:
             [eyes_sens, eyes_sens, head_sens], dtype=float)
         self.mix_weights = DEFAULT_TRACK_MODE_WEIGHTS[self.track_mode]
 
+        self._dwell_filter = DwellFilter(**(dwell_kwargs or {}))
+        self._reset_dwell = False
+
+        self._cached_xy = (None, None)  # timestamp, xy
+        self._cached_dwell = (None, None)  # timestamp, dwell
+
+    def __call__(self, pred, widget, dwell=False):
+        xy = self.get_cursor_xy(pred, widget)
+        if dwell:
+            dwell = None
+            if xy is not None:
+                dwell = self.track_dwell(xy, pred['pos'].timestamp)
+            return xy, dwell
+        return xy
+
     @classmethod
     def clamp_to_region(cls, *args, **kwargs):
         return clamp_to_region(*args, **kwargs)
 
-    def __call__(self, pred, widget):
-
-        # Get absolute eye and head positions in cm
+    def _get_filtered_pos(self, pred):
         if not pred:
             return None
-        fpos = pred.get('pos', None)  # FilteredPosition object
+        return pred.get('pos', None)  # FilteredPosition object or None
+
+    def get_cursor_xy(self, pred, widget):
+
+        # Get absolute eye and head positions in cm
+        fpos = self._get_filtered_pos(pred)
         if not fpos:
             return None
+
+        # Avoid duplicate computations
+        if fpos.timestamp == self._cached_xy[0]:
+            return self._cached_xy[1]
 
         # All 3 coords as single numpy array
         coords = np.array([
@@ -129,7 +153,37 @@ class PredToCursor:
         # Get final coord value
         xy = (weights * coords).sum(axis=0)
 
+        # Cache result
+        self._cached_xy = (fpos.timestamp, xy.copy())
+
         return xy
+
+    def reset_dwell(self):
+        """
+        Can be called by other thread to manually reset dwell status, for
+        example during calibration routine.
+        """
+        self._reset_dwell = True
+
+    def track_dwell(self, xy, timestamp_ms):
+
+        # Track dwell activation
+        if self._reset_dwell:
+            self._dwell_filter.reset()
+            self._reset_dwell = False
+
+        # Very important to avoid duplicate computations
+        if timestamp_ms == self._cached_dwell[0]:
+            return self._cached_dwell[1]
+
+        # We need to scale the xy screen coordinate back to centimeters
+        # so that the dwell effect is consistent across monitors, setups, etc.
+        dwell = self._dwell_filter(xy, timestamp_ms, scale=self.ppcm)
+
+        # Cache result
+        self._cached_dwell = (timestamp_ms, dwell)
+
+        return dwell
 
 
 class BaseApp(SignalBridgeMixin, QObject):
@@ -148,7 +202,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             track_mode=None,
             camera=None,
             cam_kwargs=None,
-            inf_kwargs=None,
+            dwell_kwargs=None,
             **kwargs):
 
         super().__init__(*args, stop_event=mp.Event(), **kwargs)
@@ -168,7 +222,9 @@ class BaseApp(SignalBridgeMixin, QObject):
             raise RuntimeError('Invalid tracking mode')
         self.pred_to_curs = PredToCursor(
             self.main_window,
-            track_mode=self.track_mode)
+            track_mode=self.track_mode,
+            dwell_kwargs=dwell_kwargs,
+            )
 
         self._pos_recency = 0
         self._max_recency = 3
@@ -180,7 +236,6 @@ class BaseApp(SignalBridgeMixin, QObject):
         # TODO: remove/replace
         rich.print('[red]camera[/red]', camera)
         rich.print('[red]cam_kwargs[/red]', cam_kwargs)
-        rich.print('[red]inf_kwargs[/red]', inf_kwargs)
 
     @property
     def results(self):
@@ -237,32 +292,6 @@ class BaseApp(SignalBridgeMixin, QObject):
         elif now - self._pos_recency > self._max_recency:
             # Clear position if now stale
             self._latest_pred.update(pos=None)
-
-        # if isinstance(msg, DwellEvent):
-        #     self._dwell_recency = now
-        #     self._latest_pred.update(dwell=msg)
-
-        # elif now - self._dwell_recency > self._max_recency:
-        #     self._latest_pred.update(dwell=None)  # clear
-
-        # # Extract screen positions of eyes and head
-        # screen = output['screen'].cpu().numpy()
-        # eyes = screen[:, :2].mean(1)
-        # head = screen[:, 2]
-
-        # # Track dwell activation
-        # if self._reset_dwell:
-        #     try:
-        #         # print('Resetting!!!!')
-        #         self._dwell_filter.reset()
-        #     except AttributeError:
-        #         pass
-        #     self._reset_dwell = False
-        # eyes_dwell = self._dwell_filter(eyes)
-
-        # # Apply optional location smoothing
-        # eyes = self._smooth_eyes(eyes)
-        # head = self._smooth_head(head)
 
         # # Compute gestures
         # gestures = gest_proc(
