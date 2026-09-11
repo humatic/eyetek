@@ -6,13 +6,10 @@ import torch
 # import typing
 
 from collections import deque
-from dataclasses import dataclass
-from scipy.special import softmax
 
-from eyetek.common import ZmqProcMethod
+from eyetek.common import ZmqProcMethod, get_now_ms
 
 from .addresses import get_event_sink_addr
-from .dwell import DwellFilter
 from .event_proxy import (
     RAW_POSITION_EVENT,
     RAW_GESTURE_EVENT,
@@ -58,263 +55,153 @@ class EWMA:
         self.value = None
 
     def __call__(self, value):
+        self.update(value)
+        return self.value
+
+    def update(self, value):
         if self.value is None:
             self.value = value
         else:
             self.value = self.alpha * value + (1 - self.alpha) * self.value
-        return self.value
 
 
-@dataclass
-class FilterWindowItem:
-    timestamp: int
-    combined: tuple[float]
-    average: tuple[float] = None
+class ResidualVarianceEstimator:
+
+    def __init__(self, alpha=0.1, beta=0.1):
+        self._est_ma = EWMA(alpha)
+        self._var_ma = EWMA(beta)
+
+    def __call__(self, xy):
+        xy = np.asarray(xy, dtype=float)
+
+        # Grab the current estimate (prior to updating with new coord).
+        # This gives us a "one step ahead" prediction error. Otherwise,
+        # the estimate includes the latest coord and the residual will be
+        # smaller than it otherwise would be.
+        estimate = self._est_ma.value
+        if estimate is None:
+            estimate = xy
+        self._est_ma.update(xy)
+
+        # Residual error
+        residual = xy - estimate
+
+        # Track average residual variance
+        variance = self._var_ma(residual**2)
+
+        return variance
 
 
-class RawPositionFilter:
-
-    """
-    Smooth coordinates and estimate residual variance from stream of
-    coordinate data coming from single camera.
-    """
+class FuseCoordinateStreams:
 
     def __init__(
-            self,
-            src_bias=None,
-            alpha=0.3,
-            win_len=15,
-            ts_cutoff=1000,
-            resid_alpha=0.3,
-            ):
-        if alpha <= 0:
-            raise ValueError('alpha must be strictly positive')
-        self._alpha = alpha  # higher alpha results in more smoothing
+        self,
+        win_len=24,
+        ts_grace_ms=100,
+        ts_tau_ms=100,
+        min_variance=1e-6,
+        resvar_kwargs=None,
+    ):
         self._window = deque(maxlen=win_len)
-        self._ts_cutoff = ts_cutoff  # milliseconds
-        self._resid_ewma = EWMA(resid_alpha)
+        self._ts_grace_ms = ts_grace_ms
+        self._ts_tau_ms = ts_tau_ms
+        self._min_variance = min_variance
+        self._resvar_kwargs = resvar_kwargs or {}
+        self._resid_estim = {}
 
-        # Weights for left eye, right eye, and head
-        src_bias = src_bias or (3, 3, 4)
-        self._src_bias = _validate_weights(src_bias)
+    def _get_estimator(self, stream_id):
+        assert isinstance(stream_id, str)
+        est = self._resid_estim.get(stream_id, None)
+        if est is None:
+            est = ResidualVarianceEstimator(**self._resvar_kwargs)
+            self._resid_estim[stream_id] = est
+        return est
 
-    def _combine_sources(self, raw_pos):
-        xl, yl = raw_pos.eye_l.screen
-        xr, yr = raw_pos.eye_r.screen
-        xh, yh = raw_pos.head.screen
-        wl, wr, wh = self._src_bias
-        x = wl*xl + wr*xr + wh*xh
-        y = wl*yl + wr*yr + wh*yh
-        return x, y
+    def __call__(self, stream_id, timestamp_ms, coord):
 
-    def __call__(self, raw_pos: RawPosition):
+        # Track new coordinate along with estimate of residual variance
+        estimator = self._get_estimator(stream_id)
+        variance = estimator(coord)
+        self._window.append((timestamp_ms, coord, variance))
 
-        # Combine coords from eyes and head
-        timestamp = raw_pos.timestamp
-        combined = self._combine_sources(raw_pos)
+        # Split into numpy arrays
+        ts_arr, xy_arr, var_arr = zip(*self._window)
+        ts_arr = np.array(ts_arr)
+        xy_arr = np.array(xy_arr, dtype=float)
+        var_arr = np.array(var_arr, dtype=float)
 
-        # Append latest data to rolling window
-        win_item = FilterWindowItem(timestamp, combined)
-        self._window.append(win_item)
-
-        # Filter out stale samples from window
-        min_ts = timestamp - self._ts_cutoff
-        window = [x for x in self._window if min_ts <= x.timestamp]
-
-        # Split window into numpy arrays
-        ts_arr = np.array([x.timestamp for x in window], dtype=float)
-        coord_arr = np.array([x.combined for x in window], dtype=float)
+        # Precision as inverse variance
+        var_arr = np.maximum(var_arr, self._min_variance)
+        precision = 1.0 / var_arr
 
         # Obtain coefficients for weighted mean by taking softmax of all
-        # negative time deltas (relative to most recent time). Weights add
-        # up to one and more recent coordinates will have higher weights.
-        # Use in-place operations where possible.
-        ts_arr -= ts_arr.max()
-        ts_arr /= self._alpha
-        w = softmax(ts_arr)
+        # negative time deltas (relative to most recent timestamp plus a
+        # grace period). Weights add up to one and more recent coordinates
+        # will have higher weights.
+        ts_arr = np.minimum(0, ts_arr - ts_arr.max() + self._ts_grace_ms)
+        recency = np.exp(ts_arr / self._ts_tau_ms)
 
-        # Compute weighted mean
-        average = w @ coord_arr
-        win_item.average = average
-        avg_arr = np.array([x.average for x in window], dtype=float)
+        # Multiply precision and recency to create combined weights
+        weights = precision * recency[:, None]
+        weight_sum = weights.sum(axis=0)
+        assert len(weight_sum) == 2 and not np.any(weight_sum <= 0)
 
-        # Compute and smooth residual variance
-        resid = np.mean((coord_arr - avg_arr)**2, axis=0)
-        resid = self._resid_ewma(resid)
+        # Normalize weights independently for x/y
+        weights /= weight_sum
 
-        return average, resid
+        # Weighted coordinate
+        fused_coord = np.sum(weights * xy_arr, axis=0)
 
+        # Variance of precision-weighted independent measurements
+        fused_var = 1.0 / weight_sum
 
-def fuse_coords(
-    ts_arr: np.ndarray,
-    coord: np.ndarray,
-    resid: np.ndarray,
-    recency_tau_ms: float = 250.0,
-    min_variance: float = 1e-6,
-):
-    """
-    Fuse already-smoothed coordinate estimates from multiple streams.
-
-    Parameters
-    ----------
-    ts_arr : (N,)
-        Age of each sample relative to the most recent sample, in ms.
-        0 = most recent.
-
-    coord : (N, 2)
-        Smoothed [x, y] coordinate for each stream/sample.
-
-    resid : (N, 2)
-        Residual variance [var_x, var_y] for each coordinate.
-
-    recency_tau_ms : float
-        Time constant for exponential recency weighting.
-        Weight contribution falls as exp(-age / tau).
-
-    min_variance : float
-        Lower bound on variance to prevent a near-zero variance
-        from completely dominating the fusion.
-
-    Returns
-    -------
-    fused : (2,)
-        Fused [x, y] coordinate.
-
-    fused_var : (2,)
-        Estimated variance of the fused x/y coordinates.
-
-    weights : (N, 2)
-        Final normalized weight assigned to each input for x/y.
-    """
-
-    ts_arr = np.asarray(ts_arr, dtype=float)
-    coord = np.asarray(coord, dtype=float)
-    resid = np.asarray(resid, dtype=float)
-
-    if ts_arr.ndim != 1:
-        raise ValueError("ts_arr must be 1D")
-
-    if coord.shape != (len(ts_arr), 2):
-        raise ValueError("coord must have shape (N, 2)")
-
-    if resid.shape != (len(ts_arr), 2):
-        raise ValueError("resid must have shape (N, 2)")
-
-    # Age-based recency weight
-    ts_arr = ts_arr - ts_arr.max()
-    recency = np.exp(ts_arr / recency_tau_ms)
-
-    # Precision = inverse variance.
-    variance = np.maximum(resid, min_variance)
-    precision = 1.0 / variance
-
-    # Combined weight: precision × recency.
-    weights = precision * recency[:, None]
-
-    # Ignore invalid rows.
-    # valid = (
-    #     np.isfinite(ts_arr)
-    #     & np.isfinite(coord).all(axis=1)
-    #     & np.isfinite(resid).all(axis=1)
-    #     & (resid >= 0).all(axis=1)
-    # )
-    # weights[~valid] = 0.0
-
-    weight_sum = weights.sum(axis=0)
-    assert len(weight_sum) == 2
-
-    if np.any(weight_sum <= 0):
-        raise ValueError("No valid samples available for fusion")
-
-    # Normalize weights independently for x/y.
-    weights /= weight_sum
-
-    # Weighted coordinate.
-    fused = np.sum(weights * coord, axis=0)
-
-    # Variance of precision-weighted independent measurements.
-    fused_var = 1.0 / weight_sum
-
-    return fused, fused_var, weights
+        return fused_coord, fused_var
 
 
 class RawPositionAggregator:
 
-    def __init__(
-            self,
-            raw_pos_kwargs=None,
-            dwell_kwargs=None,
-            fuse_kwargs=None,
-            ):
-        self._raw_pos_kwargs = raw_pos_kwargs or {}
-        self._fuse_kwargs = fuse_kwargs or {}
-        self._filters = {}  # camera uid -> pos and dwell filters
-        self._latest = {}  # camera uid -> most recent results
-
-        # Dwell filter to be applied to fused coordinates
-        self._filter_dwell = None
-        if dwell_kwargs is not False:
-            self._filter_dwell = DwellFilter(**(dwell_kwargs or {}))
+    def __init__(self, fuse_kwargs=None):
+        fuse_kwargs = fuse_kwargs or {}
+        self._eye_l_fuser = FuseCoordinateStreams(**fuse_kwargs)
+        self._eye_r_fuser = FuseCoordinateStreams(**fuse_kwargs)
+        self._head_fuser = FuseCoordinateStreams(**fuse_kwargs)
 
     def __call__(self, raw_pos):
         return self.proc_raw_pos(raw_pos)
 
-    def _init_filter(self):
-        return RawPositionFilter(**self._raw_pos_kwargs)
-
-    def _get_filter(self, camera):
-        assert isinstance(camera, str)
-        f = self._filters.get(camera, None)
-        if f is None:
-            f = self._init_filter()
-            self._filters[camera] = f
-        return f
-
-    def fuse_coords(self, ts_arr, coord_arr, resid_arr):
-        if len(ts_arr) >= 2:
-            fused, _, _ = fuse_coords(
-                ts_arr,
-                coord_arr,
-                resid_arr,
-                **self._fuse_kwargs,
-                )
-        else:
-            fused = coord_arr.squeeze(0)
-
-        assert fused.shape[:] == (2,)
-
-        return fused
-
     def proc_raw_pos(self, raw_pos):
 
-        # Compute and track filtered coord per-camera
-        camera = raw_pos.camera
-        filter_pos = self._get_filter(camera)
-        coord, resid = filter_pos(raw_pos)
-        self._latest[camera] = (raw_pos.timestamp, coord, resid)
+        # Left eye screen position
+        eye_l_coord, eye_l_var = self._eye_l_fuser(
+            raw_pos.camera,
+            raw_pos.timestamp,
+            raw_pos.eye_l.screen)
 
-        # Gather latest coords from all sources into numpy arrays
-        ts_arr, coord_arr, resid_arr = zip(*self._latest.values())
-        ts_arr = np.array(ts_arr, dtype=float)
-        coord_arr = np.array(coord_arr, dtype=float)
-        resid_arr = np.array(resid_arr, dtype=float)
+        # Right eye screen position
+        eye_r_coord, eye_r_var = self._eye_r_fuser(
+            raw_pos.camera,
+            raw_pos.timestamp,
+            raw_pos.eye_r.screen)
 
-        # Fuse coordinates from all cameras over time
-        fused = self.fuse_coords(ts_arr, coord_arr, resid_arr).tolist()
-        timestamp_ms = int(ts_arr.max())
+        # Head screen position
+        head_coord, head_var = self._head_fuser(
+            raw_pos.camera,
+            raw_pos.timestamp,
+            raw_pos.head.screen)
 
-        dwell_uid = 0
-        dwell_act = 0
-        if self._filter_dwell:
-            dwell = self._filter_dwell(fused, timestamp_ms)
-            dwell_uid = dwell.uid or 0
-            dwell_act = dwell.act
+        # Create a fresh timestamp for the new filtered position.
+        # Although there is a timestamp on the raw position event, it may
+        # not have arrived in order in a multi-camera setup. 
+        timestamp = get_now_ms()
 
         return FilteredPosition(
-            timestamp=timestamp_ms,
-            coord=fused,
-            dwell_uid=dwell_uid,
-            dwell_act=dwell_act,
+            timestamp=timestamp,
+            eye_l_coord=eye_l_coord,
+            eye_l_var=eye_l_var,
+            eye_r_coord=eye_r_coord,
+            eye_r_var=eye_r_var,
+            head_coord=head_coord,
+            head_var=head_var,
             )
 
 

@@ -232,25 +232,39 @@ class RawPosition(BaseMessage):
 @dataclass
 class FilteredPosition(BaseMessage):
 
-    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-    coord: tuple[float, float]
-    dwell_uid: int  # timestamp that uniquely identifies a single dwell event
-    dwell_act: float
+    timestamp: int
+    eye_l_coord: tuple[float, float]
+    eye_l_var: tuple[float, float]
+    eye_r_coord: tuple[float, float]
+    eye_r_var: tuple[float, float]
+    head_coord: tuple[float, float]
+    head_var: tuple[float, float]
 
-    # timestamp (8)
-    # x (4)
-    # y (4)
-    # uid (8)
-    # act (4)
-    PACK_FORMAT = '<QffQf'
+    PACK_FORMAT = '<Qffffffffffff'
 
     def get_pack_args(self):
-        return (self.timestamp, *self.coord, self.dwell_uid, self.dwell_act)
+        return (
+            self.timestamp,
+            *self.eye_l_coord,
+            *self.eye_l_var,
+            *self.eye_r_coord,
+            *self.eye_r_var,
+            *self.head_coord,
+            *self.head_var,
+            )
 
     @classmethod
     def unpack(cls, buf):
         args = cls._unpack(buf)
-        return cls(args[0], args[1:3], *args[3:])
+        return cls(
+            args[0],
+            args[1:3],
+            args[3:5],
+            args[5:7],
+            args[7:9],
+            args[9:11],
+            args[11:],
+            )
 
 
 @dataclass
