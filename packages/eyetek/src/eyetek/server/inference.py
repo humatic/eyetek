@@ -437,7 +437,6 @@ class InferenceWorker(ZmqProcMethod):
 
         if not model_path:
             raise ValueError('Model path required')
-        model_path = model_path
 
         self._processor = processor or InferenceProcessor(model_path)
 

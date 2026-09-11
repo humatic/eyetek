@@ -1,4 +1,5 @@
 import numpy as np
+import rich  # noqa: F401
 import torch
 
 from typing import NamedTuple
@@ -87,7 +88,8 @@ class RollingMedian:
 
         # Rolling buffer of shape [N, (t, x1, x2, ...)]
         buf_size = int(limit * 100) if buf_size is None else buf_size
-        self._buf = np.zeros((buf_size, 1+size), dtype=np.float32)
+        # Note: 64-bit is very important for float timestamps
+        self._buf = np.zeros((buf_size, 1+size), dtype=np.float64)
         self._i = 0
 
     def reset(self):
@@ -156,6 +158,7 @@ class DwellFilter:
 
     def reset(self):
         self._median.reset()
+        self._latest_act = (None, 0)
 
     def _handle_act(self, act, t, timestamp_ms):
 
@@ -177,15 +180,21 @@ class DwellFilter:
 
         return uid
 
-    def __call__(self, coord, timestamp_ms):
+    def __call__(self, coord, timestamp_ms, scale=1):
         assert isinstance(coord, (tuple, list, np.ndarray))
         assert isinstance(timestamp_ms, int)
 
         # Current time in seconds
         t = timestamp_ms / 1000
 
+        # Scale input coord to make dwell consistent across setups
+        coord = np.asarray(coord) / scale
+
         # Compute median value of dwell window
         loc, err, n = self._median(coord, t)
+
+        # Undo temporary scaling
+        loc = loc * scale
 
         # Expected number of events within dwell window
         # exp_n = self._dwell_time / avg_dt
