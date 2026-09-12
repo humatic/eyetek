@@ -95,6 +95,12 @@ class ResidualVarianceEstimator:
 
 class FuseCoordinateStreams:
 
+    """
+    Fuse raw position data coming in from different camera streams.
+    Intended be used individually for each of the different body components
+    present on all streams (i.e. left/right eyes and head).
+    """
+
     def __init__(
         self,
         win_len=24,
@@ -159,58 +165,186 @@ class FuseCoordinateStreams:
         return fused_coord, fused_var
 
 
+class AdaptiveXYFilter:
+
+    """
+    Spatially adaptive filter. It's a nonlinear adaptive exponential
+    filter that uses the distance between the incoming point and the
+    current filtered point to decide how much of the new point to accept.
+
+    Small jittery movements should be suppressed, while allowing larger
+    movements to pass through unchanged.
+    """
+
+    def __init__(self, threshold):
+        """
+        threshold : float
+            Spatial scale at which filtering becomes inactive.
+        """
+        self.threshold = float(threshold)
+        self._y = None
+
+    def __call__(self, xy):
+        return self.update(xy)
+
+    def update(self, xy):
+        """Process one streaming (x, y) coordinate."""
+        point = np.asarray(xy, dtype=float)
+
+        # Initialize without filtering the first sample.
+        if self._y is None:
+            self._y = point
+            return self._y.copy()
+
+        delta = point - self._y
+        dist2 = np.dot(delta, delta)
+        t2 = self.threshold ** 2
+
+        # Normalized distance squared.
+        r2 = min(dist2 / t2, 1.0)
+
+        # Smoothstep: 0 -> no update, 1 -> full update.
+        alpha = r2 * (3.0 - 2.0 * r2)
+
+        self._y += alpha * delta
+
+        # Above the threshold, explicitly pass through.
+        if dist2 >= t2:
+            self._y = point
+
+        return self._y.copy()
+
+
+def _normalize_weights(w_arr):
+    w_arr = np.asarray(w_arr, dtype=float)
+    sum_ = w_arr.sum()
+    assert sum_ > 0
+    w_arr /= sum_
+    return w_arr
+
+
+class ComponentMixer:
+
+    """
+    Mix together the three already-fused coordinates from eyes and head into
+    a single "mixed" coordinate. Optionally perform additional filtering.
+    """
+
+    def __init__(
+        self,
+        weights=None,
+        adaptive_thresh=None,
+    ):
+
+        # Mixture weights
+        weights = [1, 1, 1] if weights is None else weights
+        self._weights = _normalize_weights(weights)
+        logger.debug('ComponentMixer weights: %s', self._weights)
+
+        # Final optional filter applied to mixture
+        xy_filter = None
+        if adaptive_thresh is None:
+            adaptive_thresh = 2.5  # default value
+        if adaptive_thresh:
+            logger.debug('AdaptiveXYFilter threshold: %s', adaptive_thresh)
+            xy_filter = AdaptiveXYFilter(adaptive_thresh)
+        self._xy_filter = xy_filter
+
+    def __call__(self, *args):
+        return self.mix_components(*args)
+
+    def mix_components(self, pos_arr, var_arr):
+
+        assert pos_arr.shape[:] == (3, 2)
+        assert var_arr.shape[:] == (3, 2)
+
+        # Create combination of weights
+        precision = 1 / np.maximum(var_arr, 1e-6)
+        weights = precision * self._weights[:, None]
+        weight_sum = weights.sum(axis=0)
+        assert len(weight_sum) == 2 and not np.any(weight_sum <= 0)
+        weights /= weight_sum
+
+        # Get final coord value and variance
+        xy = (weights * pos_arr).sum(axis=0)
+        var = 1.0 / weight_sum
+
+        # Reduce small-scale jitter
+        if self._xy_filter:
+            xy = self._xy_filter(xy)
+
+        return xy, var
+
+
 class RawPositionAggregator:
 
-    def __init__(self, fuse_kwargs=None):
+    def __init__(self, fuse_kwargs=None, mixer_kwargs=None):
         fuse_kwargs = fuse_kwargs or {}
         self._eye_l_fuser = FuseCoordinateStreams(**fuse_kwargs)
         self._eye_r_fuser = FuseCoordinateStreams(**fuse_kwargs)
         self._head_fuser = FuseCoordinateStreams(**fuse_kwargs)
+        self._mixer = ComponentMixer(**(mixer_kwargs or {}))
 
     def __call__(self, raw_pos):
         return self.proc_raw_pos(raw_pos)
 
     def proc_raw_pos(self, raw_pos):
 
+        # Create a fresh timestamp for the new filtered position.
+        # Although there is a timestamp on the raw position event, it may
+        # not have arrived in order in a multi-camera setup.
+        now = get_now_ms()
+
         # Left eye screen position
-        eye_l_coord, eye_l_var = self._eye_l_fuser(
+        eye_l_pos, eye_l_var = self._eye_l_fuser(
             raw_pos.camera,
             raw_pos.timestamp,
             raw_pos.eye_l.screen)
 
         # Right eye screen position
-        eye_r_coord, eye_r_var = self._eye_r_fuser(
+        eye_r_pos, eye_r_var = self._eye_r_fuser(
             raw_pos.camera,
             raw_pos.timestamp,
             raw_pos.eye_r.screen)
 
         # Head screen position
-        head_coord, head_var = self._head_fuser(
+        head_pos, head_var = self._head_fuser(
             raw_pos.camera,
             raw_pos.timestamp,
             raw_pos.head.screen)
 
-        # Create a fresh timestamp for the new filtered position.
-        # Although there is a timestamp on the raw position event, it may
-        # not have arrived in order in a multi-camera setup. 
-        timestamp = get_now_ms()
+        # Concat all 3 components into single numpy arrays
+        pos_arr = np.array([eye_l_pos, eye_r_pos, head_pos], dtype=float)
+        var_arr = np.array([eye_l_var, eye_r_var, head_var], dtype=float)
+
+        # Final mixed position
+        mixed_pos, mixed_var = self._mixer(pos_arr, var_arr)
 
         return FilteredPosition(
-            timestamp=timestamp,
-            eye_l_coord=eye_l_coord,
+            timestamp=now,
+            eye_l_pos=eye_l_pos,
             eye_l_var=eye_l_var,
-            eye_r_coord=eye_r_coord,
+            eye_r_pos=eye_r_pos,
             eye_r_var=eye_r_var,
-            head_coord=head_coord,
+            head_pos=head_pos,
             head_var=head_var,
+            mixed_pos=mixed_pos,
+            mixed_var=mixed_var,
             )
 
 
 class FilterWorker(ZmqProcMethod):
 
-    def __init__(self, *args, fuse_kwargs=None, **kwargs):
+    def __init__(self, *args, fuse_kwargs=None, mixer_kwargs=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self._raw_pos_agg = RawPositionAggregator(fuse_kwargs=fuse_kwargs)
+        self._raw_pos_agg = RawPositionAggregator(
+            fuse_kwargs=fuse_kwargs,
+            mixer_kwargs=mixer_kwargs,
+            )
+
+    def _handle_raw_pos(self, raw_pos, out_socket):
+        out_msg = self._raw_pos_agg(raw_pos)
+        out_socket.send_multipart([POSITION_EVENT, out_msg.pack()])
 
     def run(self, zmq_mgr):
 
@@ -230,9 +364,7 @@ class FilterWorker(ZmqProcMethod):
 
                     if msg_type == RAW_POSITION_EVENT:
                         # rich.print('RAW_POSITION_EVENT', msg)
-                        out_msg = self._raw_pos_agg(msg)
-                        inference_out.send_multipart(
-                            [POSITION_EVENT, out_msg.pack()])
+                        self._handle_raw_pos(msg, inference_out)
 
                     elif msg_type == RAW_GESTURE_EVENT:
                         # rich.print('RAW_GESTURE_EVENT', msg)

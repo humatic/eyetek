@@ -233,24 +233,28 @@ class RawPosition(BaseMessage):
 class FilteredPosition(BaseMessage):
 
     timestamp: int
-    eye_l_coord: tuple[float, float]
+    eye_l_pos: tuple[float, float]
     eye_l_var: tuple[float, float]
-    eye_r_coord: tuple[float, float]
+    eye_r_pos: tuple[float, float]
     eye_r_var: tuple[float, float]
-    head_coord: tuple[float, float]
+    head_pos: tuple[float, float]
     head_var: tuple[float, float]
+    mixed_pos: tuple[float, float]
+    mixed_var: tuple[float, float]
 
-    PACK_FORMAT = '<Qffffffffffff'
+    PACK_FORMAT = '<Qffffffffffffffff'
 
     def get_pack_args(self):
         return (
             self.timestamp,
-            *self.eye_l_coord,
+            *self.eye_l_pos,
             *self.eye_l_var,
-            *self.eye_r_coord,
+            *self.eye_r_pos,
             *self.eye_r_var,
-            *self.head_coord,
+            *self.head_pos,
             *self.head_var,
+            *self.mixed_pos,
+            *self.mixed_var,
             )
 
     @classmethod
@@ -263,7 +267,9 @@ class FilteredPosition(BaseMessage):
             args[5:7],
             args[7:9],
             args[9:11],
-            args[11:],
+            args[11:13],
+            args[13:15],
+            args[15:],
             )
 
 
