@@ -10,6 +10,7 @@ from collections import deque
 from eyetek.common import ZmqProcMethod, get_now_ms
 
 from .addresses import get_event_sink_addr
+from .assets import get_base_model_path
 from .event_proxy import (
     RAW_POSITION_EVENT,
     RAW_GESTURE_EVENT,
@@ -207,9 +208,9 @@ class RawPositionAggregator:
 
 class FilterWorker(ZmqProcMethod):
 
-    def __init__(self, *args, raw_pos_agg=None, **kwargs):
+    def __init__(self, *args, fuse_kwargs=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self._raw_pos_agg = raw_pos_agg or RawPositionAggregator()
+        self._raw_pos_agg = RawPositionAggregator(fuse_kwargs=fuse_kwargs)
 
     def run(self, zmq_mgr):
 
@@ -436,7 +437,9 @@ class InferenceWorker(ZmqProcMethod):
         super().__init__(*args, **kwargs)
 
         if not model_path:
-            raise ValueError('Model path required')
+            logger.warning(
+                'Model path not configured; using base model as fallback')
+            model_path = get_base_model_path()
 
         self._processor = processor or InferenceProcessor(model_path)
 

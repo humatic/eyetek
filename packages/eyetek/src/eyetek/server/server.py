@@ -26,7 +26,6 @@ from .addresses import (
     get_web_api_addr,
     )
 from .api import threaded_web_server
-from .assets import get_base_model_path
 from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
@@ -61,7 +60,6 @@ class ServerInstance(MultiprocMixin):
             *args,
             public=True,
             cameras=None,
-            model_path=None,
             landmark_kwargs=None,
             inference_kwargs=None,
             broadcast_video=False,
@@ -85,13 +83,7 @@ class ServerInstance(MultiprocMixin):
         self._landmark_kwargs = landmark_kwargs or dict()
 
         self._enable_inference = inference_kwargs is not False
-        self._inference_kwargs = inference_kwargs or dict(
-            model_path=model_path)
-        if not self._inference_kwargs.get('model_path'):
-            if self._enable_inference:
-                logger.warning(
-                    'Model path not configured; using base model as fallback')
-            self._inference_kwargs['model_path'] = get_base_model_path()
+        self._inference_kwargs = inference_kwargs or dict()
 
         self._enable_video_broadcast = broadcast_video
         self._video_broadcast_ready_event = mp.Event()
@@ -136,6 +128,8 @@ class ServerInstance(MultiprocMixin):
         self.start_thread(EventProxy, public=self._public)
 
         # Start camera procs and camera manager thread
+        if not self._cameras:
+            logger.warning('No cameras configured')
         for info, event in zip(self._cameras, self._camera_ready_events):
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
@@ -145,10 +139,14 @@ class ServerInstance(MultiprocMixin):
         # Start mediapipe-based landmarker
         if self._enable_landmark:
             self.start_proc(LandmarkWorker, **self._landmark_kwargs)
+        else:
+            logger.info('Landmarker disabled')
 
         # Start inference manager that produces screen coord predictions
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
+        else:
+            logger.info('Inferencer disabled')
 
         # Start video broadcast thread
         if self._enable_video_broadcast:
@@ -156,6 +154,8 @@ class ServerInstance(MultiprocMixin):
                 VideoBroadcast,
                 public=self._public,
                 ready_event=self._video_broadcast_ready_event)
+        else:
+            logger.info('Video broadcast disabled')
 
     def start_record(self, out_path=None, extra=None):
 
@@ -267,9 +267,6 @@ class ServerManager:
         # Update default settings with new kwargs
         new_kwargs = deepcopy(self._defaults)
         new_kwargs.update(log_queue=self._log_queue, **kwargs)
-
-        # TODO: remove this; allow cameras to be supplied via API
-        new_kwargs['cameras'] = list_opencv_cameras()
 
         # Instantiate and start server
         self._instance = ServerInstance(**new_kwargs)
