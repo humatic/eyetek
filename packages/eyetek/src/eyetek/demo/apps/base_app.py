@@ -237,6 +237,15 @@ class BaseApp(SignalBridgeMixin, QObject):
         rich.print('[red]camera[/red]', camera)
         rich.print('[red]cam_kwargs[/red]', cam_kwargs)
 
+        self._cameras = list_opencv_cameras()  # TODO
+        self._landmark_kwargs = dict(
+            face=True,
+            pose=True,
+            )
+        self._filter_kwargs = dict(
+            fuse_kwargs=None,
+            )
+
     @property
     def results(self):
         rich.print('[red]BaseApp.results[/red]')
@@ -257,8 +266,17 @@ class BaseApp(SignalBridgeMixin, QObject):
                 ),
             )
         self.bridge.start_stream.emit(dict(
-            model_path=self._model_path,
-            cameras=list_opencv_cameras(),
+            # Note: these kwargs are passed directly to ServerInstance
+            cameras=self._cameras,
+            landmark_kwargs=self._landmark_kwargs,  # passed to LandmarkWorker
+            inference_kwargs=dict(                  # passed to InferenceWorker
+                model_path=self._model_path,
+                filter_kwargs=self._filter_kwargs,  # passed to FilterWorker
+                # processor=None,
+                ),
+            # broadcast_video=False,
+            # plugins=None,
+            # public=True,
             ), [])
 
     def stop(self):
