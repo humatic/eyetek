@@ -84,7 +84,8 @@ class DwellCalibrationApp(BaseRecordingApp):
         # Ignore head position data when filtering for dwell events
         kwargs['track_mode'] = TRACK_MODE_EYES
 
-        # TODO: Disable smoothing during inferencing?
+        # Disable smoothing during inferencing
+        kwargs['smoothing'] = False
 
         super().__init__(*args, **kwargs)
 

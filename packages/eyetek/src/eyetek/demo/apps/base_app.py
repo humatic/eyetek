@@ -30,6 +30,18 @@ TRACK_MODES = [
 
 DEFAULT_TRACK_MODE = TRACK_MODE_BOTH
 
+DEFAULT_TRACK_MODE_WEIGHTS = {
+    TRACK_MODE_BOTH: [1, 1, 3],
+    TRACK_MODE_HEAD: [0, 0, 1],
+    TRACK_MODE_EYES: [1, 1, 0],
+}
+
+DEFAULT_SENS_SCALES = {
+    TRACK_MODE_BOTH: 1.5,
+    TRACK_MODE_HEAD: 1.8,
+    TRACK_MODE_EYES: 1.0,
+}
+
 
 def clamp_to_region(pos, region, margin=None):
 
@@ -53,97 +65,24 @@ def clamp_to_region(pos, region, margin=None):
     return pos, pos_ok
 
 
-def _normalize_mix_weights(w_arr):
-    w_arr = np.asarray(w_arr, dtype=float)
-    sum_ = w_arr.sum()
-    assert sum_ > 0
-    w_arr /= sum_
-    return w_arr
-
-
-DEFAULT_TRACK_MODE_WEIGHTS = {
-    TRACK_MODE_BOTH: _normalize_mix_weights([1, 1, 2]),
-    TRACK_MODE_HEAD: _normalize_mix_weights([0, 0, 1]),
-    TRACK_MODE_EYES: _normalize_mix_weights([1, 1, 0]),
-}
-
-
-class AdaptiveXYFilter:
-
-    def __init__(self, threshold):
-        """
-        Spatially adaptive filter. It's a nonlinear adaptive exponential
-        filter that uses the distance between the incoming point and the
-        current filtered point to decide how much of the new point to accept.
-
-        Small jittery movements should be suppressed, while allowing larger
-        movements to pass through unchanged.
-
-        Parameters
-        ----------
-        threshold : float
-            Spatial scale at which filtering becomes inactive.
-        """
-        self.threshold = float(threshold)
-        self._y = None
-
-    def __call__(self, xy):
-        return self.update(xy)
-
-    def update(self, xy):
-        """Process one streaming (x, y) coordinate."""
-        point = np.asarray(xy, dtype=float)
-
-        # Initialize without filtering the first sample.
-        if self._y is None:
-            self._y = point
-            return self._y.copy()
-
-        delta = point - self._y
-        dist2 = np.dot(delta, delta)
-        t2 = self.threshold ** 2
-
-        # Normalized distance squared.
-        r2 = min(dist2 / t2, 1.0)
-
-        # Smoothstep: 0 -> no update, 1 -> full update.
-        alpha = r2 * (3.0 - 2.0 * r2)
-
-        self._y += alpha * delta
-
-        # Above the threshold, explicitly pass through.
-        if dist2 >= t2:
-            self._y = point
-
-        return self._y.copy()
-
-
 class PredToCursor:
 
     def __init__(
             self,
             main_window,
-            track_mode=DEFAULT_TRACK_MODE,
-            eyes_sens=1,
-            head_sens=1.8,
-            mix_ratio=0.6,
             dwell_kwargs=None,
+            sens_scale=None,
             ):
         self.main_window = main_window
-        self.track_mode = track_mode
         self.ppcm = get_screen_ppcm()
 
-        self.sens_scales = np.array(
-            [eyes_sens, eyes_sens, head_sens], dtype=float)
-        self.mix_weights = DEFAULT_TRACK_MODE_WEIGHTS[self.track_mode]
+        self.sens_scale = sens_scale or 1
 
         self._dwell_filter = DwellFilter(**(dwell_kwargs or {}))
         self._reset_dwell = False
 
         self._cached_xy = (None, None)  # timestamp, xy
         self._cached_dwell = (None, None)  # timestamp, dwell
-
-        self.adaptive_xy_filter = AdaptiveXYFilter(100)
 
     def __call__(self, pred, widget, dwell=False):
         xy = self.get_cursor_xy(pred, widget)
@@ -174,11 +113,8 @@ class PredToCursor:
         if fpos.timestamp == self._cached_xy[0]:
             return self._cached_xy[1]
 
-        # All 3 coords as single numpy array
-        coords = np.array([
-            fpos.eye_l_coord, fpos.eye_r_coord, fpos.head_coord], dtype=float)
-        vars_ = np.array([
-            fpos.eye_l_var, fpos.eye_r_var, fpos.head_var], dtype=float)
+        # Get combined/mixed position of head and eyes
+        xy = np.array(fpos.mixed_pos, dtype=float)
 
         # Get dimensions of widget within monitor setup
         origin = get_abs_origin(self.main_window, widget)
@@ -189,24 +125,11 @@ class PredToCursor:
         # print('center:', center)
 
         # Convert absolute positions to pixel space relative to widget
-        coords *= self.ppcm
-        coords -= origin
+        xy *= self.ppcm
+        xy -= origin
 
         # Apply sensitivity scaling
-        coords = self.sens_scales[:, None] * (coords - center) + center
-
-        # Create combination of weights
-        precision = 1 / np.maximum(vars_, 1e-6)
-        weights = precision * self.mix_weights[:, None]
-        weight_sum = weights.sum(axis=0)
-        assert len(weight_sum) == 2 and not np.any(weight_sum <= 0)
-        weights /= weight_sum
-
-        # Get final coord value
-        xy = (weights * coords).sum(axis=0)
-
-        # Reduce small-scale jitter
-        xy = self.adaptive_xy_filter(xy)
+        xy = self.sens_scale * (xy - center) + center
 
         # Cache result
         self._cached_xy = (fpos.timestamp, xy.copy())
@@ -258,6 +181,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             camera=None,
             cam_kwargs=None,
             dwell_kwargs=None,
+            smoothing=None,
             **kwargs):
 
         super().__init__(*args, stop_event=mp.Event(), **kwargs)
@@ -275,11 +199,14 @@ class BaseApp(SignalBridgeMixin, QObject):
         self.track_mode = track_mode or DEFAULT_TRACK_MODE
         if self.track_mode not in TRACK_MODES:
             raise RuntimeError('Invalid tracking mode')
+        sens_scale = DEFAULT_SENS_SCALES[self.track_mode]
         self.pred_to_curs = PredToCursor(
             self.main_window,
-            track_mode=self.track_mode,
+            sens_scale=sens_scale,
             dwell_kwargs=dwell_kwargs,
             )
+
+        mix_weights = DEFAULT_TRACK_MODE_WEIGHTS[self.track_mode]
 
         self._pos_recency = 0
         self._max_recency = 3
@@ -299,6 +226,10 @@ class BaseApp(SignalBridgeMixin, QObject):
             )
         self._filter_kwargs = dict(
             fuse_kwargs=None,
+            mixer_kwargs=dict(
+                weights=mix_weights,
+                adaptive_thresh=smoothing,
+                ),
             )
 
     @property
