@@ -68,6 +68,56 @@ DEFAULT_TRACK_MODE_WEIGHTS = {
 }
 
 
+class AdaptiveXYFilter:
+
+    def __init__(self, threshold):
+        """
+        Spatially adaptive filter. It's a nonlinear adaptive exponential
+        filter that uses the distance between the incoming point and the
+        current filtered point to decide how much of the new point to accept.
+
+        Small jittery movements should be suppressed, while allowing larger
+        movements to pass through unchanged.
+
+        Parameters
+        ----------
+        threshold : float
+            Spatial scale at which filtering becomes inactive.
+        """
+        self.threshold = float(threshold)
+        self._y = None
+
+    def __call__(self, xy):
+        return self.update(xy)
+
+    def update(self, xy):
+        """Process one streaming (x, y) coordinate."""
+        point = np.asarray(xy, dtype=float)
+
+        # Initialize without filtering the first sample.
+        if self._y is None:
+            self._y = point
+            return self._y.copy()
+
+        delta = point - self._y
+        dist2 = np.dot(delta, delta)
+        t2 = self.threshold ** 2
+
+        # Normalized distance squared.
+        r2 = min(dist2 / t2, 1.0)
+
+        # Smoothstep: 0 -> no update, 1 -> full update.
+        alpha = r2 * (3.0 - 2.0 * r2)
+
+        self._y += alpha * delta
+
+        # Above the threshold, explicitly pass through.
+        if dist2 >= t2:
+            self._y = point
+
+        return self._y.copy()
+
+
 class PredToCursor:
 
     def __init__(
@@ -92,6 +142,8 @@ class PredToCursor:
 
         self._cached_xy = (None, None)  # timestamp, xy
         self._cached_dwell = (None, None)  # timestamp, dwell
+
+        self.adaptive_xy_filter = AdaptiveXYFilter(100)
 
     def __call__(self, pred, widget, dwell=False):
         xy = self.get_cursor_xy(pred, widget)
@@ -152,6 +204,9 @@ class PredToCursor:
 
         # Get final coord value
         xy = (weights * coords).sum(axis=0)
+
+        # Reduce small-scale jitter
+        xy = self.adaptive_xy_filter(xy)
 
         # Cache result
         self._cached_xy = (fpos.timestamp, xy.copy())
