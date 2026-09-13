@@ -7,14 +7,12 @@ import torch
 
 from collections import deque
 
-from eyetek.common import ZmqProcMethod, get_now_ms
+from eyetek.common import ZmqProcMethod
 
 from .addresses import get_event_sink_addr
 from .assets import get_base_model_path
 from .event_proxy import (
-    RAW_POSITION_EVENT,
-    RAW_GESTURE_EVENT,
-    POSITION_EVENT,
+    send_event,
     subscribe_events,
     unpack_event_message,
     )
@@ -290,11 +288,6 @@ class RawPositionAggregator:
 
     def proc_raw_pos(self, raw_pos):
 
-        # Create a fresh timestamp for the new filtered position.
-        # Although there is a timestamp on the raw position event, it may
-        # not have arrived in order in a multi-camera setup.
-        now = get_now_ms()
-
         # Left eye screen position
         eye_l_pos, eye_l_var = self._eye_l_fuser(
             raw_pos.camera,
@@ -320,8 +313,17 @@ class RawPositionAggregator:
         # Final mixed position
         mixed_pos, mixed_var = self._mixer(pos_arr, var_arr)
 
+        # It's important to pass the original timestamp coming from the
+        # source camera because it is needed for accurate alignment in later
+        # steps, such as calibration. In the case of a multi-camera setup,
+        # the inferencing code elsewhere works hard to realign any timesteps
+        # that arrive from cameras/landmarkers out of step. In other words,
+        # these FilteredPosition messages should *generally* be sent out in
+        # order, but it isn't 100% guaranteed.
+        timestamp = raw_pos.timestamp
+
         return FilteredPosition(
-            timestamp=now,
+            timestamp=timestamp,
             eye_l_pos=eye_l_pos,
             eye_l_var=eye_l_var,
             eye_r_pos=eye_r_pos,
@@ -344,7 +346,7 @@ class FilterWorker(ZmqProcMethod):
 
     def _handle_raw_pos(self, raw_pos, out_socket):
         out_msg = self._raw_pos_agg(raw_pos)
-        out_socket.send_multipart([POSITION_EVENT, out_msg.pack()])
+        send_event(out_socket, out_msg)
 
     def run(self, zmq_mgr):
 
@@ -362,12 +364,10 @@ class FilterWorker(ZmqProcMethod):
                     msg_type, msg = inference_in.recv_multipart()
                     msg = unpack_event_message(msg_type, msg)
 
-                    if msg_type == RAW_POSITION_EVENT:
-                        # rich.print('RAW_POSITION_EVENT', msg)
+                    if isinstance(msg, RawPosition):
                         self._handle_raw_pos(msg, inference_out)
 
-                    elif msg_type == RAW_GESTURE_EVENT:
-                        # rich.print('RAW_GESTURE_EVENT', msg)
+                    elif isinstance(msg, RawGesture):
                         pass  # TODO
 
 
@@ -390,9 +390,7 @@ class InferenceProcessor:
     def get_camera_run_id(self, header):
         return 0  # TODO
 
-    def proc_face_results(self, socket, result_arr):
-        """
-        """
+    def _exec_model(self, result_arr):
 
         # Build batched model input from face results
         landmarks, blendshapes, transforms, run_ids = [], [], [], []
@@ -444,7 +442,11 @@ class InferenceProcessor:
             assert isinstance(v, torch.Tensor)
             output[k] = v.cpu()
 
-        # Send raw position message over socket for each result
+        return output
+
+    def _output_to_raw_position_arr(self, output, header_arr):
+
+        # Extract batched outputs
         screen = output['screen'].tolist()
         eyes_pos = output['eyes_pos'].tolist()
         eyes_ori = output['eyes_ori'].tolist()
@@ -452,7 +454,11 @@ class InferenceProcessor:
         head_ori = output['head_ori'].tolist()
         canon_eyes_ori = output['canon_eyes_ori'].tolist()
         canon_head_ori = output['canon_head_ori'].tolist()
-        for i in range(len(screen)):
+
+        # Create a raw position message for each result
+        msg_arr = []
+        assert len(screen) == len(header_arr)
+        for i, header in enumerate(header_arr):
             _screen = screen[i]                  # [3, 2]
             _eyes_pos = eyes_pos[i]              # [2, 3]
             _eyes_ori = eyes_ori[i]              # [2, 3]
@@ -482,10 +488,37 @@ class InferenceProcessor:
                     rel_ori=_canon_head_ori,
                     ),
                 )
-            socket.send_multipart([RAW_POSITION_EVENT, msg.pack()])
+            msg_arr.append(msg)
+
+        return msg_arr
+
+    def _get_positions_from_face_results(self, face_results):
+
+        # Get pass incoming landmarker data to model and get output
+        output = self._exec_model(face_results)
+
+        # Extract output into an array of RawPosition messages
+        header_arr = [header for header, _ in face_results]
+        msg_arr = self._output_to_raw_position_arr(output, header_arr)
+
+        return msg_arr
+
+    def _output_to_raw_gesture_arr(self, gesture_arr, header):
+        return [
+            RawGesture(
+                camera=header.camera,
+                timestamp=header.timestamp,
+                uid=sig.id,
+                type=sig.type.value,
+                )
+            for sig in gesture_arr
+            ]
+
+    def _get_gestures_from_face_results(self, face_results):
 
         # Compute facial gestures
-        for header, result in result_arr:
+        output_arr = []
+        for header, result in face_results:
             _, _blendshapes, _transforms = result
             # TODO: Instead of performing full gesture determination right
             # here and now, simply extract any relevant signals into a
@@ -497,15 +530,15 @@ class InferenceProcessor:
                 face_transforms=_transforms,
                 timestamp=header.timestamp,
                 )
-            for sig in gestures:
-                self._send_gesture(socket, header, sig)
+            output_arr += self._output_to_raw_gesture_arr(gestures, header)
 
-    def proc_pose_results(self, socket, result_arr):
-        """
-        """
+        return output_arr
+
+    def _get_gestures_from_pose_results(self, pose_results):
 
         # Compute pose gestures
-        for header, result in result_arr:
+        output_arr = []
+        for header, result in pose_results:
             timestamp = header.timestamp
             landmarks, _ = result
             # TODO: Instead of performing full gesture determination right
@@ -517,37 +550,85 @@ class InferenceProcessor:
                 pose_landmarks=landmarks,
                 timestamp=timestamp,
                 )
-            for sig in gestures:
-                self._send_gesture(socket, header, sig)
+            output_arr += self._output_to_raw_gesture_arr(gestures, header)
 
-    def _send_gesture(self, socket, header, sig):
-        # Convert to bytes and send over socket
-        msg = RawGesture(
-            camera=header.camera,
-            timestamp=header.timestamp,
-            uid=sig.id,
-            type=sig.type.value,
-            )
-        socket.send_multipart([RAW_GESTURE_EVENT, msg.pack()])
+        return output_arr
 
-    def __call__(self, socket, result_arr):
+    def __call__(self, input_arr):
         """
         Process the given face/pose results and send all final inference
         messages over the given socket.
         """
         if not self._model:
             raise RuntimeError('Model not loaded')
-        assert isinstance(result_arr, (list, tuple))
+        assert isinstance(input_arr, (list, tuple))
+
+        output_arr = []
 
         # Extract and process face results
-        face_results = [x for x in result_arr if x[0].is_face_result]
+        face_results = [x for x in input_arr if x[0].is_face_result]
         if face_results:
-            self.proc_face_results(socket, face_results)
+            output_arr += self._get_positions_from_face_results(face_results)
+            output_arr += self._get_gestures_from_face_results(face_results)
 
         # Extract and process pose results
-        pose_results = [x for x in result_arr if x[0].is_pose_result]
+        pose_results = [x for x in input_arr if x[0].is_pose_result]
         if pose_results:
-            self.proc_pose_results(socket, pose_results)
+            output_arr += self._get_gestures_from_pose_results(pose_results)
+
+        return output_arr
+
+
+def _sort_holding(input_arr, output_arr):
+    """Sort output array into two buckets: holding and ready-to-send."""
+
+    ready, holding = [], []
+
+    if not input_arr:
+        # No new input available, so everything is ready
+        ready = list(output_arr)
+        return ready, holding
+
+    oldest_input_ts = min(h.timestamp for h, _ in input_arr)
+    for out in output_arr:
+        if out.timestamp > oldest_input_ts:
+            # There are earlier messages that still
+            # need to be processed and sent before
+            # sending this one
+            holding.append(out)
+        else:
+            # Safe to send
+            ready.append(out)
+
+    return ready, holding
+
+
+# def _sort_holding_by_type(input_arr, output_arr):
+#     """Separate arrays by message type and then sort holding."""
+
+#     buckets = {
+#         # Type to (input, output)
+#         RawPosition: ([], []),
+#         RawGesture: ([], []),
+#         }
+
+#     for h, _ in input_arr:
+#         h.is_face_result
+#         h.is_pose_result
+#         in_arr, _ = buckets[type(msg)]
+#         in_arr.append(msg)
+
+#     for msg in output_arr:
+#         _, out_arr = buckets[type(msg)]
+#         out_arr.append(msg)
+
+#     ready, holding = [], []
+#     for in_arr, out_arr in buckets.items():
+#         _ready, _holding = _sort_holding(in_arr, out_arr)
+#         ready += _ready
+#         holding += _holding
+
+#     return ready, holding
 
 
 class InferenceWorker(ZmqProcMethod):
@@ -562,8 +643,8 @@ class InferenceWorker(ZmqProcMethod):
             self,
             *args,
             model_path=None,
-            processor=None,
             filter_kwargs=None,
+            processor=None,
             **kwargs
             ):
         super().__init__(*args, **kwargs)
@@ -590,26 +671,61 @@ class InferenceWorker(ZmqProcMethod):
 
             landmark_server = self.enter_context(LandmarkDataServer())
 
+            def get_input():
+                landmark_arr = []
+                for msg_type, msg in zmq_mgr.recv_all(event_socket, max_count=50):  # noqa: E501
+                    header = LandmarkResultHeader.unpack(msg)
+                    result = landmark_server.get_result(header, copy=True)
+                    if result:
+                        landmark_arr.append((header, result))
+                return landmark_arr
+
             if self._enable_filter:
                 self.start_thread(FilterWorker, **self._filter_kwargs)
 
             # Load pytorch model
             self._processor.initialize()
 
+            # For holding incoming face/pose landmark messages for processing
+            input_arr = []
+
+            # In an effort to keep all outgoing messages in chronological
+            # order, here we utilize a "holding" area for output messages
+            # that are known to be out-of-sync with older incoming messages
+            holding_arr = []
+
             while self.keep_running():
 
-                if event_socket.poll(200):
+                if input_arr or event_socket.poll(200):
 
-                    # Receive and unpack all available landmark messages
-                    result_arr = []
-                    for msg_type, msg in zmq_mgr.recv_all(event_socket, max_count=50):  # noqa: E501
-                        header = LandmarkResultHeader.unpack(msg)
-                        result = landmark_server.get_result(header, copy=True)
-                        if result:
-                            result_arr.append((header, result))
+                    # Receive and unpack as many landmark messages as available
+                    input_arr += get_input()
 
                     # Process all results as a single batch
-                    self._processor(inference_socket, result_arr)
+                    output_arr = self._processor(input_arr)
+
+                    # Take a quick peak for additional input messages that
+                    # may have arrived in the meantime. Overwrite the old
+                    # input array.
+                    input_arr = get_input()
+
+                    # Compare output timestamps to new incoming timestamps.
+                    # If any are out-of-sync, delay them until next iteration.
+                    # Note that this method makes no effort to distinguish
+                    # between the different types of I/O. It's all sorted
+                    # together from a single bucket. As such, messages that
+                    # originate from the faster landmarker (pose?) will be
+                    # delayed in many cases until the slowest landmarker has
+                    # finished its work on the same camera frames. If this
+                    # additional delay becomes a problem in the future, then
+                    # this method may need revisited.
+                    output_arr += holding_arr
+                    output_arr, holding_arr = _sort_holding(input_arr, output_arr)  # noqa: E501
+
+                    # Send sorted output messages over socket
+                    output_arr = sorted(output_arr, key=lambda x: x.timestamp)
+                    for msg in output_arr:
+                        send_event(inference_socket, msg)
 
 
 def _test():

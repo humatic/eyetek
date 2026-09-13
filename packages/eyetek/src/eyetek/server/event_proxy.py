@@ -26,6 +26,8 @@ _MSG_TYPE_TO_MSG_CLS = {
     TARGET_EVENT: messages.TargetEvent,
     }
 
+_MSG_CLS_TO_MSG_TYPE = {v: k for k, v in _MSG_TYPE_TO_MSG_CLS.items()}
+
 
 def unpack_event_message(msg_type, msg):
     return _MSG_TYPE_TO_MSG_CLS[msg_type].unpack(msg)
@@ -76,6 +78,11 @@ def subscribe_events(
     socket = zmq_mgr.subscribe(socket_addr, filters)
 
     return socket
+
+
+def send_event(sink_socket, msg):
+    type_ = _MSG_CLS_TO_MSG_TYPE[type(msg)]
+    sink_socket.send_multipart([type_, msg.pack()])
 
 
 def send_target_event(sink_socket, **kwargs):
