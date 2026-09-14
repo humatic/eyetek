@@ -1,6 +1,7 @@
 import logging
 import numpy as np
 import os
+import rich
 import time
 import torch
 
@@ -166,6 +167,56 @@ class Finetuner:
         model.save(out_path, loss=loss)
 
         return out_path
+
+
+
+def _old_finalize(self):
+
+    # rich.print(self.dwell_results)
+
+    # TODO: context was originally set like this:
+    # self.set_context({
+    #     'origin': get_abs_origin(self.main_window, widget),
+    #     'target': loc,
+    #     'moving': False,
+    #     'activated': self.activated,
+    #     'dwell_uid': dwell and dwell.uid,
+    #     'dwell_err': dwell and dwell.err,
+    # })
+    # But now it will be recorded seperately from the events stream.
+    # The data loader for calibration will now be responsible for the
+    # following dwell filtering.
+
+    results = self.results.get_all(clear=True)
+
+    # Filter out events without context data
+    results = {t: d for t, d in results.items() if 'activated' in d}
+
+    # Find first occurence of each dwell event
+    events = {}
+    for t, d in results.items():
+        uid = d['dwell_uid']
+        t_old = events.get(uid, None)
+        if t_old is None or t < t_old:
+            events[uid] = t
+    rich.print(f'{len(events)} dwell locations saved', list(events.keys()))
+
+    # Infer dwell start times to produce time ranges for each event
+    events = [(uid, t-self.dwell_time, t) for uid, t in events.items()]
+
+    # Only record results that meaningfully contribute to events
+    def filter_(item):
+        t, d = item
+        if d.get('activated') and d['dwell_err'] <= self.err_thresh:
+            # Result happened within a grace period (after dwell starts)
+            return True
+        for _, t0, t1 in events:
+            if t0 <= t <= t1:
+                # Result happened within a dwell period
+                return True
+        return False
+    results = dict(filter(filter_, results.items()))
+
 
 
 if __name__ == '__main__':

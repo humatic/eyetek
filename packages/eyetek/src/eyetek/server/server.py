@@ -291,12 +291,51 @@ class ServerManager:
             self._instance.stop_record()
 
     @threadsafe
-    def start_calibrate(self):
-        rich.print('[red]TODO[/red]')
+    def start_calibrate(self, **kwargs):
+        rich.print('[red]TODO: start_calibrate[/red]', kwargs)
+
+        prog_queue = kwargs['prog_queue']
+
+        def update():
+
+            for i in range(10):
+                time.sleep(0.5)
+                prog_queue.put_nowait((i+1, 10))
+
+            prog_queue.put_nowait(None)
+
+        th = threading.Thread(target=update, daemon=True)
+        th.start()
+
+        # From gui.py...
+
+        # # Create callback method
+        # def callback(result, progress=None, **kwargs):
+        #     total_epochs, offset = progress
+        #     step = result.epoch + offset
+        #     value = round(100 * (step + 1) / total_epochs)
+        #     prog_screen.progbar_signal.emit(value)
+
+        #     # Print to console too
+        #     if value > getattr(callback, 'prev', -1):
+        #         callback.prev = value
+        #         loss = result.train_results[-1].loss.item()
+        #         rich.print(f'{value}% done; {loss:0.3f} loss')
+
+        # # Kick off finetuning routine
+        # self._finetuner = Finetuner(data_path, callback=callback)
+        # self._finetuner.start()
 
     @threadsafe
     def stop_calibrate(self):
         rich.print('[red]TODO[/red]')
+
+        # From gui.py...
+
+        # # Clean up finetuning routine (force stopping if necessary)
+        # if self._finetuner:
+        #     self._finetuner.stop()
+        #     self._finetuner = None
 
     # def report_context(self):
     #     # This may need to be handled by ZMQ_PULL
