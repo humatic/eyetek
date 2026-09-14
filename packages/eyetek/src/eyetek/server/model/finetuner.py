@@ -30,6 +30,8 @@ class DataFilter:
 
     def __call__(self, run_data: RunData):
 
+        # TODO: look at run_data.raw.data['positions']
+
         # Lazy load model
         model = self.get_model()
 

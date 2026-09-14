@@ -111,7 +111,7 @@ def _normalize_runs_v3(raw_data):
     assert raw_data.ver == 3
 
     cameras = raw_data.data['cameras']
-    targets = raw_data.data['targets']
+    targets = raw_data.data['targets'] or {}
     meta = raw_data.data['meta']
     created = meta['time_ms']
     record_uid = meta['uid']
@@ -129,7 +129,7 @@ def _normalize_runs_v3(raw_data):
         run_uid += record_uid[:32-len(run_uid)]
         assert len(run_uid) == 32
 
-        # Data needed by position inferencing model ()
+        # Data needed by position inferencing model
         face_ts = cam_data.get('face_ts')
         face_landmarks = cam_data.get('face_landmarks')
         face_blendshapes = cam_data.get('face_blendshapes')

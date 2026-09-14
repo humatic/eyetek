@@ -76,15 +76,26 @@ def _load_raw_data_v3(path):
         else:
             logger.warning('%s not found')
 
+    # Load filtered position data (per-camera data fused together)
+    fpos_path = join(path, 'filtered_positions.npz')
+    if os.path.isfile(fpos_path):
+        positions, _extra = np_load(fpos_path)
+        assert _extra is None
+    else:
+        positions = None
+
     # Load targets file (if any)
     targ_path = join(path, 'targets.npz')
     if os.path.isfile(targ_path):
         targets, _extra = np_load(targ_path)
         assert _extra is None
+    else:
+        targets = None
 
     return RawData(
         data=dict(
             cameras=cameras,
+            positions=positions,
             targets=targets,
             meta=meta,
             ),
