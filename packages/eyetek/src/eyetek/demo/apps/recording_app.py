@@ -78,12 +78,11 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
     @property
     def recorder_ready(self):
         # Return true iff all cameras are streaming and recorder is working
-        server_mgr = self.get_server_manager()
-        return server_mgr.is_streaming and server_mgr.is_recording
+        mgr = self.server_mgr
+        return mgr.is_streaming and mgr.is_recording
 
     def start(self):
-        super().start()
-        self.connect_event_sink()  # for publishing targets
+        super().start()  # start stream from server
 
         # Gather extra context for recording
         extra = dict(
@@ -95,7 +94,12 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
         self.bridge.start_record.emit(
             dict(extra=extra), self._start_record_results)
 
-    def get_out_path(self):
+    def wait_until_recorder_done(self):
+        """Wait for recorder to finish."""
+        while self.server_mgr.is_recording:
+            time.sleep(0.05)
+
+    def get_record_path(self):
         results = self._start_record_results
         if not results:
             raise RuntimeError('Empty result')
@@ -105,13 +109,11 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
     def finalize(self):
 
         # Wait for recorder to finish
-        server_mgr = self.get_server_manager()
-        while server_mgr.is_recording:
-            time.sleep(50)
+        self.wait_until_recorder_done()
 
         # Open a file dialog
         if not self.auto_save_records:
-            out_path = self.get_out_path()
+            out_path = self.get_record_path()
             init_name = os.path.basename(out_path)
             init_path = str(pathlib.Path.home() / init_name)
             new_path, _ = QFileDialog.getSaveFileName(

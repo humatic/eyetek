@@ -1,6 +1,8 @@
+import logging
 import numpy as np
 import os
 import rich
+import shutil
 import time
 
 from collections import OrderedDict
@@ -18,6 +20,9 @@ from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
 from .common import DwellTargetArtist
 from .recording_app import BaseRecordingApp, RecordingApp
+
+
+logger = logging.getLogger(__name__)
 
 
 class CalibrationApp(RecordingApp):
@@ -113,8 +118,6 @@ class DwellCalibrationApp(BaseRecordingApp):
         self.ignore_until = 0
         self.activated = False
 
-        self.stopped = False
-
         self.target_artist = DwellTargetArtist()
 
     def move_target(self):
@@ -126,17 +129,16 @@ class DwellCalibrationApp(BaseRecordingApp):
 
     def render(self, widget, painter):
 
+        if self.stop_time is not None:
+            return
+
         # Wait for camera and detector to come online
         if not self.camera_ready:
             self.render_acquiring_camera(widget, painter)
             return
 
-        if self.stopped:
-            return
-
         if self.targ_id >= self.repeat * len(self.targets):
-            self.stopped = True
-            self.emit_finalize_signal()
+            self.stop_animation()
             return
 
         # return self.target_artist.draw_demo(painter)
@@ -195,59 +197,33 @@ class DwellCalibrationApp(BaseRecordingApp):
         self.send_target_event(origin=origin, coord=loc)
 
     def finalize(self):
-        print('Finalizing')
-        # rich.print(self.dwell_results)
 
-        # TODO: context was originally set like this:
-        # self.set_context({
-        #     'origin': get_abs_origin(self.main_window, widget),
-        #     'target': loc,
-        #     'moving': False,
-        #     'activated': self.activated,
-        #     'dwell_uid': dwell and dwell.uid,
-        #     'dwell_err': dwell and dwell.err,
-        # })
-        # But now it will be recorded seperately from the events stream.
-        # The data loader for calibration will now be responsible for the
-        # following dwell filtering.
+        # Wait for recorder to finish
+        self.wait_until_recorder_done()
 
-        results = self.results.get_all(clear=True)
-
-        # Filter out events without context data
-        results = {t: d for t, d in results.items() if 'activated' in d}
-
-        # Find first occurence of each dwell event
-        events = {}
-        for t, d in results.items():
-            uid = d['dwell_uid']
-            t_old = events.get(uid, None)
-            if t_old is None or t < t_old:
-                events[uid] = t
-        rich.print(f'{len(events)} dwell locations saved', list(events.keys()))
-
-        # Infer dwell start times to produce time ranges for each event
-        events = [(uid, t-self.dwell_time, t) for uid, t in events.items()]
-
-        # Only record results that meaningfully contribute to events
-        def filter_(item):
-            t, d = item
-            if d.get('activated') and d['dwell_err'] <= self.err_thresh:
-                # Result happened within a grace period (after dwell starts)
-                return True
-            for _, t0, t1 in events:
-                if t0 <= t <= t1:
-                    # Result happened within a dwell period
-                    return True
-            return False
-        results = dict(filter(filter_, results.items()))
+        rich.print('[bold]Starting finetuner[/bold]')
 
         # Open a file dialog
-        file_name = self.get_output_file_name()
-        file_path = os.path.join(get_calib_dir(), file_name)
+        out_path = self.get_record_path()
 
-        # Save results
-        meta = self.get_meta_data()
-        self.save_results(file_path, results, meta)
+        # Move output results to calibration directory
+        calib_dir = get_calib_dir()
+        try:
+            shutil.move(out_path, calib_dir)
+        except OSError as e:
+            logger.error(e)
 
-        # Kick off calibration and go to progress screen
-        self.main_window.start_calib(file_path)
+        data_path = os.path.join(calib_dir, os.path.basename(out_path))
+        assert os.path.isdir(data_path)
+
+        # Go to progress screen and start progress listener
+        prog_queue = self.main_window.start_calib_progress()
+
+        # Kick off finetuner
+        self.bridge.start_calibrate.emit(dict(
+            data_path=data_path,
+            method='dwell',
+            dwell_time=self.dwell_time,
+            err_thresh=self.err_thresh,
+            prog_queue=prog_queue,
+            ), [])

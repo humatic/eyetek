@@ -1,5 +1,4 @@
 import logging
-import multiprocessing as mp
 import numpy as np
 # import queue
 import rich
@@ -12,7 +11,6 @@ from eyetek.common import get_now_ms
 from eyetek.server.camera import list_opencv_cameras
 from eyetek.server.dwell import DwellFilter
 from eyetek.server.messages import FilteredPosition
-from ..signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
 
@@ -164,7 +162,7 @@ class PredToCursor:
         return dwell
 
 
-class BaseApp(SignalBridgeMixin, QObject):
+class BaseApp(QObject):
 
     TRACK_MODES = TRACK_MODES
     DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
@@ -184,7 +182,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             smoothing=None,
             **kwargs):
 
-        super().__init__(*args, stop_event=mp.Event(), **kwargs)
+        super().__init__(*args, **kwargs)
 
         self.main_window = main_window
         self.fullscreen = fullscreen
@@ -236,21 +234,18 @@ class BaseApp(SignalBridgeMixin, QObject):
     def results(self):
         rich.print('[red]BaseApp.results[/red]')
 
-    def get_server_manager(self):
+    @property
+    def bridge(self):
+        return self.main_window.bridge
+
+    @property
+    def server_mgr(self):
         return self.main_window.server_mgr
 
+    def send_target_event(self, *args, **kwargs):
+        return self.main_window.send_target_event(*args, **kwargs)
+
     def start(self):
-        self.start_exit_stack()
-        self.start_thread(
-            SignalBridgeLoop,
-            bridge=self.bridge,
-            subscribe=dict(  # subscribe to all position and gesture events
-                raw_position=True,
-                raw_gesture=True,
-                position=True,
-                gesture=True,
-                ),
-            )
         self.bridge.start_stream.emit(dict(
             # Note: these kwargs are passed directly to ServerInstance
             cameras=self._cameras,
@@ -266,8 +261,7 @@ class BaseApp(SignalBridgeMixin, QObject):
             ), [])
 
     def stop(self):
-        self.trigger_stop_event()
-        self.stop_exit_stack()
+        self.bridge.stop_stream.emit({}, [])
 
     def handle_paint_event(self, widget):
         with QPainter(widget) as painter:
@@ -331,8 +325,7 @@ class BaseApp(SignalBridgeMixin, QObject):
 
     @property
     def camera_ready(self):
-        server_mgr = self.get_server_manager()
-        return server_mgr.is_streaming
+        return self.server_mgr.is_streaming
 
     def get_time_ms(self):
         return get_now_ms()

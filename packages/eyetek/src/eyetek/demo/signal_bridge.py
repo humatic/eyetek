@@ -1,11 +1,12 @@
-# import rich
+import rich
 
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 
-from eyetek.common import MultiprocMixin, ZmqProcMethod, ZmqManager, get_now_ms
+from eyetek.common import ZmqProcMethod, ZmqManager, get_now_ms
 from eyetek.server.addresses import get_event_sink_addr
 from eyetek.server.event_proxy import (
     subscribe_events, unpack_event_message, send_target_event)
+from eyetek.server.server import ServerManager
 from eyetek.server.video_broadcast import decompress_frame
 
 
@@ -25,6 +26,8 @@ class SignalBridge(QObject):
     stop_stream = Signal(dict, object)
     start_record = Signal(dict, object)
     stop_record = Signal(dict, object)
+    start_calibrate = Signal(dict, object)
+    stop_calibrate = Signal(dict, object)
 
     # Compressed video frames
     video_broadcast = Signal(bytes, bytes)
@@ -41,7 +44,7 @@ class SignalBridgeLoop(ZmqProcMethod):
             **kwargs):
         super().__init__(*args, **kwargs)
         if not bridge:
-            raise ValueError('SignalBridge object required')
+            raise ValueError('SignalBridge required')
         self.bridge = bridge
         self._subscribe = subscribe or {}
 
@@ -74,11 +77,25 @@ class SignalBridgeLoop(ZmqProcMethod):
                 self.bridge.video_broadcast.emit(*parts)
 
 
-class SignalBridgeMixin(MultiprocMixin):
+class SignalBridgeMixin:
 
-    def __init__(self, *args, **kwargs):
+    def __init__(
+            self,
+            zmq_mgr,
+            server_mgr,
+            *args,
+            bridge=None,
+            **kwargs,
+            ):
+
+        if not isinstance(zmq_mgr, ZmqManager):
+            raise ValueError('ZmqManager required')
+        if not isinstance(server_mgr, ServerManager):
+            raise ValueError('ServerManager required')
+
         super().__init__(*args, **kwargs)
-        self.bridge = SignalBridge()
+
+        self.bridge = bridge or SignalBridge()
         self.bridge.new_event.connect(self._on_new_event)
         self.bridge.video_broadcast.connect(self._on_video_broadcast)
 
@@ -87,33 +104,47 @@ class SignalBridgeMixin(MultiprocMixin):
         self.bridge.stop_stream.connect(self._on_stop_stream, Qt.QueuedConnection)  # noqa: E501
         self.bridge.start_record.connect(self._on_start_record, Qt.QueuedConnection)  # noqa: E501
         self.bridge.stop_record.connect(self._on_stop_record, Qt.QueuedConnection)  # noqa: E501
+        self.bridge.start_calibrate.connect(self._on_start_calibrate, Qt.QueuedConnection)  # noqa: E501
+        self.bridge.stop_calibrate.connect(self._on_stop_calibrate, Qt.QueuedConnection)  # noqa: E501
 
-        # ZMQ sockets
-        self._zmq_mgr = None
-        self._event_sink = None
+        # Open socket to events stream so we can publish target data.
+        # The socket will be cleaned up when the ZMQ manager exits.
+        self._zmq_mgr = zmq_mgr
+        self._event_sink = zmq_mgr.connect('PUB', get_event_sink_addr())
+
+        # Reference to started ServerManager
+        self._server_mgr = server_mgr
+
+    @property
+    def server_mgr(self):
+        return self._server_mgr
 
     @Slot(dict, object)
     def _on_start_stream(self, kwargs, output):
-        server_mgr = self.get_server_manager()
-        server_mgr.start_stream(**kwargs)
-        self.add_finalizer(server_mgr.cleanup)
+        self._server_mgr.start_stream(**kwargs)
+        # self.add_finalizer(server_mgr.cleanup)
 
     @Slot(dict, object)
     def _on_stop_stream(self, kwargs, output):
-        server_mgr = self.get_server_manager()
-        server_mgr.stop_stream(**kwargs)
+        self._server_mgr.stop_stream(**kwargs)
 
     @Slot(dict, object)
     def _on_start_record(self, kwargs, output):
-        server_mgr = self.get_server_manager()
-        out_path = server_mgr.start_record(**kwargs)
+        out_path = self._server_mgr.start_record(**kwargs)
         if isinstance(output, list):
             output.append(out_path)
 
     @Slot(dict, object)
     def _on_stop_record(self, kwargs, output):
-        server_mgr = self.get_server_manager()
-        server_mgr.stop_record()
+        self._server_mgr.stop_record()
+
+    @Slot(dict, object)
+    def _on_start_calibrate(self, kwargs, output):
+        self._server_mgr.start_calibrate(**kwargs)
+
+    @Slot(dict, object)
+    def _on_stop_calibrate(self, kwargs, output):
+        self._server_mgr.stop_calibrate()
 
     @Slot(bytes, bytes)
     def _on_new_event(self, msg_type, msg):
@@ -131,19 +162,6 @@ class SignalBridgeMixin(MultiprocMixin):
 
     def on_video_broadcast(self, cam_uid, frame):
         pass
-
-    def get_server_manager(self):
-        raise NotImplementedError
-
-    def connect_event_sink(self):
-
-        # Open socket to events stream so we can publish target data.
-        # The socket and ZMQ context will be cleaned up when app stops.
-        if not self._zmq_mgr:
-            self._zmq_mgr = self.enter_context(ZmqManager())
-        if not self._event_sink:
-            addr = get_event_sink_addr()
-            self._event_sink = self._zmq_mgr.connect('PUB', addr)
 
     def send_target_event(
             self, timestamp=None, origin=None, coord=None, vel=None):

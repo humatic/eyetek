@@ -1,12 +1,14 @@
 import argparse
 import logging
 import multiprocessing as mp
+import queue
 import rich
 import signal
 import sys
+import threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, QEvent, Signal
-from PySide6.QtGui import QIcon, QStandardItemModel, QStandardItem
+from PySide6.QtGui import QIcon, QStandardItemModel, QStandardItem, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -44,6 +46,7 @@ from .apps import (
     )
 from .assets import get_asset_path
 # from .model import Finetuner
+from .signal_bridge import SignalBridge, SignalBridgeLoop, SignalBridgeMixin
 from .utils import (
     has_calib_model,
     list_calib_models,
@@ -910,6 +913,8 @@ class CalibrateProgressScreen(BaseScreen):
 
         self.progbar_signal.connect(self.update_progbar)
 
+        self._prog_queue = None  # for mp.Queue during progress updates
+
         self.label = QLabel('')
         progbar = QProgressBar()
         progbar.setRange(0, 100)
@@ -957,6 +962,45 @@ class CalibrateProgressScreen(BaseScreen):
         # if value >= 100:
         #     self.main_window.goto_home_screen()
 
+    def start_queue_listener(self):
+
+        # Stop any previous listener and discard old queue
+        self.stop_queue_listener()
+
+        # Create a multiproc queue to capture progress updates
+        self._prog_queue = mp.Queue()
+
+        def listen():
+
+            while self._prog_queue:
+
+                # Get progress update from worker proc
+                try:
+                    item = self._prog_queue.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+
+                # Sentinel triggers thread exit
+                if not item:
+                    break
+
+                # Update visual
+                step, total = item
+                value = round(100 * step / total)
+                self.progbar_signal.emit(value)
+
+        self._th = threading.Thread(target=listen, daemon=True)
+        self._th.start()
+
+        return self._prog_queue
+
+    def stop_queue_listener(self):
+        if self._prog_queue:
+            self._prog_queue.put_nowait(None)
+            self._prog_queue = None
+            self._th.join()
+            self._th = None
+
 
 class AppScreen(BaseScreen):
 
@@ -978,6 +1022,9 @@ class AppScreen(BaseScreen):
         # Custom app
         self._app = None
 
+    def get_app(self):
+        return self._app
+
     def start_app(self, app):
         if self._app:
             raise RuntimeError('App already set')
@@ -993,28 +1040,33 @@ class AppScreen(BaseScreen):
             self._app.stop()
             self._app = None
 
+    def clear_screen(self):
+        with QPainter(self) as painter:
+            painter.fillRect(self.rect(), Qt.white)
+
     def paintEvent(self, event):
         if self._app:
             self._app.handle_paint_event(self)
+        else:
+            self.clear_screen()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
             self.main_window.goto_home_screen()
 
 
-class MainWindow(QMainWindow):
+class MainWindow(SignalBridgeMixin, QMainWindow):
 
     def __init__(
             self,
+            zmq_mgr,
             server_mgr,
             advanced=True,
             record_only=False,
             auto_save_records=False,
             init_screen=None,
             ):
-        super().__init__()
-
-        self._server_mgr = server_mgr  # ServerManager
+        super().__init__(zmq_mgr, server_mgr)
 
         if init_screen:
             advanced = True
@@ -1078,15 +1130,16 @@ class MainWindow(QMainWindow):
         self.screen_nav = {name: idx for idx, name in enumerate(screen_nav)}
         self.setCentralWidget(self.stacked_widget)
 
-        self._finetuner = None
-
         # Optionally quickly navigate to a screen for development/ debugging
         if init_screen:
             self._quick_navigate(init_screen)
 
-    @property
-    def server_mgr(self):
-        return self._server_mgr
+        # To register an app callback for new events from the server
+        self._app_on_new_event = None
+
+    def on_new_event(self, *args, **kwargs):
+        if self._app_on_new_event:
+            self._app_on_new_event(*args, **kwargs)
 
     def on_inference_ready(self, *args):
         print('on_inference_ready')
@@ -1134,13 +1187,13 @@ class MainWindow(QMainWindow):
     def goto_home_screen(self):
         self.change_screen('home')
 
-    def change_screen(self, name):
+    def change_screen(self, name, fullscreen=None):
 
         # Force stop app or calibration if moving away from those screens
         if name != 'app':
             self.stop_app()
         if name != 'calib_progress':
-            self.stop_calib()
+            self.stop_calib_progress()
 
         # Find screen object
         index = self.screen_nav[name]
@@ -1152,13 +1205,23 @@ class MainWindow(QMainWindow):
         if isinstance(screen, ModelListMixin):
             screen.refresh_model_list()
 
+        # Important to avoid visual glitches when the Qt event queue might
+        # have some heavy lifting to do (e.g. starting/stopping server)
+        QApplication.processEvents()
+
         # Change to given screen and return its index
         self.stacked_widget.setCurrentIndex(index)
+
+        # Set fullscreen mode
+        if fullscreen is None:
+            # Default behavior is to only show apps in fullscreen
+            fullscreen = name == 'app'
+        self.toggle_fullscreen(fullscreen)
+
         return index
 
     def toggle_fullscreen(self, toggle):
         if toggle:
-            print('Fullscreen')
             self.setWindowState(Qt.WindowFullScreen)
         else:
             self.setWindowState(self.windowState() & ~Qt.WindowFullScreen)
@@ -1166,56 +1229,39 @@ class MainWindow(QMainWindow):
     def start_app(self, app):
 
         # Change to app screen
-        index = self.change_screen('app')
-        self.toggle_fullscreen(app.fullscreen)
+        index = self.change_screen('app', fullscreen=app.fullscreen)
 
         # Kick off the app
         app_screen = self.stacked_widget.widget(index)
         app_screen.start_app(app)
 
+        # Hacky way to pass server events to app
+        self._app_on_new_event = app.on_new_event
+
     def stop_app(self):
+
+        # Reset server event handler
+        self._app_on_new_event = None
 
         # Stop the app
         idx = self.screen_nav['app']
         app_screen = self.stacked_widget.widget(idx)
         app_screen.stop_app()
 
-        # Exit fullscreen mode
-        self.toggle_fullscreen(False)
-
-    def start_calib(self, data_path):
-
-        if self._finetuner:
-            raise RuntimeError('Finetuner already set')
+    def start_calib_progress(self):
 
         # Change to calibration progress screen
         index = self.change_screen('calib_progress')
         prog_screen = self.stacked_widget.widget(index)
         prog_screen.reset_progress()
+        prog_queue = prog_screen.start_queue_listener()
 
-        # Create callback method
-        def callback(result, progress=None, **kwargs):
-            total_epochs, offset = progress
-            step = result.epoch + offset
-            value = round(100 * (step + 1) / total_epochs)
-            prog_screen.progbar_signal.emit(value)
+        return prog_queue
 
-            # Print to console too
-            if value > getattr(callback, 'prev', -1):
-                callback.prev = value
-                loss = result.train_results[-1].loss.item()
-                rich.print(f'{value}% done; {loss:0.3f} loss')
-
-        # Kick off finetuning routine
-        self._finetuner = Finetuner(data_path, callback=callback)
-        self._finetuner.start()
-
-    def stop_calib(self):
-
-        # Clean up finetuning routine (force stopping if necessary)
-        if self._finetuner:
-            self._finetuner.stop()
-            self._finetuner = None
+    def stop_calib_progress(self):
+        index = self.screen_nav['calib_progress']
+        prog_screen = self.stacked_widget.widget(index)
+        prog_screen.stop_queue_listener()
 
 
 def sigint_handler(*args):
@@ -1277,12 +1323,25 @@ class DemoProgram(ServerMixin, MainProgram):
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
         win = MainWindow(
+            zmq_mgr,
             server_mgr,
             advanced=args.advanced,
             record_only=args.record_only,
             auto_save_records=args.auto_save_records,
             )
         win.resize(800, 400)
+
+        # Start SignalBridge loop, connecting server to Qt window
+        self.start_thread(
+            SignalBridgeLoop,
+            bridge=win.bridge,
+            subscribe=dict(  # subscribe to all position and gesture events
+                raw_position=True,
+                raw_gesture=True,
+                position=True,
+                gesture=True,
+                ),
+            )
 
         win.show()
         return app.exec()

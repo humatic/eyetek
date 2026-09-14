@@ -198,8 +198,16 @@ class CameraLabel(QLabel):
 
 class MonitorWindow(SignalBridgeMixin, QWidget):
 
-    def __init__(self, show_face=False, show_pose=False, n_cams=6):
-        super().__init__()
+    def __init__(
+            self,
+            zmq_mgr,
+            server_mgr,
+            show_face=False,
+            show_pose=False,
+            n_cams=6,
+            ):
+
+        super().__init__(zmq_mgr, server_mgr)
 
         self.setWindowTitle('Eyetek Monitor')
 
@@ -384,12 +392,15 @@ class MonitorProgram(ServerMixin, MainProgram):
 
         app = QApplication([])
         win = MonitorWindow(
+            zmq_mgr,
+            server_mgr,
             show_face=(args.show_landmarks or args.show_face),
             show_pose=(args.show_landmarks or args.show_pose),
             n_cams=n_cams,
             )
         win.resize(800, 400)
 
+        # Start SignalBridge loop, connecting server to Qt window
         self.start_thread(
             SignalBridgeLoop,
             bridge=win.bridge,
