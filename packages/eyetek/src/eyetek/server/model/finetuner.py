@@ -284,6 +284,14 @@ class DwellDataFilter(BaseDataFilter):
         # timestamps were saved out of order.
         fpos_ts, fpos_pos = self._extract_fpos(run_data)
 
+        # TODO: Preliminary testing indicates enormous bias when training
+        # with multiple cameras. This might be do to using the "fused"
+        # positions to filter the original feeds. It might be better to
+        # simply use the "raw" positions for this task. In which case it
+        # would also simplify this filter. However it may also require a
+        # corresponding adjustment to how the dwell calibration app registers
+        # dwell activations (e.g. fused or a union of raw activations).
+
         # Split target stream into timeline segments of unique targets
         segments = self._extract_segments_per_target(run_data)
 
