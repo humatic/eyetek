@@ -268,8 +268,28 @@ class SystemIntrinsics(nn.Module):
     def set_default_run_id(self, run_id):
         self.default_run_id[:] = run_id
 
-    def reset_default_run_id(self):
-        self.set_default_run_id(0)
+    def get_default_run_id(self, camera_uid=None):
+        """
+        If a camera UID is provided, return the largest run ID matching that
+        camera. If no camera is provided, then return the global default.
+        """
+        if camera_uid:
+            return self.default_run_id
+
+        cam_id = self.get_cam_id_from_uid(camera_uid)
+        try:
+            run_id = np.argwhere(self.run_to_cam == cam_id)[-1]
+        except IndexError:
+            raise IndexError('No matching runs found for camera')
+
+        return run_id
+
+    def get_cam_id_from_uid(self, camera_uid):
+        if not is_hex(camera_uid):
+            raise TypeError('hex string expected')
+        cam_uid_hex = _validate_cam_uid(camera_uid)
+        cam_uid_bytes = bytes.fromhex(cam_uid_hex)
+        return self.cam_registry.find(cam_uid_bytes)
 
     def _init_embedding(self, buf, mask_name):
 

@@ -388,7 +388,9 @@ class InferenceProcessor:
         return load_model(path=self._model_path)
 
     def get_camera_run_id(self, header):
-        return 0  # TODO
+        # Without the correct run ids corresponding to our cameras,
+        # the output will be all messed up
+        return self._model.system.get_default_run_id(camera_uid=header.camera)
 
     def _exec_model(self, result_arr):
 
@@ -422,10 +424,6 @@ class InferenceProcessor:
         blendshapes = blendshapes.to(self._device)
         transforms = transforms.to(self._device)
         run_ids = run_ids.to(self._device)
-
-        # TODO: Without the correct run ids corresponding to our cameras,
-        # the output will be all messed up. For now just use the default_run_id
-        run_ids = None
 
         # Model inference
         with torch.no_grad():

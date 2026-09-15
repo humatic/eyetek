@@ -297,11 +297,6 @@ class ModelDataManager(BaseDataManager):
         run_ids, cam_ids = zip(*id_arr)
         assert len(run_ids) == len(run_arr)
 
-        # Optionally update the default run ID to one found in the new data
-        # if update_default_run_id:
-        #     rich.print('Setting default run ID:', run_ids[0])
-        #     system.set_default_run_id(run_ids[0])
-
         # Prepare model input tensors
         full_data = prep_input_data(run_arr, run_ids=run_ids)
 
