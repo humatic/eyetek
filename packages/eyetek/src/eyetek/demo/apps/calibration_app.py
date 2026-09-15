@@ -125,7 +125,7 @@ class DwellCalibrationApp(BaseRecordingApp):
         self.dwell_grace = 0
         self.targ_id += 1
         self.pred_to_curs.reset_dwell()
-        self.ignore_until = time.time() + 1.2
+        self.ignore_until = time.time() + 1.5
 
     def render(self, widget, painter):
 
