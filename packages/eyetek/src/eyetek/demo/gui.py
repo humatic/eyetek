@@ -1262,6 +1262,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         index = self.screen_nav['calib_progress']
         prog_screen = self.stacked_widget.widget(index)
         prog_screen.stop_queue_listener()
+        self.bridge.stop_calibrate.emit({}, [])
 
 
 def sigint_handler(*args):
