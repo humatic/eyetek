@@ -209,10 +209,13 @@ def align_timestamps(targ_ts, face_ts, tol=200):
     Each row of input data must be aligned with a corresponding target, but
     the timestamps for each do not correspond by default. We must find which
     target is currently active whenever a new row of input data comes in.
+    Timestamps expected to be presorted.
     """
     assert targ_ts.ndim == face_ts.ndim == 1
-    assert np.all(targ_ts[:-1] <= targ_ts[1:])  # sorted
-    assert np.all(face_ts[:-1] <= face_ts[1:])  # sorted
+    if not np.all(targ_ts[:-1] <= targ_ts[1:]):
+        raise ValueError('Target timestamps not sorted')
+    if not np.all(face_ts[:-1] <= face_ts[1:]):
+        raise ValueError('Input timestamps not sorted')
 
     targ_idx = np.searchsorted(targ_ts, face_ts, side='right')
     face_idx = np.arange(len(face_ts))

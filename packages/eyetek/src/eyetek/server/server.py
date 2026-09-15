@@ -30,6 +30,7 @@ from .camera import CameraWorker, list_opencv_cameras
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
+from .model.finetuner import DwellFinetuner
 from .plugin import validate_plugins
 from .recorder import OutputRecorder, validate_out_path
 from .video_broadcast import VideoBroadcast
@@ -221,6 +222,7 @@ class ServerManager:
         self._log_queue = log_queue
         self._defaults = deepcopy(defaults or {})
         self._instance = None
+        self._finetuner = None
 
     def cleanup(self):
 
@@ -291,51 +293,41 @@ class ServerManager:
             self._instance.stop_record()
 
     @threadsafe
-    def start_calibrate(self, **kwargs):
-        rich.print('[red]TODO: start_calibrate[/red]', kwargs)
+    def start_calibrate(
+        self,
+        data_paths=None,
+        out_model_path=None,
+        prog_queue=None,
+        **kwargs
+    ):
 
-        prog_queue = kwargs['prog_queue']
+        if self._finetuner:
+            if self._finetuner.is_alive():
+                raise RuntimeError('Calibration in progress')
+            self._finetuner.stop()
+            self._finetuner = None
 
-        def update():
+        def callback(result, **kwargs):
+            step = result.epoch
+            total = result.max_epochs
+            value = round(100 * (step + 1) / total)
+            loss = result.train_results[-1].loss.item()
+            rich.print(f'{value}% done; {loss:0.3f} loss')
+            if prog_queue:
+                prog_queue.put_nowait((step, total))
 
-            for i in range(10):
-                time.sleep(0.5)
-                prog_queue.put_nowait((i+1, 10))
+        kwargs.setdefault('callback', callback)
 
-            prog_queue.put_nowait(None)
-
-        th = threading.Thread(target=update, daemon=True)
-        th.start()
-
-        # From gui.py...
-
-        # # Create callback method
-        # def callback(result, progress=None, **kwargs):
-        #     total_epochs, offset = progress
-        #     step = result.epoch + offset
-        #     value = round(100 * (step + 1) / total_epochs)
-        #     prog_screen.progbar_signal.emit(value)
-
-        #     # Print to console too
-        #     if value > getattr(callback, 'prev', -1):
-        #         callback.prev = value
-        #         loss = result.train_results[-1].loss.item()
-        #         rich.print(f'{value}% done; {loss:0.3f} loss')
-
-        # # Kick off finetuning routine
-        # self._finetuner = Finetuner(data_path, callback=callback)
-        # self._finetuner.start()
+        self._finetuner = DwellFinetuner(data_paths, out_model_path, **kwargs)
+        self._finetuner.start()
 
     @threadsafe
     def stop_calibrate(self):
-        rich.print('[red]TODO[/red]')
-
-        # From gui.py...
-
-        # # Clean up finetuning routine (force stopping if necessary)
-        # if self._finetuner:
-        #     self._finetuner.stop()
-        #     self._finetuner = None
+        rich.print('[red]stop_calibrate[/red]')
+        # Clean up finetuning routine (force stopping if necessary)
+        if self._finetuner:
+            self._finetuner.stop()
+            self._finetuner = None
 
     # def report_context(self):
     #     # This may need to be handled by ZMQ_PULL
