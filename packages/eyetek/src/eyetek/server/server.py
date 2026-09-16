@@ -26,7 +26,7 @@ from .addresses import (
     get_web_api_addr,
     )
 from .api import threaded_web_server
-from .camera import CameraWorker, list_opencv_cameras
+from .camera import CameraWorker, CameraInfo
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
@@ -47,6 +47,17 @@ def new_record_path():
 class RecorderEvents(NamedTuple):
     stop_event: multiprocessing.synchronize.Event
     ready_event: multiprocessing.synchronize.Event
+
+
+def _validate_camera_list(cameras):
+    if isinstance(cameras, CameraInfo):
+        cameras = [cameras]
+    if not (
+        isinstance(cameras, (list, tuple)) and
+        all(isinstance(x, CameraInfo) for x in cameras)
+    ):
+        raise TypeError('Invalid camera list')
+    return list(cameras)
 
 
 class ServerInstance(MultiprocMixin):
@@ -77,7 +88,7 @@ class ServerInstance(MultiprocMixin):
 
         self._public = public
 
-        self._cameras = cameras or []  # CameraInfo objects
+        self._cameras = _validate_camera_list(cameras or [])  # CameraInfo list
         self._camera_ready_events = [mp.Event() for _ in self._cameras]
 
         self._enable_landmark = landmark_kwargs is not False
@@ -323,7 +334,7 @@ class ServerManager:
 
     @threadsafe
     def stop_calibrate(self):
-        rich.print('[red]stop_calibrate[/red]')
+        # rich.print('[red]stop_calibrate[/red]')
         # Clean up finetuning routine (force stopping if necessary)
         if self._finetuner:
             self._finetuner.stop()
