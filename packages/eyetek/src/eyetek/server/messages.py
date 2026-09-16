@@ -15,7 +15,7 @@ SHM_NAME_FMT = '%ip' % (SHM_NAME_MAX_LEN + 1)
 def concat_formats(*args):
     args = [getattr(x, 'PACK_FORMAT', x) for x in args]
     assert all(isinstance(x, str) for x in args)
-    fmt = '<' + ''.join([x.lstrip('@=<>!') for x in args])
+    fmt = '>' + ''.join([x.lstrip('@=<>!') for x in args])
     return fmt
 
 
@@ -66,7 +66,7 @@ class CameraFrameHeader(BaseMessage):
     # rows (2)
     # columns (2)
     # channels (1)
-    PACK_FORMAT = '<%sQ%sIHHB' % (CAMERA_FMT, SHM_NAME_FMT)
+    PACK_FORMAT = '>%sQ%sIHHB' % (CAMERA_FMT, SHM_NAME_FMT)
 
     def get_pack_args(self):
         return (
@@ -103,7 +103,7 @@ class LandmarkResultHeader(BaseMessage):
     # buffer index (4)
     # size (4)
     # result type (1)
-    PACK_FORMAT = '<%sQ%sIIB' % (CAMERA_FMT, SHM_NAME_FMT)
+    PACK_FORMAT = '>%sQ%sIIB' % (CAMERA_FMT, SHM_NAME_FMT)
 
     RESULT_TYPE_FACE = 1
     RESULT_TYPE_POSE = 2
@@ -159,7 +159,7 @@ class RawPositionPart(BaseMessage):
     ori: tuple[float, float, float]
     rel_ori: tuple[float, float, float]
 
-    PACK_FORMAT = '<fffffffffff'
+    PACK_FORMAT = '>fffffffffff'
 
     _COUNT = 11
 
@@ -242,7 +242,7 @@ class FilteredPosition(BaseMessage):
     mixed_pos: tuple[float, float]
     mixed_var: tuple[float, float]
 
-    PACK_FORMAT = '<Qffffffffffffffff'
+    PACK_FORMAT = '>Qffffffffffffffff'
 
     def get_pack_args(self):
         return (
@@ -287,7 +287,7 @@ class RawGesture(BaseMessage):
     # timestamp (8)
     # uid (8)
     # type (2)
-    PACK_FORMAT = '<%sQQH' % CAMERA_FMT
+    PACK_FORMAT = '>%sQQH' % CAMERA_FMT
 
     def get_pack_args(self):
         return (
@@ -321,7 +321,7 @@ class TargetEvent(BaseMessage):
     # Note: Not including timestamp due to possibility of time discrepencies
     # between devices. Better for server to provide own timestamp upon receipt.
 
-    PACK_FORMAT = '<Qffffff'
+    PACK_FORMAT = '>Qffffff'
 
     def get_pack_args(self):
         return (
