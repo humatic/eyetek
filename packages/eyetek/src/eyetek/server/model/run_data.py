@@ -283,13 +283,20 @@ def exclude_moving_targets(data: RunData):
     return data
 
 
-def load_runs(*paths, exclude_moving=False, data_filter=None):
+def load_runs(
+        *paths,
+        data_filter=None,
+        exclude_moving=False,
+        require_landmarks=False,
+        ):
     """
     Scan one or more system paths for recordings, load and normalize the
     raw data, and return a list of unique RunData objects.
     """
     raw_data_arr = load_raw_data(*paths)
     run_arr = normalize_runs(raw_data_arr)
+    if require_landmarks:
+        run_arr = [run for run in run_arr if run.face_landmarks is not None]
     if exclude_moving:
         run_arr = list(map(exclude_moving_targets, run_arr))
     if data_filter:

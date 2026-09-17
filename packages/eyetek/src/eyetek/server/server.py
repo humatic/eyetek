@@ -399,7 +399,7 @@ class ServerProgram(ServerMixin, MainProgram):
         self.start_web_server(manager)
 
         # Run until SIGINT
-        while True:
+        while not self.stop_event.is_set():
             time.sleep(1)
 
 

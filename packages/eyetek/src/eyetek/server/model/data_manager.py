@@ -288,7 +288,11 @@ class ModelDataManager(BaseDataManager):
 
         # Load data
         run_arr = load_runs(
-            data_paths, exclude_moving=True, data_filter=data_filter)
+            data_paths,
+            data_filter=data_filter,
+            require_landmarks=True,
+            exclude_moving=True,
+            )
 
         # Register runs and cameras with intrinsics module
         system = self._model.system

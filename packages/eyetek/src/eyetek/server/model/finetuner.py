@@ -22,14 +22,18 @@ def mask_run_data(run_data, mask):
     kwargs = run_data._asdict()
     kwargs.update(
         timestamps=run_data.timestamps[mask],
-        face_landmarks=run_data.face_landmarks[mask],
-        face_blendshapes=run_data.face_blendshapes[mask],
-        face_transforms=run_data.face_transforms[mask],
         target_origin=run_data.target_origin[mask],
         target_coord=run_data.target_coord[mask],
         target_vel=run_data.target_vel[mask],
         target_moving=run_data.target_moving[mask],
         )
+    if run_data.face_landmarks is not None:
+        kwargs.update(
+            face_landmarks=run_data.face_landmarks[mask],
+            face_blendshapes=run_data.face_blendshapes[mask],
+            face_transforms=run_data.face_transforms[mask],
+            )
+
     run_data = RunData(**kwargs)
     assert isinstance(run_data.timestamps, np.ndarray)
 
