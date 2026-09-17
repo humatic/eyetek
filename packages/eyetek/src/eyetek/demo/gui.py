@@ -157,10 +157,6 @@ class BaseScreen(QWidget):
         return self.main_window.advanced
 
     @property
-    def is_record_only_view(self):
-        return self.main_window.record_only
-
-    @property
     def should_auto_save_records(self):
         return self.main_window.auto_save_records
 
@@ -221,11 +217,8 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
 
         # Exclude buttons if simplified view
         exclude = []
-        if self.is_record_only_view:
-            button_args = [
-                tup for tup in button_args if tup[1] == 'record_config']
-        elif not self.is_advanced_view:
-            exclude = ['cursor_config', 'grid_config', 'record_config']
+        if not self.is_advanced_view:
+            exclude = ['keyboard_config', 'grid_config']
             button_args = list(
                 filter(lambda tup: tup[1] not in exclude, button_args))
 
@@ -262,11 +255,20 @@ class SelectRecordTypeScreen(LargeButtonNavMixin, BaseScreen):
     def __init__(self, main_window):
         super().__init__(main_window)
 
-        buttons_widget, self.buttons = self.get_buttons_widget([
+        button_args = [
             (('meeting-camera', 'Random'), 'random_record_config'),
             (('meeting-camera', 'Cycle'), 'cycle_record_config'),
             (('meeting-camera', 'Gesture'), 'gesture_record_config'),
-        ])
+        ]
+
+        # Exclude buttons if simplified view
+        exclude = []
+        if not self.is_advanced_view:
+            exclude = ['cycle_record_config']
+            button_args = list(
+                filter(lambda tup: tup[1] not in exclude, button_args))
+
+        buttons_widget, self.buttons = self.get_buttons_widget(button_args)
 
         # Create a main layout to center the white box
         main_layout = QVBoxLayout()
@@ -487,8 +489,7 @@ class KeyboardConfigScreen(ModelListMixin, BaseConfigScreen):
         layout.addRow(label, self.selected_gestures)
 
         layout.addRow('Full screen:', self.fullscreen)
-        if self.is_advanced_view:
-            layout.addRow('Save video:', self.save_video)
+        layout.addRow('Save video:', self.save_video)
         layout.addRow('Calibration:', self.model_combo)
         layout.addRow('Camera:', self.camera_combo)
 
@@ -680,12 +681,11 @@ class RecordConfigScreen(BaseConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        if self.is_advanced_view:
-            layout.addRow('Locations:', locations)
-            layout.addRow('Repeat:', repeat)
-            layout.addRow('Dwell time (s):', dwell)
-            layout.addRow('Transit time (s):', transit)
-            layout.addRow('Randomize:', randomize)
+        layout.addRow('Locations:', locations)
+        layout.addRow('Repeat:', repeat)
+        layout.addRow('Dwell time (s):', dwell)
+        layout.addRow('Transit time (s):', transit)
+        layout.addRow('Randomize:', randomize)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 
@@ -734,10 +734,9 @@ class CycleRecordConfigScreen(BaseConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        if self.is_advanced_view:
-            layout.addRow('Repeat:', repeat)
-            layout.addRow('λx:', lambda_x)
-            layout.addRow('λy:', lambda_y)
+        layout.addRow('Repeat:', repeat)
+        layout.addRow('λx:', lambda_x)
+        layout.addRow('λy:', lambda_y)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 
@@ -797,11 +796,10 @@ class GestureRecordConfigScreen(BaseConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        if self.is_advanced_view:
-            layout.addRow('Repeat:', repeat)
-            layout.addRow('Mode:', gest_mode)
-            layout.addRow('Transit time (s):', gest_dur)
-            layout.addRow('Pause time (s):', pause_dur)
+        layout.addRow('Repeat:', repeat)
+        layout.addRow('Mode:', gest_mode)
+        layout.addRow('Transit time (s):', gest_dur)
+        layout.addRow('Pause time (s):', pause_dur)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 
@@ -891,13 +889,12 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        if self.is_advanced_view:
-            layout.addRow('Repeat:', repeat)
-            layout.addRow('Dwell time:', dwell_time)
-            layout.addRow('Reset time:', reset_time)
-            layout.addRow('Error thresh:', err_thresh)
-            # layout.addRow('e_alpha:', e_alpha)
-            # layout.addRow('e_beta:', e_beta)
+        layout.addRow('Repeat:', repeat)
+        layout.addRow('Dwell time:', dwell_time)
+        layout.addRow('Reset time:', reset_time)
+        layout.addRow('Error thresh:', err_thresh)
+        # layout.addRow('e_alpha:', e_alpha)
+        # layout.addRow('e_beta:', e_beta)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 
@@ -1062,7 +1059,6 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
             zmq_mgr,
             server_mgr,
             advanced=True,
-            record_only=False,
             auto_save_records=False,
             init_screen=None,
             ):
@@ -1071,7 +1067,6 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         if init_screen:
             advanced = True
         self.advanced = advanced
-        self.record_only = record_only
         self.auto_save_records = auto_save_records
 
         self.setWindowTitle(f'Eyetek {__version__} (EXPERIMENTAL)')
@@ -1277,11 +1272,7 @@ class DemoProgram(ServerMixin, MainProgram):
         parser.add_argument(
             '-a', '--advanced',
             action='store_true',
-            help='enable advanced features')
-        parser.add_argument(
-            '--record-only',
-            action='store_true',
-            help='disable all features except for recording')
+            help='enable advanced and experimental features')
         parser.add_argument(
             '--auto-save-records',
             action='store_true',
@@ -1327,7 +1318,6 @@ class DemoProgram(ServerMixin, MainProgram):
             zmq_mgr,
             server_mgr,
             advanced=args.advanced,
-            record_only=args.record_only,
             auto_save_records=args.auto_save_records,
             )
         win.resize(800, 400)
