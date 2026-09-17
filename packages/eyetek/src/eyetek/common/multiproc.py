@@ -6,6 +6,7 @@ import threading
 import zmq
 
 from contextlib import contextmanager
+from multiprocessing.managers import EventProxy
 
 from .logging import config_logging_to_queue, multiproc_logging
 from .utils import ExitStackServer
@@ -144,7 +145,7 @@ class MultiprocMixin(ExitStackServer):
     def set_stop_event(self, stop_event):
         if self._stop_event:
             raise RuntimeError('Stop event already set')
-        if not isinstance(stop_event, mp.synchronize.Event):
+        if not isinstance(stop_event, (mp.synchronize.Event, EventProxy)):
             raise TypeError('multiprocessing.Event object expected')
         self._stop_event = stop_event
 
@@ -230,8 +231,10 @@ def single_instance(zmq_mgr, port):
 
 class MainProgram(MultiprocMixin):
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, stop_event=mp.Event(), **kwargs)
+    def __init__(self, *args, stop_event=None, **kwargs):
+        # Always supply a stop event, even if self generated
+        kwargs['stop_event'] = stop_event or mp.Event()
+        super().__init__(*args, **kwargs)
         self._zmq_mgr = None
 
     def __call__(self):
