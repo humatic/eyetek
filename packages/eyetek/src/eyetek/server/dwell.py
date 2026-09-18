@@ -2,6 +2,8 @@ import numpy as np
 import rich  # noqa: F401
 import torch
 
+from collections import deque
+from dataclasses import dataclass
 from typing import NamedTuple
 
 
@@ -214,6 +216,129 @@ class DwellFilter:
         uid = self._handle_act(act, t, timestamp_ms)
 
         return DwellData(loc=loc, err=err, n=n, act=act, uid=uid)
+
+
+@dataclass
+class DwellStability:
+    """
+    Estimate how stationary a 2D coordinate stream is.
+
+    Parameters
+    ----------
+    dwell_dur : float
+        Lookback duration, in seconds, used for displacement and velocity.
+
+    velocity_scale : float
+        Velocity at which velocity stability falls substantially.
+        Same spatial units / second as the input coordinates.
+
+    displacement_scale : float
+        Displacement at which displacement stability falls substantially.
+        Same spatial units as the input coordinates.
+
+    filter_window : int
+        Number of recent samples used by the L1 temporal filter.
+    """
+
+    dwell_dur: float
+    velocity_scale: float
+    displacement_scale: float
+    filter_window: int = 5
+
+    def __post_init__(self):
+        if self.dwell_dur <= 0:
+            raise ValueError("dwell_dur must be > 0")
+
+        if self.velocity_scale <= 0:
+            raise ValueError("velocity_scale must be > 0")
+
+        if self.displacement_scale <= 0:
+            raise ValueError("displacement_scale must be > 0")
+
+        if self.filter_window < 1:
+            raise ValueError("filter_window must be >= 1")
+
+        # (timestamp, filtered_xy)
+        self._history = deque()
+
+        # Raw samples used by the L1 filter.
+        self._filter_history = deque(maxlen=self.filter_window)
+
+    def update(self, t, xy):
+        """
+        Add a coordinate sample and return stability in [0, 1].
+
+        Parameters
+        ----------
+        t : float
+            Timestamp in seconds.
+
+        xy : array-like, shape (2,)
+            Current x-y coordinate.
+
+        Returns
+        -------
+        stability : float
+            0 = unstable / moving
+            1 = highly stable / stationary
+        """
+        xy = np.asarray(xy, dtype=float)
+
+        if xy.shape != (2,):
+            raise ValueError("xy must have shape (2,)")
+
+        # L1 / median temporal filter.
+        # Median is an L1-optimal estimator, so this gives us a
+        # robust local coordinate estimate without needing the
+        # previous rolling spatial median.
+        self._filter_history.append(xy)
+
+        filtered_xy = np.median(
+            np.asarray(self._filter_history),
+            axis=0,
+        )
+
+        # Store filtered coordinate
+        self._history.append((float(t), filtered_xy))
+
+        # Keep only enough history to calculate dwell displacement.
+        cutoff = t - self.dwell_dur
+
+        while len(self._history) > 1 and self._history[1][0] <= cutoff:
+            self._history.popleft()
+
+        # We don't have enough history yet.
+        if len(self._history) < 2:
+            return 0.0
+
+        _, xy_first = self._history[0]
+        t_prev, xy_prev = self._history[-2]
+        t_new, xy_new = self._history[-1]
+
+        # Velocity
+        dt = t_new - t_prev
+        if dt <= 0:
+            return 0.0
+        velocity = np.linalg.norm(xy_new - xy_prev) / dt
+
+        # Displacement
+        displacement = np.linalg.norm(xy_new - xy_first)
+
+        # Convert measurements into stability scores
+        displacement_stability = np.exp(
+            -(displacement / self.displacement_scale) ** 2
+        )
+
+        velocity_stability = np.exp(
+            -(velocity / self.velocity_scale) ** 2
+        )
+
+        # Combine. Geometric mean means both measurements need to be good.
+        stability = np.sqrt(
+            displacement_stability * velocity_stability
+        )
+
+        return float(np.clip(stability, 0.0, 1.0))
 
 
 class DwellFuser:
