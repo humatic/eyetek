@@ -3,24 +3,17 @@ import rich  # noqa: F401
 import torch
 
 from collections import deque
-from dataclasses import dataclass
-from typing import NamedTuple
+from operator import itemgetter
+
+from .utils import EWMA
 
 
-DEFAULT_DWELL_TIME = 2.5
-DEFAULT_ERR_THRESH = 0.2
-DEFAULT_RESET_TIME = 0.3
-DEFAULT_E_ALPHA = 1.0
-DEFAULT_E_BETA = 0.1
-
-
-class DwellData(NamedTuple):
-
-    loc: tuple[float, float]
-    err: float
-    n: int
-    act: float
-    uid: int | None
+DEFAULT_DWELL_TIME = 2.5  # seconds
+DEFAULT_ACT_THRESH = 0.5  # in range [0, 1]
+DEFAULT_WINDOW_DUR = 0.5  # seconds
+DEFAULT_VEL_SCALE_0 = 2.5  # cm/time
+DEFAULT_VEL_SCALE_1 = 1.8  # cm/time
+DEFAULT_EWMA_ALPHA = 0.6  # in range [0, 1]
 
 
 class RollingMedianAlt:
@@ -135,359 +128,160 @@ class RollingMedian:
 
 class DwellFilter:
 
-    def __init__(
-            self,
-            dwell_time=DEFAULT_DWELL_TIME,
-            err_thresh=DEFAULT_ERR_THRESH,
-            reset_time=DEFAULT_RESET_TIME,
-            e_alpha=DEFAULT_E_ALPHA,
-            e_beta=DEFAULT_E_BETA,
-            ):
-        self._dwell_time = dwell_time
-        self._err_thresh = err_thresh
-        # self._lower_err = lower_err
-        # self._upper_err = upper_err
-        self._reset_time = reset_time
-        self._median = RollingMedian(2, limit=dwell_time)
-
-        self._min_fps = 15  # minimum expected events per second
-
-        # Exponential factor inversely related to dwell time
-        self._e_factor = e_alpha / (self._dwell_time + e_beta)
-
-        # Vars for dwell UID and reset logic
-        self._latest_act = (None, 0)  # uid, time
-
-    def reset(self):
-        self._median.reset()
-        self._latest_act = (None, 0)
-
-    def _handle_act(self, act, t, timestamp_ms):
-
-        uid, t0 = self._latest_act
-
-        if act >= 1:
-            if not uid:
-                uid = timestamp_ms
-            t0 = t
-
-        elif uid and (t - t0) > self._reset_time:
-            # If the current location deviates from the latest activation
-            # for enough time, clear all data from the buffer that belongs
-            # to that activation (to allow for an unbiased new activation)
-            self._median.reset_at(t0)
-            uid = None
-
-        self._latest_act = (uid, t0)
-
-        return uid
-
-    def __call__(self, coord, timestamp_ms, scale=1):
-        assert isinstance(coord, (tuple, list, np.ndarray))
-        assert isinstance(timestamp_ms, int)
-
-        # Current time in seconds
-        t = timestamp_ms / 1000
-
-        # Scale input coord to make dwell consistent across setups
-        coord = np.asarray(coord) / scale
-
-        # Compute median value of dwell window
-        loc, err, n = self._median(coord, t)
-
-        # Undo temporary scaling
-        loc = loc * scale
-
-        # Expected number of events within dwell window
-        # exp_n = self._dwell_time / avg_dt
-        exp_n = self._min_fps * self._dwell_time
-
-        # Number of events as ratio of window max (with 10% buffer)
-        full = max(0., min(1., n / (0.9 * exp_n)))
-
-        # Infer a scalar corresponding to "how close" dwell activation is.
-        # A value of one or greater is an activation.
-        act = np.exp(self._e_factor * (self._err_thresh - err))
-
-        # Limit the activation until the window is sufficiently filled
-        act = float(min(act, full))
-
-        # Get activation UID and check for dwell reset
-        uid = self._handle_act(act, t, timestamp_ms)
-
-        return DwellData(loc=loc, err=err, n=n, act=act, uid=uid)
-
-
-@dataclass
-class DwellStability:
     """
     Estimate how stationary a 2D coordinate stream is.
 
     Parameters
     ----------
-    dwell_dur : float
+    duration : float
         Lookback duration, in seconds, used for displacement and velocity.
 
     velocity_scale : float
         Velocity at which velocity stability falls substantially.
         Same spatial units / second as the input coordinates.
-
-    displacement_scale : float
-        Displacement at which displacement stability falls substantially.
-        Same spatial units as the input coordinates.
-
-    filter_window : int
-        Number of recent samples used by the L1 temporal filter.
     """
 
-    dwell_dur: float
-    velocity_scale: float
-    displacement_scale: float
-    filter_window: int = 5
+    def __init__(
+            self,
+            window_dur=DEFAULT_WINDOW_DUR,
+            vel_scale_0=DEFAULT_VEL_SCALE_0,  # pixels/time
+            vel_scale_1=DEFAULT_VEL_SCALE_1,  # pixels/time
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
+            history_len=None,
+            ):
 
-    def __post_init__(self):
-        if self.dwell_dur <= 0:
-            raise ValueError("dwell_dur must be > 0")
+        if window_dur <= 0:
+            raise ValueError('window_dur must be > 0')
+        self._window_dur = window_dur
 
-        if self.velocity_scale <= 0:
-            raise ValueError("velocity_scale must be > 0")
+        if vel_scale_0 <= 0:
+            raise ValueError('vel_scale_0 must be > 0')
+        self._vel_scale_0 = vel_scale_0
 
-        if self.displacement_scale <= 0:
-            raise ValueError("displacement_scale must be > 0")
+        if vel_scale_1 <= 0:
+            raise ValueError('vel_scale_1 must be > 0')
+        self._vel_scale_1 = vel_scale_1
 
-        if self.filter_window < 1:
-            raise ValueError("filter_window must be >= 1")
+        self._ewma = EWMA(ewma_alpha)
+        maxlen = int(window_dur * 50) if history_len is None else history_len
+        self._history = deque(maxlen=maxlen)
 
-        # (timestamp, filtered_xy)
-        self._history = deque()
+    def __call__(self, *args, **kwargs):
+        return self.update(*args, **kwargs)
 
-        # Raw samples used by the L1 filter.
-        self._filter_history = deque(maxlen=self.filter_window)
+    def __len__(self):
+        return len(self._history)
+
+    def _append_sorted(self, t, xy):
+        q = self._history
+        q.append((t, xy))
+        # Compare last two items and resort if needed.
+        # This should hopefully happen infrequently.
+        if len(q) >= 2 and q[-2][0] > t:
+            print('Resorting history deque')
+            arr = sorted(q, key=itemgetter(0))
+            self._history.clear()
+            self._history.extend(arr)
+
+    def get_last_td(self):
+        if len(self._history) < 2:
+            raise RuntimeError('Not enough samples')
+        return self._history[-1][0] - self._history[-2][0]
 
     def update(self, t, xy):
-        """
-        Add a coordinate sample and return stability in [0, 1].
 
-        Parameters
-        ----------
-        t : float
-            Timestamp in seconds.
-
-        xy : array-like, shape (2,)
-            Current x-y coordinate.
-
-        Returns
-        -------
-        stability : float
-            0 = unstable / moving
-            1 = highly stable / stationary
-        """
+        # Validate input
+        t = float(t)
         xy = np.asarray(xy, dtype=float)
-
         if xy.shape != (2,):
-            raise ValueError("xy must have shape (2,)")
+            raise ValueError('xy must have shape (2,)')
 
-        # L1 / median temporal filter.
-        # Median is an L1-optimal estimator, so this gives us a
-        # robust local coordinate estimate without needing the
-        # previous rolling spatial median.
-        self._filter_history.append(xy)
+        # Apply smoothing to coordinates
+        xy = self._ewma(xy)
 
-        filtered_xy = np.median(
-            np.asarray(self._filter_history),
-            axis=0,
-        )
-
-        # Store filtered coordinate
-        self._history.append((float(t), filtered_xy))
-
-        # Keep only enough history to calculate dwell displacement.
-        cutoff = t - self.dwell_dur
-
-        while len(self._history) > 1 and self._history[1][0] <= cutoff:
+        # Append to history deque (maintain sorted state)
+        self._append_sorted(t, xy)
+        # Discard stale history
+        cutoff = self._history[-1][0] - self._window_dur
+        while self._history[0][0] < cutoff:
             self._history.popleft()
 
-        # We don't have enough history yet.
+        # We don't have enough history yet
         if len(self._history) < 2:
             return 0.0
 
-        _, xy_first = self._history[0]
+        # Get first, last, and second to last items
+        t_first, xy_first = self._history[0]
         t_prev, xy_prev = self._history[-2]
         t_new, xy_new = self._history[-1]
 
-        # Velocity
+        # Instant velocity
         dt = t_new - t_prev
-        if dt <= 0:
-            return 0.0
-        velocity = np.linalg.norm(xy_new - xy_prev) / dt
+        assert dt >= 0
+        vel_0 = np.linalg.norm(xy_new - xy_prev) / (dt + 1e-8)
 
-        # Displacement
-        displacement = np.linalg.norm(xy_new - xy_first)
+        # Velocity as measured from beginning of window
+        dt = t_new - t_first
+        assert dt >= 0
+        vel_1 = np.linalg.norm(xy_new - xy_first) / (dt + 1e-8)
 
         # Convert measurements into stability scores
-        displacement_stability = np.exp(
-            -(displacement / self.displacement_scale) ** 2
-        )
-
-        velocity_stability = np.exp(
-            -(velocity / self.velocity_scale) ** 2
-        )
+        stability_0 = np.exp(-(vel_0 / self._vel_scale_0) ** 2)
+        stability_1 = np.exp(-(vel_1 / self._vel_scale_1) ** 2)
 
         # Combine. Geometric mean means both measurements need to be good.
-        stability = np.sqrt(
-            displacement_stability * velocity_stability
-        )
+        stability = np.sqrt(stability_0 * stability_1)
+
+        # print('vel_0=%.3f vel_1=%.3f stab_0=%.3f stab_1=%.3f stab=%.3f' % (
+        #     vel_0, vel_1, stability_0, stability_1, stability))
 
         return float(np.clip(stability, 0.0, 1.0))
 
 
-class DwellFuser:
-
-    """
-    EXPERIMENTAL
-
-    Merge dwell state from multiple streams into one DwellData.
-
-    Parameters
-    ----------
-    dwells : sequence[DwellData]
-        One dwell record per stream.
-
-    fused_coord : (2,) array-like
-        Coordinate produced by the position fusion stage.
-
-    resid_arr : (N, 2) array-like
-        Per-stream x/y residual variances from position fusion.
-
-    state : DwellFusionState
-        Persistent state across calls.
-
-    dt_ms : float
-        Time since previous fusion step.
-
-    activation_threshold : float
-        Aggregate activation required to start a dwell.
-
-    release_threshold : float
-        Aggregate activation below which an active dwell begins
-        its release timer.
-
-    release_ms : float
-        How long activation must remain below release_threshold
-        before ending the dwell.
-
-    err_scale : float
-        Scale factor controlling how strongly DwellData.err
-        affects confidence.
-
-    Returns
-    -------
-    merged : DwellData
-        Merged dwell event.
-
-    state : DwellFusionState
-        Updated state.
-    """
+class DwellAccumulator:
 
     def __init__(
-        self,
-        activation_threshold=0.75,
-        release_threshold=0.35,
-        release_ms=150.0,
-        err_scale=10.0,
-        recency_tau_ms=250,
-    ):
-        self._activation_threshold = activation_threshold
-        self._release_threshold = release_threshold
-        self._release_ms = release_ms
-        self._err_scale = err_scale
-        self._recency_tau_ms = recency_tau_ms
+            self,
+            dwell_time=DEFAULT_DWELL_TIME,
+            act_thresh=DEFAULT_ACT_THRESH,
+            **dwell_kwargs,
+            ):
+        self._dwell_time = dwell_time
+        self._act_thresh = act_thresh
+        self._filter = DwellFilter(**dwell_kwargs)
+        self._value = 0
 
-        # Vars for dwell UID and reset logic
-        self._latest_act = (None, 0)  # uid, time
+    def __call__(self, t, xy):
 
-    def _handle_act(self, act, timestamp_ms):
+        stability = self._filter(t, xy)
 
-        uid, t0 = self._latest_act
-        active = bool(uid)
-
-        if not active:
-
-            if act >= self._activation_threshold:
-                # New dwell event
-                uid = timestamp_ms
-                t0 = timestamp_ms
-
+        if len(self._filter) >= 2:
+            dt = self._filter.get_last_td()
+            assert dt >= 0
         else:
-            # Existing dwell
-            if act < self._release_threshold:
-                if (timestamp_ms - t0) >= self._release_ms:
-                    uid = None
-            else:
-                # Still active
-                t0 = timestamp_ms
+            dt = 0
 
-        self._latest_act = (uid, t0)
+        inc = dt / self._dwell_time
 
-        return uid
-
-    def __call__(self, dwells, ts_arr, resid_arr=None):
-
-        if len(dwells) < 2:
-            raise ValueError('2 or more DwellData required')
-
-        acts = np.asarray([d.act for d in dwells], dtype=float)
-        errs = np.asarray([d.err for d in dwells], dtype=float)
-
-        # Dwell err is L1 spatial error. Smaller is better.
-        #
-        # exp(-err / scale) gives:
-        #   err = 0       -> 1.0
-        #   err = scale   -> ~0.37
-        #
-        err_conf = np.exp(-np.maximum(errs, 0.0) / self._err_scale)
-
-        # TODO: maybe don't use "errs" because it is already used to manufacture "acts"
-
-        # Time recency
-        timestamp_ms = ts_arr.max()
-        ts_arr = ts_arr - timestamp_ms
-        recency = np.exp(ts_arr / self._recency_tau_ms)
-
-        # Combine error and recency to get confidence measure
-        conf_arr = err_conf * recency
-
-        # Augment confidence with residual variance of positions if available
-        if resid_arr is not None:
-
-            # Position uncertainty. Use mean x/y variance as a simple scalar.
-            assert resid_arr.shape[:] == (len(dwells), 2)
-            pos_var = np.mean(np.maximum(resid_arr, 1e-9), axis=1)
-
-            # Higher uncertainty -> lower confidence.
-            pos_conf = 1.0 / (1.0 + pos_var)
-
-            # Combined confidence.
-            conf_arr = conf_arr * pos_conf
-
-        # Ignore invalid streams.
-        # valid = (
-        #     np.isfinite(acts)
-        #     & np.isfinite(errs)
-        #     & np.isfinite(confidence)
-        # )
-        # conf_arr[~valid] = 0.0
-        # acts = np.clip(acts, 0.0, 1.0)
-
-        weight_sum = conf_arr.sum()
-
-        if weight_sum > 0:
-            weights = conf_arr / weight_sum
+        if stability >= self._act_thresh:
+            self._value = min(1, self._value + inc)
         else:
-            weights = np.zeros(len(dwells))
+            self._value = max(0, self._value - inc)
 
-        # Merge activation
-        merged_act = float(np.sum(weights * acts))
-        uid = self._handle_act(merged_act, timestamp_ms)
+        return float(self._value)
 
-        return uid, merged_act
+    def reset(self):
+        self._value = 0
+
+
+def _test():
+    t_arr = np.linspace(10, 20, 100)
+    xy_arr = np.random.rand(len(t_arr), 2)
+    f = DwellFilter()
+    for t, xy in zip(t_arr, xy_arr):
+        s = f(t, xy)
+        print(f'{s:.4f}')
+
+
+if __name__ == '__main__':
+    _test()
