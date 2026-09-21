@@ -827,21 +827,22 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         return 'Configure Calibration'
 
     def get_settings(self):
-        return {
-            'repeat': self.repeat.value(),
-            'dwell_time': self.dwell_time.value(),
-            'reset_time': self.reset_time.value(),
-            'err_thresh': self.err_thresh.value(),
-            'e_alpha': self.e_alpha.value(),
-            'e_beta': self.e_beta.value(),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            dwell_time=self.dwell_time.value(),
+            act_thresh=self.act_thresh.value(),
+            window_dur=self.window_dur.value(),
+            vel_scale_0=self.vel_scale_0.value(),
+            vel_scale_1=self.vel_scale_1.value(),
+            ewma_alpha=self.ewma_alpha.value(),
+            reset_time=self.reset_time.value(),
+            repeat=self.repeat.value(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            camera=self.get_camera_info(),
+            )
 
     def get_app_instance(self):
         settings = self.get_settings()
-        return DwellCalibrationApp(
-            self.main_window, **settings)
+        return DwellCalibrationApp(self.main_window, **settings)
 
     def get_settings_layout(self, **defaults):
 
@@ -864,26 +865,40 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         reset_time.setValue(DwellCalibrationApp.DEFAULT_RESET_TIME)
         self.reset_time = reset_time
 
-        err_thresh = QDoubleSpinBox()
-        err_thresh.setRange(0.01, 99)
-        err_thresh.setSingleStep(0.01)
-        err_thresh.setDecimals(2)
-        err_thresh.setValue(DwellCalibrationApp.DEFAULT_ERR_THRESH)
-        self.err_thresh = err_thresh
+        vel_scale_0 = QDoubleSpinBox()
+        vel_scale_0.setRange(0.01, 99)
+        vel_scale_0.setSingleStep(0.01)
+        vel_scale_0.setDecimals(2)
+        vel_scale_0.setValue(DwellCalibrationApp.DEFAULT_VEL_SCALE_0)
+        self.vel_scale_0 = vel_scale_0
 
-        e_alpha = QDoubleSpinBox()
-        e_alpha.setRange(0.1, 99)
-        e_alpha.setSingleStep(0.1)
-        e_alpha.setDecimals(1)
-        e_alpha.setValue(DwellCalibrationApp.DEFAULT_E_ALPHA)
-        self.e_alpha = e_alpha
+        vel_scale_1 = QDoubleSpinBox()
+        vel_scale_1.setRange(0.01, 99)
+        vel_scale_1.setSingleStep(0.01)
+        vel_scale_1.setDecimals(2)
+        vel_scale_1.setValue(DwellCalibrationApp.DEFAULT_VEL_SCALE_1)
+        self.vel_scale_1 = vel_scale_1
 
-        e_beta = QDoubleSpinBox()
-        e_beta.setRange(0.01, 99)
-        e_beta.setSingleStep(0.01)
-        e_beta.setDecimals(2)
-        e_beta.setValue(DwellCalibrationApp.DEFAULT_E_BETA)
-        self.e_beta = e_beta
+        act_thresh = QDoubleSpinBox()
+        act_thresh.setRange(0.01, 0.99)
+        act_thresh.setSingleStep(0.01)
+        act_thresh.setDecimals(2)
+        act_thresh.setValue(DwellCalibrationApp.DEFAULT_ACT_THRESH)
+        self.act_thresh = act_thresh
+
+        window_dur = QDoubleSpinBox()
+        window_dur.setRange(0.01, 99)
+        window_dur.setSingleStep(0.01)
+        window_dur.setDecimals(2)
+        window_dur.setValue(DwellCalibrationApp.DEFAULT_WINDOW_DUR)
+        self.window_dur = window_dur
+
+        ewma_alpha = QDoubleSpinBox()
+        ewma_alpha.setRange(0.01, 0.99)
+        ewma_alpha.setSingleStep(0.01)
+        ewma_alpha.setDecimals(2)
+        ewma_alpha.setValue(DwellCalibrationApp.DEFAULT_EWMA_ALPHA)
+        self.ewma_alpha = ewma_alpha
 
         self.fullscreen = _get_fullscreen_combobox()
 
@@ -892,9 +907,11 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         layout.addRow('Repeat:', repeat)
         layout.addRow('Dwell time:', dwell_time)
         layout.addRow('Reset time:', reset_time)
-        layout.addRow('Error thresh:', err_thresh)
-        # layout.addRow('e_alpha:', e_alpha)
-        # layout.addRow('e_beta:', e_beta)
+        layout.addRow('Vel scale 0:', vel_scale_0)
+        layout.addRow('Vel scale 1:', vel_scale_1)
+        layout.addRow('Threshold:', act_thresh)
+        layout.addRow('Window:', window_dur)
+        layout.addRow('EWMA α:', ewma_alpha)
         layout.addRow('Full screen:', self.fullscreen)
         layout.addRow('Camera:', self.camera_combo)
 

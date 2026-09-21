@@ -5,17 +5,17 @@ import rich
 import shutil
 import time
 
-from collections import OrderedDict
-
 from eyetek.common.system import get_calib_dir
 from eyetek.server.assets import get_base_model_path
 from eyetek.server.dwell import (
     DEFAULT_DWELL_TIME,
-    DEFAULT_ERR_THRESH,
-    DEFAULT_RESET_TIME,
-    DEFAULT_E_ALPHA,
-    DEFAULT_E_BETA,
+    DEFAULT_ACT_THRESH,
+    DEFAULT_WINDOW_DUR,
+    DEFAULT_VEL_SCALE_0,
+    DEFAULT_VEL_SCALE_1,
+    DEFAULT_EWMA_ALPHA,
     )
+from eyetek.server.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
 from .common import DwellTargetArtist
@@ -50,20 +50,25 @@ class CalibrationApp(RecordingApp):
 class DwellCalibrationApp(BaseRecordingApp):
 
     DEFAULT_DWELL_TIME = DEFAULT_DWELL_TIME
-    DEFAULT_ERR_THRESH = DEFAULT_ERR_THRESH
-    DEFAULT_RESET_TIME = DEFAULT_RESET_TIME
-    DEFAULT_E_ALPHA = DEFAULT_E_ALPHA
-    DEFAULT_E_BETA = DEFAULT_E_BETA
+    DEFAULT_ACT_THRESH = DEFAULT_ACT_THRESH
+    DEFAULT_WINDOW_DUR = DEFAULT_WINDOW_DUR
+    DEFAULT_VEL_SCALE_0 = DEFAULT_VEL_SCALE_0
+    DEFAULT_VEL_SCALE_1 = DEFAULT_VEL_SCALE_1
+    DEFAULT_EWMA_ALPHA = DEFAULT_EWMA_ALPHA
+
+    DEFAULT_RESET_TIME = 0.5
     DEFAULT_REPEAT = 1
 
     def __init__(
             self,
             *args,
             dwell_time=DEFAULT_DWELL_TIME,
-            err_thresh=DEFAULT_ERR_THRESH,
+            act_thresh=DEFAULT_ACT_THRESH,
+            window_dur=DEFAULT_WINDOW_DUR,
+            vel_scale_0=DEFAULT_VEL_SCALE_0,
+            vel_scale_1=DEFAULT_VEL_SCALE_1,
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
             reset_time=DEFAULT_RESET_TIME,
-            e_alpha=DEFAULT_E_ALPHA,
-            e_beta=DEFAULT_E_BETA,
             repeat=DEFAULT_REPEAT,
             **kwargs
             ):
@@ -79,11 +84,13 @@ class DwellCalibrationApp(BaseRecordingApp):
         # Set dwell parameters
         dwell_kwargs = dict(
             dwell_time=dwell_time,
-            err_thresh=err_thresh,
-            reset_time=reset_time,
-            e_alpha=e_alpha,
-            e_beta=e_beta,
+            act_thresh=act_thresh,
+            window_dur=window_dur,
+            vel_scale_0=vel_scale_0,
+            vel_scale_1=vel_scale_1,
+            ewma_alpha=ewma_alpha,
             )
+        rich.print('Dwell kwargs:', dwell_kwargs)
         kwargs['dwell_kwargs'] = dwell_kwargs
 
         # Ignore head position data when filtering for dwell events
@@ -95,8 +102,8 @@ class DwellCalibrationApp(BaseRecordingApp):
         super().__init__(*args, **kwargs)
 
         self.dwell_time = dwell_time
+
         self.reset_time = reset_time
-        self.err_thresh = err_thresh
         self.repeat = repeat
 
         # For inclusion with meta info
@@ -113,19 +120,21 @@ class DwellCalibrationApp(BaseRecordingApp):
             ], dtype=float)
         self.targ_id = 0
 
-        self.dwell_results = OrderedDict()  # uid -> (loc, err)
         self.dwell_grace = 0
         self.ignore_until = 0
         self.activated = False
 
         self.target_artist = DwellTargetArtist()
 
+        self.target_scale_ewma = EWMA(0.8)
+
     def move_target(self):
         self.activated = False
         self.dwell_grace = 0
         self.targ_id += 1
         self.pred_to_curs.reset_dwell()
-        self.ignore_until = time.time() + 1.5
+        self.ignore_until = time.time() + self.reset_time
+        self.target_scale_ewma.value = 1  # full size
 
     def render(self, widget, painter):
 
@@ -141,11 +150,14 @@ class DwellCalibrationApp(BaseRecordingApp):
             self.stop_animation()
             return
 
-        # return self.target_artist.draw_demo(painter)
-
         # Get latest dwell data
-        pred = self.get_latest_pred()
-        xy, dwell = self.pred_to_curs(pred, widget, dwell=True)
+        if time.time() < self.ignore_until:
+            # Ignoring whatever accidental dwells between transitions,
+            # giving time to use to move eyes to new location
+            pred, xy, dwell = None, None, None
+        else:
+            pred = self.get_latest_pred()
+            xy, dwell = self.pred_to_curs(pred, widget, dwell=True)
 
         loc = self.targets[self.targ_id % len(self.targets)]
 
@@ -156,45 +168,37 @@ class DwellCalibrationApp(BaseRecordingApp):
         y = max(r+10, min(H-r-10, H*loc[1]))
         loc = (x, y)
         scale = 1
+        should_move_target = False
 
-        if time.time() < self.ignore_until:
-            # Ignoring whatever accidental dwells between transitions,
-            # giving time to use to move eyes to new location
+        if dwell is not None:
+            # print('dwell=%0.4f, t=%0.3f' % (dwell, time.time()))
+            scale = 1 - dwell
 
-            # TODO: make the visual transition less abrupt
-            pass
-        elif dwell:
-            print('e=%0.4f a=%0.2f n=%i %s' % (dwell.err, dwell.act, dwell.n, dwell.uid or ''))  # noqa: E501
-            scale = 1 - dwell.act
-
-            if dwell.uid:
-                new_result = (dwell.loc, dwell.err)
-                old_result = self.dwell_results.get(dwell.uid)
-                if old_result is None:
-                    self.dwell_results[dwell.uid] = new_result
-                    self.dwell_grace = 10
-                    self.activated = True
-                elif self.activated:
-                    if new_result[1] < old_result[1]:
-                        self.dwell_results[dwell.uid] = new_result
+            if self.activated:
+                if self.dwell_grace > 0:
                     self.dwell_grace -= 1
-
-            elif self.activated:
-                self.move_target()
-
-            if self.activated and self.dwell_grace <= 0:
-                self.move_target()
+                else:
+                    should_move_target = True
+            elif dwell >= 1:
+                # Dwell newly activated
+                self.dwell_grace = 10
+                self.activated = True
 
         else:
             # No dwell target, probably due to no inferencing
             pass
 
         # Draw target
+        scale = self.target_scale_ewma(scale)
         self.target_artist.draw(painter, loc, scale)
 
         # Publish target
         origin = get_abs_origin(self.main_window, widget)
         self.send_target_event(origin=origin, coord=loc)
+
+        # Move target to next if needed
+        if should_move_target:
+            self.move_target()
 
     def finalize(self):
 

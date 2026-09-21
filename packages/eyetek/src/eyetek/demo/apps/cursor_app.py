@@ -58,18 +58,12 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     DEFAULT_CURSOR_SIZE = DEFAULT_CURSOR_SIZE
     DEFAULT_DWELL_TIME = 0.7
-    DEFAULT_DWELL_ERR_THRESH = 0.4
 
     def __init__(
             self,
             *args,
             cursor_size=DEFAULT_CURSOR_SIZE,
             dwell_time=DEFAULT_DWELL_TIME,
-            dwell_err_thresh=DEFAULT_DWELL_ERR_THRESH,
-            # err_thresh=DEFAULT_ERR_THRESH,
-            # reset_time=DEFAULT_RESET_TIME,
-            # e_alpha=DEFAULT_E_ALPHA,
-            # e_beta=DEFAULT_E_BETA,
             save_video=False,
             **kwargs
             ):
@@ -163,14 +157,6 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
         # Scale to zero as hover approaches target dwell time
         scale = 1 - max(0, min(1, hover / self.dwell_time))
-
-        # Test dwell (requires an intersection)
-        dwell = pred.get('eyes_dwell', None)
-        if dwell and hover > 0:
-            act_scale = 1 - max(0, min(1, dwell.act))
-            # Harmonic mean of scales
-            eps = 1e-8
-            scale = 2 / ((1 / (scale+eps)) + (1 / (act_scale+eps))) - eps
 
         if scale <= 0.001:
             # Move target for next render

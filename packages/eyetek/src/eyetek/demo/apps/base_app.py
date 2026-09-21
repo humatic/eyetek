@@ -9,7 +9,7 @@ from PySide6.QtGui import QPainter
 
 from eyetek.common import get_now_ms
 from eyetek.server.camera import list_opencv_cameras
-from eyetek.server.dwell import DwellFilter
+from eyetek.server.dwell import DwellAccumulator
 from eyetek.server.messages import FilteredPosition
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
@@ -76,7 +76,7 @@ class PredToCursor:
 
         self.sens_scale = sens_scale or 1
 
-        self._dwell_filter = DwellFilter(**(dwell_kwargs or {}))
+        self._dwell_acc = DwellAccumulator(**(dwell_kwargs or {}))
         self._reset_dwell = False
 
         self._cached_xy = (None, None)  # timestamp, xy
@@ -139,13 +139,15 @@ class PredToCursor:
         Can be called by other thread to manually reset dwell status, for
         example during calibration routine.
         """
+        ts = self._cached_dwell[0]
+        self._cached_dwell = (ts, 0.0)  # timestamp, dwell
         self._reset_dwell = True
 
     def track_dwell(self, xy, timestamp_ms):
 
         # Track dwell activation
         if self._reset_dwell:
-            self._dwell_filter.reset()
+            self._dwell_acc.reset()
             self._reset_dwell = False
 
         # Very important to avoid duplicate computations
@@ -154,7 +156,9 @@ class PredToCursor:
 
         # We need to scale the xy screen coordinate back to centimeters
         # so that the dwell effect is consistent across monitors, setups, etc.
-        dwell = self._dwell_filter(xy, timestamp_ms, scale=self.ppcm)
+        xy_cm = xy / self.ppcm
+        timestamp_s = timestamp_ms / 1000
+        dwell = self._dwell_acc(timestamp_s, xy_cm)
 
         # Cache result
         self._cached_dwell = (timestamp_ms, dwell)
