@@ -35,7 +35,6 @@ from eyetek.server.plugin import validate_plugins
 
 from . import __version__
 from .apps import (
-    CalibrationApp,
     CursorApp,
     GridApp,
     KeyboardApp,
@@ -46,7 +45,7 @@ from .apps import (
     )
 from .assets import get_asset_path
 # from .model import Finetuner
-from .signal_bridge import SignalBridge, SignalBridgeLoop, SignalBridgeMixin
+from .signal_bridge import SignalBridgeLoop, SignalBridgeMixin
 from .utils import (
     has_calib_model,
     list_calib_models,
@@ -312,29 +311,48 @@ class ConfigDialog(QWidget):
 
 class CameraListMixin:
 
-    def __init__(self, *args, **kwargs):
+    def __init__(
+            self,
+            *args,
+            camera_required=True,
+            multi_camera=False,
+            **kwargs,
+            ):
+        self._camera_required = camera_required
+        self._multi_camera = multi_camera
         self.camera_combo = QComboBox()
         self.refresh_camera_list()
         super().__init__(*args, **kwargs)
 
     def refresh_camera_list(self):
-        self._camera_list = list_opencv_cameras()
+
+        cameras = list_opencv_cameras()
         labels = [
             '%s [%s]' % (x.name or x.index, x.backend_name)
-            for x in self._camera_list]
+            for x in cameras]
+
+        if self._multi_camera:
+            cameras.insert(0, list(cameras))
+            labels.insert(0, 'All')
+        if not self._camera_required:
+            cameras.append([])
+            labels.append('None')
+
+        self._camera_list = cameras
         self.camera_combo.clear()
         self.camera_combo.addItems(labels)
 
     def get_camera_info(self):
         idx = self.camera_combo.currentIndex()
         info = self._camera_list[idx]
+        rich.print(info)
         return info
 
 
 class BaseConfigScreen(CameraListMixin, BaseScreen):
 
-    def __init__(self, main_window):
-        super().__init__(main_window)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
         # Dialog box
         dialog_layout = QHBoxLayout()
@@ -499,13 +517,13 @@ class KeyboardConfigScreen(ModelListMixin, BaseConfigScreen):
         gestures = [
             KeyboardApp.GESTURE_LABEL_MAP[label]
             for label in self.selected_gestures.list_selected()]
-        return {
-            'gestures': gestures,
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'model_path': self.get_model_path(),
-            'camera': self.get_camera_info(),
-            'save_video': self._text2bool(self.save_video.currentText()),
-            }
+        return dict(
+            gestures=gestures,
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            model_path=self.get_model_path(),
+            cameras=self.get_camera_info(),
+            save_video=self._text2bool(self.save_video.currentText()),
+            )
 
 
 class GridConfigScreen(ModelListMixin, BaseConfigScreen):
@@ -554,15 +572,15 @@ class GridConfigScreen(ModelListMixin, BaseConfigScreen):
 
     def get_settings(self):
         loc_id = self.locations.currentIndex()
-        return {
-            'track_mode': self.track_mode.currentText(),
-            'select_mode': self.select_mode.currentText(),
-            'locs': GridApp.LOCATION_OPTIONS[loc_id],
-            'fit_mode': self.fit_mode.currentText(),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'model_path': self.get_model_path(),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            track_mode=self.track_mode.currentText(),
+            select_mode=self.select_mode.currentText(),
+            locs=GridApp.LOCATION_OPTIONS[loc_id],
+            fit_mode=self.fit_mode.currentText(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            model_path=self.get_model_path(),
+            cameras=self.get_camera_info(),
+            )
 
 
 class CursorConfigScreen(ModelListMixin, BaseConfigScreen):
@@ -606,32 +624,40 @@ class CursorConfigScreen(ModelListMixin, BaseConfigScreen):
         return layout
 
     def get_settings(self):
-        return {
-            'track_mode': self.track_mode.currentText(),
-            'cursor_size': self.curs_size.value(),
-            'dwell_time': self.dwell_time.value(),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'model_path': self.get_model_path(),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            track_mode=self.track_mode.currentText(),
+            cursor_size=self.curs_size.value(),
+            dwell_time=self.dwell_time.value(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            model_path=self.get_model_path(),
+            cameras=self.get_camera_info(),
+            )
 
 
-class RecordConfigScreen(BaseConfigScreen):
+class BaseRecordConfigScreen(BaseConfigScreen):
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('camera_required', False)
+        kwargs.setdefault('multi_camera', True)
+        super().__init__(*args, **kwargs)
 
     def get_header_text(self):
         return 'Configure Recording'
 
+
+class RecordConfigScreen(BaseRecordConfigScreen):
+
     def get_settings(self):
         loc_id = self.locations.currentIndex()
-        return {
-            'locs': RecordingApp.LOCATION_OPTIONS[loc_id],
-            'repeat': self.repeat.value(),
-            'dwell': self.dwell.value(),
-            'transit': self.transit.value(),
-            'randomize': self._text2bool(self.randomize.currentText()),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            locs=RecordingApp.LOCATION_OPTIONS[loc_id],
+            repeat=self.repeat.value(),
+            dwell=self.dwell.value(),
+            transit=self.transit.value(),
+            randomize=self._text2bool(self.randomize.currentText()),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            cameras=self.get_camera_info(),
+            )
 
     def get_app_instance(self):
         settings = self.get_settings()
@@ -692,19 +718,16 @@ class RecordConfigScreen(BaseConfigScreen):
         return layout
 
 
-class CycleRecordConfigScreen(BaseConfigScreen):
-
-    def get_header_text(self):
-        return 'Configure Recording'
+class CycleRecordConfigScreen(BaseRecordConfigScreen):
 
     def get_settings(self):
-        return {
-            'repeat': self.repeat.value(),
-            'lambda_x': self.lambda_x.value(),
-            'lambda_y': self.lambda_y.value(),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            repeat=self.repeat.value(),
+            lambda_x=self.lambda_x.value(),
+            lambda_y=self.lambda_y.value(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            cameras=self.get_camera_info(),
+            )
 
     def get_app_instance(self):
         settings = self.get_settings()
@@ -743,20 +766,17 @@ class CycleRecordConfigScreen(BaseConfigScreen):
         return layout
 
 
-class GestureRecordConfigScreen(BaseConfigScreen):
-
-    def get_header_text(self):
-        return 'Configure Recording'
+class GestureRecordConfigScreen(BaseRecordConfigScreen):
 
     def get_settings(self):
-        return {
-            'repeat': self.repeat.value(),
-            'gesture_mode': self.gest_mode.currentText(),
-            'pause_dur': self.pause_dur.value(),
-            'gest_dur': self.gest_dur.value(),
-            'fullscreen': self._text2bool(self.fullscreen.currentText()),
-            'camera': self.get_camera_info(),
-            }
+        return dict(
+            repeat=self.repeat.value(),
+            gesture_mode=self.gest_mode.currentText(),
+            pause_dur=self.pause_dur.value(),
+            gest_dur=self.gest_dur.value(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            cameras=self.get_camera_info(),
+            )
 
     def get_app_instance(self):
         settings = self.get_settings()
@@ -806,21 +826,6 @@ class GestureRecordConfigScreen(BaseConfigScreen):
         return layout
 
 
-class CalibrateConfigScreen(RecordConfigScreen):
-
-    def get_header_text(self):
-        return 'Configure Calibration'
-
-    def get_settings_layout(self):
-        return super().get_settings_layout(randomize='No')
-
-    def get_app_instance(self):
-        settings = self.get_settings()
-        locs = settings.pop('locs')
-        return CalibrationApp(
-            self.main_window, rows=locs[1], cols=locs[0], **settings)
-
-
 class DwellCalibrateConfigScreen(BaseConfigScreen):
 
     def get_header_text(self):
@@ -837,7 +842,7 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
             reset_time=self.reset_time.value(),
             repeat=self.repeat.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
-            camera=self.get_camera_info(),
+            cameras=self.get_camera_info(),
             )
 
     def get_app_instance(self):
@@ -1108,7 +1113,6 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self.stacked_widget.addWidget(HomeScreen(self))
         screen_nav.append('home')
 
-        # self.stacked_widget.addWidget(CalibrateConfigScreen(self))
         self.stacked_widget.addWidget(DwellCalibrateConfigScreen(self))
         screen_nav.append('calib_config')
 

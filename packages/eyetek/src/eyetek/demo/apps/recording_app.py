@@ -10,10 +10,14 @@ import time
 from PySide6.QtGui import QBrush, QPen, QColor
 from PySide6.QtWidgets import QFileDialog
 
+from eyetek.common import get_now_ms
 from ..utils import get_abs_origin, get_screen_params
 from .base_app import BaseApp
 from .common import (
-    CenteredTextArtist, CenteredTextMixin, TargetMixin, LOCATION_OPTIONS)
+    CenteredTextArtist,
+    CenteredTextMixin,
+    TargetMixin,
+    LOCATION_OPTIONS)
 
 
 logger = logging.getLogger(__name__)
@@ -54,7 +58,6 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
             auto_save_records=False,
             **kwargs
             ):
-        kwargs['cam_kwargs'] = dict(face=True, pose=True, auto_clear=False)
         super().__init__(*args, **kwargs)
         self.auto_save_records = auto_save_records
 
@@ -131,7 +134,7 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
 
     def render_countdown(self, widget, painter):
 
-        td = (self.get_time_ms() - self.start_time) / 1000
+        td = (get_now_ms() - self.start_time) / 1000
         if td >= self.countdown:
             self.countdown_done = True
             return
@@ -141,7 +144,7 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
         self.render_centered_text(widget, painter, text, large=True)
 
     def stop_animation(self):
-        self.stop_time = self.get_time_ms()
+        self.stop_time = get_now_ms()
 
         # Signal server to stream and recorder
         self.bridge.stop_stream.emit({}, [])
@@ -158,7 +161,7 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
         # Wait for camera and detector to come online
         if self.start_time is None:
             if self.recorder_ready:
-                self.start_time = self.get_time_ms()
+                self.start_time = get_now_ms()
             else:
                 self.render_acquiring_camera(widget, painter)
                 return True
@@ -168,7 +171,7 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
         if not self.countdown_done:
             self.render_countdown(widget, painter)
             if self.countdown_done:
-                self.start_time = self.get_time_ms()  # reset
+                self.start_time = get_now_ms()  # reset
             else:
                 return True
 
@@ -225,7 +228,7 @@ class RecordingApp(TargetMixin, BaseRecordingApp):
             return
 
         # Compute target
-        t = (self.get_time_ms() - self.start_time) / 1000
+        t = (get_now_ms() - self.start_time) / 1000
         td = self.dwell + self.transit
         k = int(t / td)
         kmod = t - (k*td)  # note: don't use modulus (rounding errors)
@@ -299,7 +302,7 @@ class CycleRecordingApp(TargetMixin, BaseRecordingApp):
             return
 
         # Compute target
-        t = (self.get_time_ms() - self.start_time) / 1000
+        t = (get_now_ms() - self.start_time) / 1000
 
         size = 32
 
@@ -376,7 +379,7 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
         # Wait for camera and detector to come online
         if self.start_time is None:
             if self.recorder_ready:
-                self.start_time = self.get_time_ms()
+                self.start_time = get_now_ms()
             else:
                 self.render_acquiring_camera(widget, painter)
                 return
@@ -389,7 +392,7 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
         x = 0
 
         if not self.countdown_done:
-            td = (self.get_time_ms() - self.start_time) / 1000
+            td = (get_now_ms() - self.start_time) / 1000
             if td >= self.countdown:
                 self.countdown_done = True
             else:

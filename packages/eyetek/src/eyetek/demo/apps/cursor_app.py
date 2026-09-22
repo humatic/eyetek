@@ -64,16 +64,12 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
             *args,
             cursor_size=DEFAULT_CURSOR_SIZE,
             dwell_time=DEFAULT_DWELL_TIME,
-            save_video=False,
             **kwargs
             ):
         kwargs.setdefault('rows', 3)
         kwargs.setdefault('cols', 3)
         kwargs.setdefault('repeat', 1)
         kwargs.setdefault('randomize', True)
-        cam_kwargs = kwargs.setdefault('cam_kwargs', {})
-        cam_kwargs['video_out_path'] = (
-            os.path.expanduser('~/camera.avi') if save_video else None)
 
         super().__init__(*args, **kwargs)
 

@@ -19,32 +19,10 @@ from eyetek.server.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
 from .common import DwellTargetArtist
-from .recording_app import BaseRecordingApp, RecordingApp
+from .recording_app import BaseRecordingApp
 
 
 logger = logging.getLogger(__name__)
-
-
-class CalibrationApp(RecordingApp):
-
-    def finalize(self):
-        print('Finalizing')
-        results = self.results.get_all(clear=True)
-
-        # Only record data within start-stop range
-        results = {
-            t: d for t, d in results.items()
-            if self.start_time <= t and t < self.stop_time}
-
-        # Open a file dialog
-        file_name = self.get_output_file_name()
-        file_path = os.path.join(get_calib_dir(), file_name)
-
-        # Save results
-        self.save_results(file_path, results)
-
-        # Kick off calibration and go to progress screen
-        self.main_window.start_calib(file_path)
 
 
 class DwellCalibrationApp(BaseRecordingApp):
@@ -77,9 +55,6 @@ class DwellCalibrationApp(BaseRecordingApp):
         # initial number crunching.
         rich.print('[green]Loading base model[/green]')
         kwargs['model_path'] = get_base_model_path()
-
-        # Track all face data
-        kwargs['cam_kwargs'] = dict(face=True, pose=False, auto_clear=False)
 
         # Set dwell parameters
         dwell_kwargs = dict(
@@ -224,7 +199,7 @@ class DwellCalibrationApp(BaseRecordingApp):
         prog_queue = self.main_window.start_calib_progress()
 
         # Kick off finetuner
-        self.bridge.start_calibrate.emit(dict(
+        kwargs = dict(
             data_paths=data_path,
             out_model_path=calib_dir,
             filter_kwargs=dict(
@@ -232,5 +207,8 @@ class DwellCalibrationApp(BaseRecordingApp):
                 # err_thresh=None,
                 # err_quant=0.7,
                 ),
+            camera_uids=[cam.camera_uid for cam in self._cameras],
             prog_queue=prog_queue,
-            ), [])
+            )
+        rich.print('[bold]Calibration settings:[/bold]', kwargs)
+        self.bridge.start_calibrate.emit(kwargs, [])

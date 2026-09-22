@@ -1,6 +1,6 @@
 # flake8: noqa
 
-from .calibration_app import CalibrationApp, DwellCalibrationApp
+from .calibration_app import DwellCalibrationApp
 from .cursor_app import CursorApp
 from .grid_app import GridApp
 from .keyboard_app import KeyboardApp
