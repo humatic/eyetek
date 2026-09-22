@@ -8,7 +8,8 @@ import sys
 import threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, QEvent, Signal
-from PySide6.QtGui import QIcon, QStandardItemModel, QStandardItem, QPainter
+from PySide6.QtGui import (
+    QIcon, QStandardItemModel, QStandardItem, QPainter, QPalette, QColor)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -147,7 +148,7 @@ class ProgramSelectButton(PrimaryButton):
 
 class BaseScreen(QWidget):
 
-    def __init__(self, main_window, dark_mode=True):
+    def __init__(self, main_window):
         super().__init__(parent=main_window)
         self.main_window = main_window
 
@@ -1281,6 +1282,42 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self.bridge.stop_calibrate.emit({}, [])
 
 
+def set_palette(app):
+
+    # Iterate through QPalette.ColorRole to print each color name/value
+    # palette = app.palette()
+    # print("--- Application Palette Colors ---")
+    # for role in QPalette.ColorRole:
+    #     # Skip invalid or obsolete roles if necessary, or just query color
+    #     color = palette.color(QPalette.Active, role)
+    #     print(f"{role.name}: {color.name()}")
+
+    palette = QPalette()
+    palette.setColor(QPalette.Accent, QColor.fromString('#308cc6'))
+    palette.setColor(QPalette.AlternateBase, QColor.fromString('#ececec'))
+    palette.setColor(QPalette.Base, QColor.fromString('#fcfcfc'))
+    palette.setColor(QPalette.BrightText, QColor.fromString('#ffffff'))
+    palette.setColor(QPalette.Button, QColor.fromString('#fcfcfc'))
+    palette.setColor(QPalette.ButtonText, QColor.fromString('#000000'))
+    palette.setColor(QPalette.Dark, QColor.fromString('#dddddd'))
+    palette.setColor(QPalette.Highlight, QColor.fromString('#e95420'))
+    palette.setColor(QPalette.HighlightedText, QColor.fromString('#ffffff'))
+    palette.setColor(QPalette.Light, QColor.fromString('#ffffff'))
+    palette.setColor(QPalette.Link, QColor.fromString('#0000ff'))
+    palette.setColor(QPalette.LinkVisited, QColor.fromString('#ff00ff'))
+    palette.setColor(QPalette.Mid, QColor.fromString('#ffffff'))
+    palette.setColor(QPalette.Midlight, QColor.fromString('#ffffff'))
+    palette.setColor(QPalette.NoRole, QColor.fromString('#000000'))
+    palette.setColor(QPalette.PlaceholderText, QColor.fromString('#646464'))
+    palette.setColor(QPalette.Shadow, QColor.fromString('#0d0d0d'))
+    palette.setColor(QPalette.Text, QColor.fromString('#000000'))
+    palette.setColor(QPalette.ToolTipBase, QColor.fromString('#ffffdc'))
+    palette.setColor(QPalette.ToolTipText, QColor.fromString('#000000'))
+    palette.setColor(QPalette.Window, QColor.fromString('#fcfcfc'))
+    palette.setColor(QPalette.WindowText, QColor.fromString('#000000'))
+    app.setPalette(palette)
+
+
 def sigint_handler(*args):
     QApplication.quit()  # qApp.quit()
 
@@ -1335,6 +1372,10 @@ class DemoProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
+
+        # Enforce "light" mode at all times
+        set_palette(app)
+
         win = MainWindow(
             zmq_mgr,
             server_mgr,
