@@ -26,7 +26,7 @@ from .addresses import (
     get_web_api_addr,
     )
 from .api import threaded_web_server
-from .camera import CameraWorker, CameraInfo
+from .camera import CameraWorker, CameraInfo, find_camera
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
 from .landmarker import LandmarkWorker
@@ -50,14 +50,15 @@ class RecorderEvents(NamedTuple):
 
 
 def _validate_camera_list(cameras):
-    if isinstance(cameras, CameraInfo):
+    if isinstance(cameras, (CameraInfo, str, int)):
         cameras = [cameras]
-    if not (
-        isinstance(cameras, (list, tuple)) and
-        all(isinstance(x, CameraInfo) for x in cameras)
-    ):
+    if not isinstance(cameras, (list, tuple)):
         raise TypeError('Invalid camera list')
-    return list(cameras)
+    validated = []
+    for i, cam in enumerate(cameras):
+        # Raises ValueError if camera invalid
+        validated.append(find_camera(cam))
+    return validated
 
 
 class ServerInstance(MultiprocMixin):

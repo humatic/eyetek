@@ -1,4 +1,5 @@
 import numpy as np
+import rich  # noqa: F401
 import typing
 
 from ..camera import create_camera_uid
@@ -288,20 +289,39 @@ def load_runs(
         data_filter=None,
         exclude_moving=False,
         require_landmarks=False,
+        camera_uids=None
         ):
     """
     Scan one or more system paths for recordings, load and normalize the
     raw data, and return a list of unique RunData objects.
     """
+
+    # Load and normalize data into a list of RunData objects
     raw_data_arr = load_raw_data(*paths)
     run_arr = normalize_runs(raw_data_arr)
+
+    # Filter specific cameras
+    if camera_uids is not None:
+        if not (
+            isinstance(camera_uids, (list, tuple, set)) and
+            all(isinstance(x, str) for x in camera_uids)
+        ):
+            raise TypeError('List of strings expected')
+        run_arr = [run for run in run_arr if run.camera_uid in camera_uids]
+
+    # Require that all data include landmarks
     if require_landmarks:
         run_arr = [run for run in run_arr if run.face_landmarks is not None]
+
+    # Exclude moving targets (too noisy)
     if exclude_moving:
         run_arr = list(map(exclude_moving_targets, run_arr))
+
+    # Custom data filter provided by caller
     if data_filter:
         # Filter can return None to omit run
         run_arr = list(filter(None, map(data_filter, run_arr)))
         if not all(isinstance(x, RunData) for x in run_arr):
             raise TypeError('RunData objects expected')
+
     return run_arr

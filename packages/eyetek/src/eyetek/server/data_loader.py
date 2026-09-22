@@ -74,7 +74,7 @@ def _load_raw_data_v3(path):
             assert _extra is None
             cameras[uid] = _data
         else:
-            logger.warning('%s not found')
+            logger.warning('%s not found', cam_path)
 
     # Load filtered position data (per-camera data fused together)
     fpos_path = join(path, 'filtered_positions.npz')

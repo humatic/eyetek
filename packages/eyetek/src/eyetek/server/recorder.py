@@ -277,7 +277,7 @@ class OutputRecorder(ZmqProcMethod):
             uid=record_uid,
             time=get_now_str(),
             time_ms=get_now_ms(),
-            cameras=[info._asdict() for info in list_opencv_cameras()],
+            cameras=[info._asdict() for info in list_opencv_cameras()],  # TODO: only include cameras that are present in stream  # noqa: E501
             extra=self._extra or None,
             )
         with open(path, 'w') as f:

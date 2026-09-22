@@ -158,6 +158,23 @@ def save_camera_list(path):
         json.dump(cameras, f, indent=2)
 
 
+def find_camera(camera):
+    if isinstance(camera, CameraInfo):
+        return camera
+    try:
+        camera = int(camera)
+    except ValueError:
+        pass
+    for c in list_opencv_cameras():
+        if isinstance(camera, str):
+            if camera in (c.name, c.path, c.camera_uid):
+                return c
+        elif isinstance(camera, int):
+            if camera == c.index:
+                return c
+    raise ValueError(f'Camera not found: {camera}')
+
+
 @contextmanager
 def open_camera(index, backend=cv.CAP_ANY):
     cap = cv.VideoCapture(index, backend)

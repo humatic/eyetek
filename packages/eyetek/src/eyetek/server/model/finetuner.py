@@ -351,6 +351,7 @@ def finetune_model(
     out_model_path,
     base_model_path=None,
     data_filter=None,
+    camera_uids=None,
     callback=None,
 ):
     # Load eyetek model
@@ -370,6 +371,7 @@ def finetune_model(
     loader, _ = model.data_manager.get_data_loaders(
         data_paths=data_paths,
         data_filter=data_filter,
+        camera_uids=camera_uids,
         batch_size=batch_size,
         split_ratio=1.0,
         )
@@ -463,7 +465,8 @@ def _test():
 
     from pathlib import Path
 
-    data_paths = '~/.local/share/eyetek/calib/record_1789426646336'
+    data_paths = '~/.local/share/eyetek/calib/record_1790020352162'
+    # data_paths = '~/.local/share/eyetek/record/record_1790087930345'
     data_paths = str(Path(data_paths).expanduser())
 
     out_model_path = '~/Desktop/finetune.pt'
@@ -478,6 +481,7 @@ def _test():
     finetuner = DwellFinetuner(
         data_paths,
         out_model_path,
+        # camera_uids=['a6dc3f27e6072bad'],
         callback=callback,
         )
     finetuner.start()

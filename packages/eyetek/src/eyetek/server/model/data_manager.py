@@ -278,7 +278,7 @@ class ModelDataManager(BaseDataManager):
 
     ModelDataset = ModelDataset
 
-    def load_data(self, data_paths=None, data_filter=None):
+    def load_data(self, data_paths=None, data_filter=None, camera_uids=None):
 
         if not data_paths:
             raise ValueError('Data paths required')
@@ -292,6 +292,7 @@ class ModelDataManager(BaseDataManager):
             data_filter=data_filter,
             require_landmarks=True,
             exclude_moving=True,
+            camera_uids=camera_uids,
             )
 
         # Register runs and cameras with intrinsics module
