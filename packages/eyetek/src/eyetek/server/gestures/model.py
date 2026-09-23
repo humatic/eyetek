@@ -1,0 +1,320 @@
+"""Instantaneous, uncertainty-weighted sensor-to-control regression."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from os import PathLike
+from typing import Callable, Sequence
+
+import numpy as np
+import rich
+import torch
+
+from torch import Tensor, nn
+from torch.nn import functional as F
+from torch.utils.data import DataLoader, TensorDataset
+
+
+from eyetek.server.gestures.data import ExtractShoulderInput
+
+
+@dataclass(frozen=True)
+class DataSplit:
+    """Channel-last tensors; test tensors are empty if ``test_ratio`` is zero."""
+
+    x_train: Tensor
+    y_train: Tensor
+    x_test: Tensor
+    y_test: Tensor
+
+
+def _as_2d_tensor(values: np.ndarray | Tensor, name: str, dtype: torch.dtype) -> Tensor:
+    tensor = torch.as_tensor(values, dtype=dtype)
+    if tensor.ndim == 1:
+        tensor = tensor.unsqueeze(-1)
+    if tensor.ndim != 2:
+        raise ValueError(f"{name} must have shape (samples, channels), got {tuple(tensor.shape)}")
+    return tensor
+
+
+def load_data(
+        data_paths: str | PathLike[str] | Sequence[str | PathLike[str]],
+        extractor: Callable,
+        test_ratio: float = 0.0,
+        *,
+        dtype: torch.dtype = torch.float32,
+        device: torch.device | str | None = None,
+        ) -> DataSplit:
+    """Extract, concatenate, and chronologically split one or more files.
+
+    The last ``ceil(test_ratio * N)`` samples become testing data. This avoids
+    leakage between adjacent time samples; training batches are shuffled by
+    :func:`fit`.
+    """
+    if not 0.0 <= test_ratio < 1.0:
+        raise ValueError("test_ratio must be in [0, 1); a non-empty training set is required")
+    paths = [data_paths] if isinstance(data_paths, (str, PathLike)) else list(data_paths)
+    if not paths:
+        raise ValueError("data_paths cannot be empty")
+    signals, targets = [], []
+    channel_shape = None
+    for path in paths:
+        _timestamps, sig, targ = extractor(str(path))
+        x, y = _as_2d_tensor(sig, "signal", dtype), _as_2d_tensor(targ, "target", dtype)
+        if len(x) != len(y):
+            raise ValueError(f"{path}: signal has {len(x)} samples but target has {len(y)}")
+        if channel_shape is not None and (x.shape[1], y.shape[1]) != channel_shape:
+            raise ValueError("all files must have the same signal and target channel counts")
+        channel_shape = (x.shape[1], y.shape[1])
+        signals.append(x)
+        targets.append(y)
+    x_all, y_all = torch.cat(signals), torch.cat(targets)
+
+    rich.print(y_all.min(), y_all.max())
+
+    if len(x_all) < 2:
+        raise ValueError("at least two aligned samples are required")
+    test_count = int(np.ceil(len(x_all) * test_ratio))
+    split_at = len(x_all) - test_count
+    result = DataSplit(x_all[:split_at], y_all[:split_at], x_all[split_at:], y_all[split_at:])
+    return DataSplit(*(v.to(device) for v in result.__dict__.values())) if device else result
+
+
+class SafeBatchNorm1d(nn.BatchNorm1d):
+    """BatchNorm that can process an occasional one-sample final batch."""
+
+    def forward(self, x: Tensor) -> Tensor:
+        if self.training and x.shape[0] == 1:
+            return F.batch_norm(x, self.running_mean, self.running_var, self.weight, self.bias, False, 0.0, self.eps)
+        return super().forward(x)
+
+
+class MonotonicSplineExperts(nn.Module):
+    """C1 monotonic spline expert for each input/output channel pair.
+
+    The default has five learned mapping values (intercept + four positive
+    increments), plus one learned log-variance per expert.
+    """
+
+    def __init__(self, num_inputs: int, num_outputs: int, n_knots: int = 5, min_slope: float = 1e-4):
+        super().__init__()
+        if n_knots < 3:
+            raise ValueError("n_knots must be at least 3")
+        self.num_inputs, self.num_outputs, self.n_knots = num_inputs, num_outputs, n_knots
+        self.min_slope = min_slope
+        self.register_buffer("knots", torch.linspace(-3.0, 3.0, n_knots))
+        init = torch.log(torch.expm1(torch.tensor(6.0 / (n_knots - 1)))).item()
+        self.intercept = nn.Parameter(torch.zeros(num_inputs, num_outputs))
+        self.raw_increments = nn.Parameter(torch.full((num_inputs, num_outputs, n_knots - 1), init))
+        self.log_variance = nn.Parameter(torch.zeros(num_inputs, num_outputs))
+
+    def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
+        increments = F.softplus(self.raw_increments) + self.min_slope
+        values = torch.cat((self.intercept.unsqueeze(-1), self.intercept.unsqueeze(-1) + increments.cumsum(-1)), dim=-1)
+        secants = increments / (self.knots[1:] - self.knots[:-1])
+        interior = 2 * secants[..., :-1] * secants[..., 1:] / (secants[..., :-1] + secants[..., 1:])
+        tangents = torch.cat((secants[..., :1], interior, secants[..., -1:]), dim=-1)
+
+        segment = torch.bucketize(x.contiguous(), self.knots[1:-1]).clamp(max=self.n_knots - 2)
+        index = segment.unsqueeze(-1).expand(-1, -1, self.num_outputs)
+        value_table = values.unsqueeze(0).expand(x.shape[0], -1, -1, -1)
+        tangent_table = tangents.unsqueeze(0).expand(x.shape[0], -1, -1, -1)
+        y0 = value_table.gather(3, index.unsqueeze(-1)).squeeze(-1)
+        y1 = value_table.gather(3, (index + 1).unsqueeze(-1)).squeeze(-1)
+        m0 = tangent_table.gather(3, index.unsqueeze(-1)).squeeze(-1)
+        m1 = tangent_table.gather(3, (index + 1).unsqueeze(-1)).squeeze(-1)
+        left = self.knots[segment].unsqueeze(-1)
+        width = (self.knots[segment + 1] - self.knots[segment]).unsqueeze(-1)
+        t = (x.unsqueeze(-1) - left) / width
+        inside = ((2*t**3 - 3*t**2 + 1) * y0 + (t**3 - 2*t**2 + t) * width * m0 +
+                  (-2*t**3 + 3*t**2) * y1 + (t**3 - t**2) * width * m1)
+        below = values[..., 0].unsqueeze(0) + (x.unsqueeze(-1) - self.knots[0]) * tangents[..., 0].unsqueeze(0)
+        above = values[..., -1].unsqueeze(0) + (x.unsqueeze(-1) - self.knots[-1]) * tangents[..., -1].unsqueeze(0)
+        estimate = torch.where((x < self.knots[0]).unsqueeze(-1), below, torch.where((x > self.knots[-1]).unsqueeze(-1), above, inside))
+        variance = F.softplus(self.log_variance).unsqueeze(0).expand_as(estimate) + 1e-6
+        return estimate, variance
+
+
+@torch.no_grad()
+def target_density_weights(
+        target: Tensor,
+        *,
+        bins: int = 32,
+        power: float = 0.5,
+        max_weight: float = 10.0,
+        ) -> Tensor:
+    """Return per-target inverse-density weights with mean one per output.
+
+    Weights are estimated only from training targets.  Each output is binned
+    independently, so a common value (for example zero) receives less weight
+    while sparsely observed parts of its range receive more. ``power=0.5`` is
+    a conservative square-root correction; use ``power=1`` for full inverse
+    frequency balancing. ``max_weight`` prevents one rare bin dominating.
+    """
+    if target.ndim != 2:
+        raise ValueError("target must have shape (batch, num_channels_out)")
+    if bins < 2 or power < 0 or max_weight < 1:
+        raise ValueError("bins must be >= 2, power must be non-negative, and max_weight must be >= 1")
+    if not torch.isfinite(target).all():
+        raise ValueError("target contains NaN or infinity")
+
+    weights = torch.ones_like(target)
+    for channel in range(target.shape[1]):
+        values = target[:, channel]
+        low, high = values.min(), values.max()
+        if low == high:
+            continue
+        edges = torch.linspace(low.item(), high.item(), bins + 1, device=target.device, dtype=target.dtype)
+        indices = torch.bucketize(values, edges[1:-1])
+        counts = torch.bincount(indices, minlength=bins).to(dtype=target.dtype)
+        # Laplace smoothing keeps a bin with one example from getting an extreme weight.
+        inverse_density = ((counts.mean() + 1) / (counts + 1)).pow(power)
+        channel_weights = inverse_density[indices].clamp(max=max_weight)
+        weights[:, channel] = channel_weights / channel_weights.mean()
+    return weights
+
+
+class MonotonicSensorModel(nn.Module):
+    """Input-BN, monotonic channel experts, and unbounded precision fusion.
+
+    The splines extrapolate linearly beyond their normalized knot range. The
+    returned mean is deliberately unbounded; clip it downstream if required.
+    """
+
+    def __init__(
+            self,
+            num_channels_in: int,
+            num_channels_out: int = 1,
+            n_knots: int = 5,
+            ):
+        super().__init__()
+        self.input_norm = SafeBatchNorm1d(num_channels_in)
+        self.experts = MonotonicSplineExperts(num_channels_in, num_channels_out, n_knots)
+        self.scale = nn.Parameter(torch.ones(num_channels_in, num_channels_out))
+        self.bias = nn.Parameter(torch.zeros(num_channels_out))
+
+    def forward(self, x: Tensor, *, return_details: bool = False):
+        if x.ndim != 2 or x.shape[1] != self.input_norm.num_features:
+            raise ValueError(f"x must have shape (batch, {self.input_norm.num_features})")
+        estimates, expert_variance = self.experts(self.input_norm(x))
+        scaled = estimates * self.scale.unsqueeze(0)
+        # scale=0 means no effect and no precision, suitable for later L1 pruning.
+        precision = self.scale.square().unsqueeze(0) / expert_variance
+        latent_variance = 1.0 / precision.sum(dim=1).clamp_min(1e-6)
+        latent_mean = (precision * scaled).sum(dim=1) * latent_variance + self.bias
+        if return_details:
+            return latent_mean, latent_variance, {"expert_estimates": estimates, "expert_variance": expert_variance, "precision": precision}
+        return latent_mean, latent_variance
+
+    def nll_loss(self, x: Tensor, target: Tensor, weights: Tensor | None = None) -> Tensor:
+        prediction, variance = self(x)
+        nll = 0.5 * (torch.log(variance) + (target - prediction).square() / variance)
+        if weights is None:
+            return nll.mean()
+        if weights.shape != nll.shape:
+            raise ValueError(f"weights must have shape {tuple(nll.shape)}")
+        return (nll * weights).sum() / weights.sum().clamp_min(1e-12)
+
+
+@torch.no_grad()
+def evaluate(model: MonotonicSensorModel, x: Tensor, y: Tensor) -> dict[str, float]:
+    if len(x) == 0:
+        return {}
+    was_training = model.training
+    model.eval()
+    prediction, variance = model(x)
+    result = {
+        "nll": float((0.5 * (torch.log(variance) + (y - prediction).square() / variance)).mean()),
+        "mse": float(F.mse_loss(prediction, y)),
+        "mae": float((prediction-y).abs().mean()),
+        }
+    model.train(was_training)
+    return result
+
+
+def fit(
+        model: MonotonicSensorModel,
+        data: DataSplit,
+        *,
+        epochs: int = 200,
+        batch_size: int = 256,
+        learning_rate: float = 1e-3,
+        l1_scale: float = 0.0,
+        target_balance_power: float | None = 0.5,
+        target_balance_bins: int = 32,
+        target_balance_max_weight: float = 10.0,
+        verbose: bool = True,
+        ) -> list[dict[str, float]]:
+    """Train with NLL and optional inverse-target-density balancing.
+
+    Set ``target_balance_power=None`` or ``0`` to use ordinary, unweighted
+    NLL. The balancing weights are calculated once from ``data.y_train`` and
+    never from test targets.
+    """
+    if epochs < 1 or batch_size < 1 or learning_rate <= 0 or l1_scale < 0:
+        raise ValueError("invalid training hyperparameter")
+    device = next(model.parameters()).device
+    x_train, y_train = data.x_train.to(device), data.y_train.to(device)
+    if target_balance_power is None:
+        train_weights = torch.ones_like(y_train)
+    else:
+        train_weights = target_density_weights(
+            y_train,
+            bins=target_balance_bins,
+            power=target_balance_power,
+            max_weight=target_balance_max_weight,
+            )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    loader = DataLoader(TensorDataset(x_train, y_train, train_weights), batch_size=batch_size, shuffle=True)
+    history = []
+    for epoch in range(epochs):
+        model.train()
+        for x_batch, y_batch, weight_batch in loader:
+            optimizer.zero_grad(set_to_none=True)
+            loss = model.nll_loss(x_batch, y_batch, weight_batch) + l1_scale * model.scale.abs().mean()
+            loss.backward()
+            optimizer.step()
+        record = {"epoch": float(epoch + 1), "train": evaluate(model, x_train, y_train)["nll"]}
+        test = evaluate(model, data.x_test.to(device), data.y_test.to(device))
+        if test: record["test"] = test["nll"]
+        history.append(record)
+        if verbose and (epoch == 0 or (epoch + 1) % max(1, epochs // 10) == 0): print(record)
+    return history
+
+
+def _test():
+
+    data_paths = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
+
+    extractor = ExtractShoulderInput('right')
+
+    data = load_data(data_paths, extractor, test_ratio=0.2)
+
+    model = MonotonicSensorModel(
+        num_channels_in=data.x_train.shape[1],
+        num_channels_out=data.y_train.shape[1],
+    )
+
+    history = fit(model, data, epochs=2000, l1_scale=0)
+    prediction, variance = model(data.x_test)
+
+    result = evaluate(model, data.x_test, data.y_test)
+    rich.print(result)
+    print()
+
+    for i in range(len(data.y_test)):
+        if i % 20 == 0:
+            result = evaluate(model, data.x_test[[i]], data.y_test[[i]])
+            rich.print(result, data.y_test[i], prediction[i], variance[i])
+            print()
+
+    for i in range(len(data.y_test)):
+        y = float(data.y_test[i])
+        p = float(prediction[i])
+        p = min(max(0, p), 1)
+        e = abs(y-p)
+        rich.print(f'targ={y:.3f} | pred={p:.3f} | err={e:.3f}')
+
+
+if __name__ == '__main__':
+    _test()

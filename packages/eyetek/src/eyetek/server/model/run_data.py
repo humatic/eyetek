@@ -107,6 +107,25 @@ def _normalize_runs_v2(raw_data):
         )]
 
 
+def sync_ts(ts: np.ndarray, ts_recv: np.ndarray):
+    """
+    Signal/target data could have originated from another device on the
+    network, potentially with an unsynchronized timestamp. Upon receipt,
+    the local recorder adds its own timestamp which we can now use to
+    remove the effect of any clock mismatch. The difference between
+    the generation timestamp and the receipt timestamp should be approx
+    the clock mismatch plus network latency. By taking the minimum diff
+    across the entire data set, thereby minimizing the effect of network
+    latency, we should be able to largely isolate the clock mismatch.
+    We then add this estimate to the generation timestamp to compensate
+    for the mismatch. Just to be consistent, we'll do this for all
+    recordings, even those whose data originate from the same device.
+    """
+    diff = ts_recv - ts
+    ts += np.min(diff)
+    return ts
+
+
 def _normalize_runs_v3(raw_data):
     assert isinstance(raw_data, RawData)
     assert raw_data.ver == 3
@@ -145,20 +164,9 @@ def _normalize_runs_v3(raw_data):
         has_face = face_ts is not None
         has_targ = targ_ts is not None
 
-        # Target data could have originated from another device on the
-        # network, potentially with an unsynchronized timestamp. Upon receipt,
-        # the local recorder add its own timestamp which we can now use to
-        # remove the effect of any clock mismatch. The difference between
-        # the generation timestamp and the receipt timestamp should be approx
-        # the clock mismatch plus network latency. By taking the minimum diff
-        # across the entire data set, thereby minimizing the effect of network
-        # latency, we should be able to largely isolate the clock mismatch.
-        # We then add this estimate to the generation timestamp to compensate
-        # for the mismatch. Just to be consistent, we'll do this for all
-        # recordings, even those whose targets originate from the same device.
+        # Adjust target timestamp to account for possible clock mismatch
         if has_targ:
-            diff = targ_ts_recv - targ_ts
-            targ_ts += np.min(diff)
+            targ_ts = sync_ts(targ_ts, targ_ts_recv)
 
         # Align target timestamps with those from other sources
         timestamps = None
@@ -205,21 +213,21 @@ def _normalize_runs_v3(raw_data):
     return runs
 
 
-def align_timestamps(targ_ts, face_ts, tol=200):
+def align_timestamps(targ_ts, input_ts, tol=200):
     """
     Each row of input data must be aligned with a corresponding target, but
     the timestamps for each do not correspond by default. We must find which
     target is currently active whenever a new row of input data comes in.
     Timestamps expected to be presorted.
     """
-    assert targ_ts.ndim == face_ts.ndim == 1
+    assert targ_ts.ndim == input_ts.ndim == 1
     if not np.all(targ_ts[:-1] <= targ_ts[1:]):
         raise ValueError('Target timestamps not sorted')
-    if not np.all(face_ts[:-1] <= face_ts[1:]):
+    if not np.all(input_ts[:-1] <= input_ts[1:]):
         raise ValueError('Input timestamps not sorted')
 
-    targ_idx = np.searchsorted(targ_ts, face_ts, side='right')
-    face_idx = np.arange(len(face_ts))
+    targ_idx = np.searchsorted(targ_ts, input_ts, side='right')
+    face_idx = np.arange(len(input_ts))
     assert len(face_idx) == len(targ_idx)
 
     # Find corresponding index pairs
@@ -227,10 +235,10 @@ def align_timestamps(targ_ts, face_ts, tol=200):
     mask = targ_idx >= 0
     face_idx = face_idx[mask]
     targ_idx = targ_idx[mask]
-    assert np.all(targ_ts[targ_idx] <= face_ts[face_idx])
+    assert np.all(targ_ts[targ_idx] <= input_ts[face_idx])
 
     # Exclude pairs that exceed a given tolerance in milliseconds
-    mask = (face_ts[face_idx] - targ_ts[targ_idx]) <= tol
+    mask = (input_ts[face_idx] - targ_ts[targ_idx]) <= tol
     face_idx = face_idx[mask]
     targ_idx = targ_idx[mask]
 
