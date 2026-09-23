@@ -474,7 +474,11 @@ class InferenceProcessor:
     def _get_positions_from_face_results(self, face_results):
 
         # Get pass incoming landmarker data to model and get output
-        output = self._exec_model(face_results)
+        try:
+            output = self._exec_model(face_results)
+        except Exception:
+            logger.exception('Inference model execution failed')
+            return []
 
         # Extract output into an array of RawPosition messages
         header_arr = [header for header, _ in face_results]
