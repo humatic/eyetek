@@ -12,6 +12,7 @@ import torch
 
 from torch import Tensor, nn
 from torch.nn import functional as F
+from torch.optim.lr_scheduler import OneCycleLR
 from torch.utils.data import DataLoader, TensorDataset
 
 
@@ -20,7 +21,7 @@ from eyetek.server.gestures.data import ExtractShoulderInput
 
 @dataclass(frozen=True)
 class DataSplit:
-    """Channel-last tensors; test tensors are empty if ``test_ratio`` is zero."""
+    """Channel-last tensors; an unsplit dataset has empty test tensors."""
 
     x_train: Tensor
     y_train: Tensor
@@ -28,23 +29,28 @@ class DataSplit:
     y_test: Tensor
 
 
-def _as_2d_tensor(values: np.ndarray | Tensor, name: str, dtype: torch.dtype) -> Tensor:
+def _as_2d_tensor(
+    values: np.ndarray | Tensor, name: str, dtype: torch.dtype
+) -> Tensor:
     tensor = torch.as_tensor(values, dtype=dtype)
     if tensor.ndim == 1:
         tensor = tensor.unsqueeze(-1)
     if tensor.ndim != 2:
-        raise ValueError(f"{name} must have shape (samples, channels), got {tuple(tensor.shape)}")
+        raise ValueError(
+            f"{name} must have shape (samples, channels), "
+            f"got {tuple(tensor.shape)}"
+        )
     return tensor
 
 
 def load_data(
-        data_paths: str | PathLike[str] | Sequence[str | PathLike[str]],
-        extractor: Callable,
-        test_ratio: float = 0.0,
-        *,
-        dtype: torch.dtype = torch.float32,
-        device: torch.device | str | None = None,
-        ) -> DataSplit:
+    data_paths: str | PathLike[str] | Sequence[str | PathLike[str]],
+    extractor: Callable,
+    test_ratio: float = 0.0,
+    *,
+    dtype: torch.dtype = torch.float32,
+    device: torch.device | str | None = None,
+) -> DataSplit:
     """Extract, concatenate, and chronologically split one or more files.
 
     The last ``ceil(test_ratio * N)`` samples become testing data. This avoids
@@ -52,19 +58,36 @@ def load_data(
     :func:`fit`.
     """
     if not 0.0 <= test_ratio < 1.0:
-        raise ValueError("test_ratio must be in [0, 1); a non-empty training set is required")
-    paths = [data_paths] if isinstance(data_paths, (str, PathLike)) else list(data_paths)
+        raise ValueError(
+            "test_ratio must be in [0, 1); a non-empty training set is required"
+        )
+    paths = (
+        [data_paths]
+        if isinstance(data_paths, (str, PathLike))
+        else list(data_paths)
+    )
     if not paths:
         raise ValueError("data_paths cannot be empty")
+
+    # Align channels before joining recordings into a single training stream.
     signals, targets = [], []
     channel_shape = None
     for path in paths:
         _timestamps, sig, targ = extractor(str(path))
-        x, y = _as_2d_tensor(sig, "signal", dtype), _as_2d_tensor(targ, "target", dtype)
+        x, y = _as_2d_tensor(sig, "signal", dtype), _as_2d_tensor(
+            targ, "target", dtype
+        )
         if len(x) != len(y):
-            raise ValueError(f"{path}: signal has {len(x)} samples but target has {len(y)}")
-        if channel_shape is not None and (x.shape[1], y.shape[1]) != channel_shape:
-            raise ValueError("all files must have the same signal and target channel counts")
+            raise ValueError(
+                f"{path}: signal has {len(x)} samples but target has {len(y)}"
+            )
+        if (
+            channel_shape is not None
+            and (x.shape[1], y.shape[1]) != channel_shape
+        ):
+            raise ValueError(
+                "all files must have the same signal and target channel counts"
+            )
         channel_shape = (x.shape[1], y.shape[1])
         signals.append(x)
         targets.append(y)
@@ -74,48 +97,89 @@ def load_data(
 
     if len(x_all) < 2:
         raise ValueError("at least two aligned samples are required")
+
+    # Reserve the chronological tail before any training-time shuffling.
     test_count = int(np.ceil(len(x_all) * test_ratio))
     split_at = len(x_all) - test_count
-    result = DataSplit(x_all[:split_at], y_all[:split_at], x_all[split_at:], y_all[split_at:])
-    return DataSplit(*(v.to(device) for v in result.__dict__.values())) if device else result
-
-
-class SafeBatchNorm1d(nn.BatchNorm1d):
-    """BatchNorm that can process an occasional one-sample final batch."""
-
-    def forward(self, x: Tensor) -> Tensor:
-        if self.training and x.shape[0] == 1:
-            return F.batch_norm(x, self.running_mean, self.running_var, self.weight, self.bias, False, 0.0, self.eps)
-        return super().forward(x)
+    result = DataSplit(
+        x_all[:split_at], y_all[:split_at], x_all[split_at:], y_all[split_at:]
+    )
+    return (
+        DataSplit(*(v.to(device) for v in result.__dict__.values()))
+        if device
+        else result
+    )
 
 
 class MonotonicSplineExperts(nn.Module):
     """C1 monotonic spline expert for each input/output channel pair.
 
     The default has five learned mapping values (intercept + four positive
-    increments), plus one learned log-variance per expert.
+    increments), plus an input-dependent variance for each expert. All input
+    channels inform uncertainty; each spline uses only its own channel.
     """
 
-    def __init__(self, num_inputs: int, num_outputs: int, n_knots: int = 5, min_slope: float = 1e-4):
+    def __init__(
+        self,
+        num_inputs: int,
+        num_outputs: int,
+        n_knots: int = 5,
+        min_slope: float = 1e-4,
+    ):
         super().__init__()
         if n_knots < 3:
             raise ValueError("n_knots must be at least 3")
-        self.num_inputs, self.num_outputs, self.n_knots = num_inputs, num_outputs, n_knots
+        self.num_inputs, self.num_outputs, self.n_knots = (
+            num_inputs,
+            num_outputs,
+            n_knots,
+        )
         self.min_slope = min_slope
         self.register_buffer("knots", torch.linspace(-3.0, 3.0, n_knots))
         init = torch.log(torch.expm1(torch.tensor(6.0 / (n_knots - 1)))).item()
         self.intercept = nn.Parameter(torch.zeros(num_inputs, num_outputs))
-        self.raw_increments = nn.Parameter(torch.full((num_inputs, num_outputs, n_knots - 1), init))
-        self.log_variance = nn.Parameter(torch.zeros(num_inputs, num_outputs))
+        self.raw_increments = nn.Parameter(
+            torch.full((num_inputs, num_outputs, n_knots - 1), init)
+        )
 
-    def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
+        # Normalize uncertainty features independently of spline calibration.
+        # The linear bias supplies the baseline; BN needs no affine parameters.
+        self.log_variance = nn.Sequential(
+            nn.BatchNorm1d(num_inputs, affine=False),
+            nn.Linear(num_inputs, num_inputs * num_outputs, bias=True),
+        )
+
+        # Start at the former constant variance and learn input dependence.
+        nn.init.zeros_(self.log_variance[1].weight)
+        nn.init.zeros_(self.log_variance[1].bias)
+
+    def forward(
+        self, x: Tensor, variance_input: Tensor | None = None
+    ) -> tuple[Tensor, Tensor]:
+        # Positive increments and harmonic tangents preserve monotonicity.
         increments = F.softplus(self.raw_increments) + self.min_slope
-        values = torch.cat((self.intercept.unsqueeze(-1), self.intercept.unsqueeze(-1) + increments.cumsum(-1)), dim=-1)
+        values = torch.cat(
+            (
+                self.intercept.unsqueeze(-1),
+                self.intercept.unsqueeze(-1) + increments.cumsum(-1),
+            ),
+            dim=-1,
+        )
         secants = increments / (self.knots[1:] - self.knots[:-1])
-        interior = 2 * secants[..., :-1] * secants[..., 1:] / (secants[..., :-1] + secants[..., 1:])
-        tangents = torch.cat((secants[..., :1], interior, secants[..., -1:]), dim=-1)
+        interior = (
+            2
+            * secants[..., :-1]
+            * secants[..., 1:]
+            / (secants[..., :-1] + secants[..., 1:])
+        )
+        tangents = torch.cat(
+            (secants[..., :1], interior, secants[..., -1:]), dim=-1
+        )
 
-        segment = torch.bucketize(x.contiguous(), self.knots[1:-1]).clamp(max=self.n_knots - 2)
+        # Gather the neighboring knots for each channel and output expert.
+        segment = torch.bucketize(x.contiguous(), self.knots[1:-1]).clamp(
+            max=self.n_knots - 2
+        )
         index = segment.unsqueeze(-1).expand(-1, -1, self.num_outputs)
         value_table = values.unsqueeze(0).expand(x.shape[0], -1, -1, -1)
         tangent_table = tangents.unsqueeze(0).expand(x.shape[0], -1, -1, -1)
@@ -125,24 +189,46 @@ class MonotonicSplineExperts(nn.Module):
         m1 = tangent_table.gather(3, (index + 1).unsqueeze(-1)).squeeze(-1)
         left = self.knots[segment].unsqueeze(-1)
         width = (self.knots[segment + 1] - self.knots[segment]).unsqueeze(-1)
+
+        # Hermite interpolation joins knots smoothly within the fitted range.
         t = (x.unsqueeze(-1) - left) / width
-        inside = ((2*t**3 - 3*t**2 + 1) * y0 + (t**3 - 2*t**2 + t) * width * m0 +
-                  (-2*t**3 + 3*t**2) * y1 + (t**3 - t**2) * width * m1)
-        below = values[..., 0].unsqueeze(0) + (x.unsqueeze(-1) - self.knots[0]) * tangents[..., 0].unsqueeze(0)
-        above = values[..., -1].unsqueeze(0) + (x.unsqueeze(-1) - self.knots[-1]) * tangents[..., -1].unsqueeze(0)
-        estimate = torch.where((x < self.knots[0]).unsqueeze(-1), below, torch.where((x > self.knots[-1]).unsqueeze(-1), above, inside))
-        variance = F.softplus(self.log_variance).unsqueeze(0).expand_as(estimate) + 1e-6
+        inside = (
+            (2 * t**3 - 3 * t**2 + 1) * y0
+            + (t**3 - 2 * t**2 + t) * width * m0
+            + (-2 * t**3 + 3 * t**2) * y1
+            + (t**3 - t**2) * width * m1
+        )
+
+        # Linear tails retain endpoint slopes outside the knot range.
+        below = values[..., 0].unsqueeze(0) + (
+            x.unsqueeze(-1) - self.knots[0]
+        ) * tangents[..., 0].unsqueeze(0)
+        above = values[..., -1].unsqueeze(0) + (
+            x.unsqueeze(-1) - self.knots[-1]
+        ) * tangents[..., -1].unsqueeze(0)
+        estimate = torch.where(
+            (x < self.knots[0]).unsqueeze(-1),
+            below,
+            torch.where((x > self.knots[-1]).unsqueeze(-1), above, inside),
+        )
+
+        # Each expert's confidence can depend on the full sensor context.
+        features = x if variance_input is None else variance_input
+        log_variance = self.log_variance(features).reshape(
+            x.shape[0], self.num_inputs, self.num_outputs
+        )
+        variance = F.softplus(log_variance) + 1e-6
         return estimate, variance
 
 
 @torch.no_grad()
 def target_density_weights(
-        target: Tensor,
-        *,
-        bins: int = 32,
-        power: float = 0.5,
-        max_weight: float = 10.0,
-        ) -> Tensor:
+    target: Tensor,
+    *,
+    bins: int = 32,
+    power: float = 0.5,
+    max_weight: float = 10.0,
+) -> Tensor:
     """Return per-target inverse-density weights with mean one per output.
 
     Weights are estimated only from training targets.  Each output is binned
@@ -154,20 +240,31 @@ def target_density_weights(
     if target.ndim != 2:
         raise ValueError("target must have shape (batch, num_channels_out)")
     if bins < 2 or power < 0 or max_weight < 1:
-        raise ValueError("bins must be >= 2, power must be non-negative, and max_weight must be >= 1")
+        raise ValueError(
+            "bins must be >= 2, power must be non-negative, "
+            "and max_weight must be >= 1"
+        )
     if not torch.isfinite(target).all():
         raise ValueError("target contains NaN or infinity")
 
+    # Balance each output separately so rare target ranges still contribute.
     weights = torch.ones_like(target)
     for channel in range(target.shape[1]):
         values = target[:, channel]
         low, high = values.min(), values.max()
         if low == high:
             continue
-        edges = torch.linspace(low.item(), high.item(), bins + 1, device=target.device, dtype=target.dtype)
+        edges = torch.linspace(
+            low.item(),
+            high.item(),
+            bins + 1,
+            device=target.device,
+            dtype=target.dtype,
+        )
         indices = torch.bucketize(values, edges[1:-1])
         counts = torch.bincount(indices, minlength=bins).to(dtype=target.dtype)
-        # Laplace smoothing keeps a bin with one example from getting an extreme weight.
+
+        # Laplace smoothing limits the influence of nearly empty bins.
         inverse_density = ((counts.mean() + 1) / (counts + 1)).pow(power)
         channel_weights = inverse_density[indices].clamp(max=max_weight)
         weights[:, channel] = channel_weights / channel_weights.mean()
@@ -179,36 +276,65 @@ class MonotonicSensorModel(nn.Module):
 
     The splines extrapolate linearly beyond their normalized knot range. The
     returned mean is deliberately unbounded; clip it downstream if required.
+    Input-dependent fusion weights do not guarantee a monotonic fused mean.
     """
 
     def __init__(
-            self,
-            num_channels_in: int,
-            num_channels_out: int = 1,
-            n_knots: int = 5,
-            ):
+        self,
+        num_channels_in: int,
+        num_channels_out: int = 1,
+        n_knots: int = 5,
+    ):
         super().__init__()
-        self.input_norm = SafeBatchNorm1d(num_channels_in)
-        self.experts = MonotonicSplineExperts(num_channels_in, num_channels_out, n_knots)
-        self.scale = nn.Parameter(torch.ones(num_channels_in, num_channels_out))
+
+        # Affine BN calibrates each sensor's position in the spline domain.
+        # The variance branch separately normalizes raw inputs without affine.
+        self.input_norm = nn.BatchNorm1d(num_channels_in, affine=True)
+        self.experts = MonotonicSplineExperts(
+            num_channels_in, num_channels_out, n_knots
+        )
+        self.scale = nn.Parameter(
+            torch.ones(num_channels_in, num_channels_out)
+        )
         self.bias = nn.Parameter(torch.zeros(num_channels_out))
 
     def forward(self, x: Tensor, *, return_details: bool = False):
         if x.ndim != 2 or x.shape[1] != self.input_norm.num_features:
-            raise ValueError(f"x must have shape (batch, {self.input_norm.num_features})")
-        estimates, expert_variance = self.experts(self.input_norm(x))
+            raise ValueError(
+                f"x must have shape (batch, {self.input_norm.num_features})"
+            )
+        estimates, expert_variance = self.experts(
+            self.input_norm(x), variance_input=x
+        )
         scaled = estimates * self.scale.unsqueeze(0)
-        # scale=0 means no effect and no precision, suitable for later L1 pruning.
+
+        # Zero scale removes both the estimate and precision for L1 pruning.
         precision = self.scale.square().unsqueeze(0) / expert_variance
+
+        # Fuse expert means using inverse variance as confidence.
         latent_variance = 1.0 / precision.sum(dim=1).clamp_min(1e-6)
-        latent_mean = (precision * scaled).sum(dim=1) * latent_variance + self.bias
+        latent_mean = (precision * scaled).sum(
+            dim=1
+        ) * latent_variance + self.bias
         if return_details:
-            return latent_mean, latent_variance, {"expert_estimates": estimates, "expert_variance": expert_variance, "precision": precision}
+            return (
+                latent_mean,
+                latent_variance,
+                {
+                    "expert_estimates": estimates,
+                    "expert_variance": expert_variance,
+                    "precision": precision,
+                },
+            )
         return latent_mean, latent_variance
 
-    def nll_loss(self, x: Tensor, target: Tensor, weights: Tensor | None = None) -> Tensor:
+    def nll_loss(
+        self, x: Tensor, target: Tensor, weights: Tensor | None = None
+    ) -> Tensor:
         prediction, variance = self(x)
-        nll = 0.5 * (torch.log(variance) + (target - prediction).square() / variance)
+        nll = 0.5 * (
+            torch.log(variance) + (target - prediction).square() / variance
+        )
         if weights is None:
             return nll.mean()
         if weights.shape != nll.shape:
@@ -217,42 +343,57 @@ class MonotonicSensorModel(nn.Module):
 
 
 @torch.no_grad()
-def evaluate(model: MonotonicSensorModel, x: Tensor, y: Tensor) -> dict[str, float]:
+def evaluate(
+    model: MonotonicSensorModel, x: Tensor, y: Tensor
+) -> dict[str, float]:
     if len(x) == 0:
         return {}
+
+    # Use running statistics for comparable full-dataset evaluation.
     was_training = model.training
     model.eval()
     prediction, variance = model(x)
     result = {
-        "nll": float((0.5 * (torch.log(variance) + (y - prediction).square() / variance)).mean()),
+        "nll": float(
+            (
+                0.5
+                * (torch.log(variance) + (y - prediction).square() / variance)
+            ).mean()
+        ),
         "mse": float(F.mse_loss(prediction, y)),
-        "mae": float((prediction-y).abs().mean()),
-        }
+        "mae": float((prediction - y).abs().mean()),
+    }
     model.train(was_training)
     return result
 
 
 def fit(
-        model: MonotonicSensorModel,
-        data: DataSplit,
-        *,
-        epochs: int = 200,
-        batch_size: int = 256,
-        learning_rate: float = 1e-3,
-        l1_scale: float = 0.0,
-        target_balance_power: float | None = 0.5,
-        target_balance_bins: int = 32,
-        target_balance_max_weight: float = 10.0,
-        verbose: bool = True,
-        ) -> list[dict[str, float]]:
+    model: MonotonicSensorModel,
+    data: DataSplit,
+    *,
+    epochs: int = 500,
+    batch_size: int = 128,
+    learning_rate: float = 0.03,
+    l1_scale: float = 0.0,
+    target_balance_power: float | None = 0.5,
+    target_balance_bins: int = 32,
+    target_balance_max_weight: float = 10.0,
+    verbose: bool = True,
+) -> list[dict[str, float]]:
     """Train with NLL and optional inverse-target-density balancing.
 
     Set ``target_balance_power=None`` or ``0`` to use ordinary, unweighted
     NLL. The balancing weights are calculated once from ``data.y_train`` and
-    never from test targets.
+    never from test targets. ``learning_rate`` is the peak OneCycleLR rate;
+    the scheduler advances after each optimizer update. Full batches require
+    ``batch_size >= 2`` and at least ``batch_size`` training samples.
     """
-    if epochs < 1 or batch_size < 1 or learning_rate <= 0 or l1_scale < 0:
+    if epochs < 1 or batch_size < 2 or learning_rate <= 0 or l1_scale < 0:
         raise ValueError("invalid training hyperparameter")
+    if len(data.x_train) < batch_size:
+        raise ValueError("training data must contain at least one full batch")
+
+    # Compute balancing weights once using only the training split.
     device = next(model.parameters()).device
     x_train, y_train = data.x_train.to(device), data.y_train.to(device)
     if target_balance_power is None:
@@ -263,22 +404,45 @@ def fit(
             bins=target_balance_bins,
             power=target_balance_power,
             max_weight=target_balance_max_weight,
-            )
+        )
+    loader = DataLoader(
+        TensorDataset(x_train, y_train, train_weights),
+        batch_size=batch_size,
+        shuffle=True,
+        drop_last=True,
+    )
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
-    loader = DataLoader(TensorDataset(x_train, y_train, train_weights), batch_size=batch_size, shuffle=True)
+    scheduler = OneCycleLR(
+        optimizer,
+        max_lr=learning_rate,
+        epochs=epochs,
+        steps_per_epoch=len(loader),
+    )
+
     history = []
     for epoch in range(epochs):
         model.train()
         for x_batch, y_batch, weight_batch in loader:
             optimizer.zero_grad(set_to_none=True)
-            loss = model.nll_loss(x_batch, y_batch, weight_batch) + l1_scale * model.scale.abs().mean()
+
+            # Fit uncertainty-weighted predictions; optionally prune sensors.
+            loss = model.nll_loss(x_batch, y_batch, weight_batch)
+            loss = loss + l1_scale * model.scale.abs().mean()
             loss.backward()
             optimizer.step()
-        record = {"epoch": float(epoch + 1), "train": evaluate(model, x_train, y_train)["nll"]}
+            scheduler.step()
+
+        # Report unweighted NLL so epoch metrics remain comparable.
+        record = {
+            "epoch": float(epoch + 1),
+            "train": evaluate(model, x_train, y_train)["nll"],
+        }
         test = evaluate(model, data.x_test.to(device), data.y_test.to(device))
-        if test: record["test"] = test["nll"]
+        if test:
+            record["test"] = test["nll"]
         history.append(record)
-        if verbose and (epoch == 0 or (epoch + 1) % max(1, epochs // 10) == 0): print(record)
+        if verbose and (epoch == 0 or (epoch + 1) % max(1, epochs // 10) == 0):
+            print(record)
     return history
 
 
@@ -295,25 +459,26 @@ def _test():
         num_channels_out=data.y_train.shape[1],
     )
 
-    history = fit(model, data, epochs=2000, l1_scale=0)
+    history = fit(model, data)
     prediction, variance = model(data.x_test)
 
     result = evaluate(model, data.x_test, data.y_test)
     rich.print(result)
     print()
 
-    for i in range(len(data.y_test)):
-        if i % 20 == 0:
-            result = evaluate(model, data.x_test[[i]], data.y_test[[i]])
-            rich.print(result, data.y_test[i], prediction[i], variance[i])
-            print()
+    # for i in range(len(data.y_test)):
+    #     if i % 20 == 0:
+    #         result = evaluate(model, data.x_test[[i]], data.y_test[[i]])
+    #         rich.print(result, data.y_test[i], prediction[i], variance[i])
+    #         print()
 
     for i in range(len(data.y_test)):
-        y = float(data.y_test[i])
-        p = float(prediction[i])
-        p = min(max(0, p), 1)
-        e = abs(y-p)
-        rich.print(f'targ={y:.3f} | pred={p:.3f} | err={e:.3f}')
+        if i % 20 == 0:
+            y = float(data.y_test[i])
+            p = float(prediction[i])
+            p = min(max(0, p), 1)
+            e = abs(y-p)
+            rich.print(f'targ={y:.3f} | pred={p:.3f} | err={e:.3f}')
 
 
 if __name__ == '__main__':
