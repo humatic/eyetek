@@ -303,16 +303,38 @@ class MonotonicSensorModel(nn.Module):
             raise ValueError(
                 f"x must have shape (batch, {self.input_norm.num_features})"
             )
+        # Both tensors have shape (batch, input channels, output channels).
+        # Each estimate uses one sensor; its variance uses all sensor inputs
+        # to express context-dependent uncertainty before the scale gate.
         estimates, expert_variance = self.experts(
             self.input_norm(x), variance_input=x
         )
+
+        # Scale is a learned, sample-independent gain per input/output pair.
+        # It changes the estimate's magnitude and can reverse its sign.
+        # Variance instead adjusts confidence without rescaling the estimate:
+        # larger variance reduces relevance; smaller variance increases it.
         scaled = estimates * self.scale.unsqueeze(0)
 
-        # Zero scale removes both the estimate and precision for L1 pruning.
+        # Scale also gates confidence: larger |scale| increases precision.
+        # Squaring makes this gate nonnegative even for negative gains, and
+        # gives either sign the same confidence at equal magnitude. At zero,
+        # both the estimate and precision vanish, enabling L1 sensor pruning.
+        # This is a modeling choice, not ordinary variance propagation:
+        # Var(scale * X) = scale**2 * Var(X) would instead reduce precision
+        # as |scale| grows. Here the effective variance is variance/scale**2
+        # for nonzero scale, so scale couples signal gain and relevance.
         precision = self.scale.square().unsqueeze(0) / expert_variance
 
-        # Fuse expert means using inverse variance as confidence.
+        # Sum precision over sensors to obtain the fused confidence for each
+        # output. Its reciprocal is the latent variance; the floor prevents
+        # division by zero when every sensor is gated off.
         latent_variance = 1.0 / precision.sum(dim=1).clamp_min(1e-6)
+
+        # Multiplying by latent_variance normalizes the precision weights
+        # (above the floor). Bias adds a shared output offset after fusion.
+        # Under fused NLL, expert variances are learned fusion parameters;
+        # they need not equal each expert's standalone prediction error.
         latent_mean = (precision * scaled).sum(
             dim=1
         ) * latent_variance + self.bias
