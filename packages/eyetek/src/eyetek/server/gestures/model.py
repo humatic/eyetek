@@ -459,7 +459,7 @@ def _test():
         num_channels_out=data.y_train.shape[1],
     )
 
-    history = fit(model, data)
+    history = fit(model, data, l1_scale=0.1)
     prediction, variance = model(data.x_test)
 
     result = evaluate(model, data.x_test, data.y_test)
@@ -479,6 +479,8 @@ def _test():
             p = min(max(0, p), 1)
             e = abs(y-p)
             rich.print(f'targ={y:.3f} | pred={p:.3f} | err={e:.3f}')
+
+    rich.print(model.scale)
 
 
 if __name__ == '__main__':

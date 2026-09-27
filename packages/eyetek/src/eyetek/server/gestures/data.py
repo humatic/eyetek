@@ -254,6 +254,7 @@ class ExtractShoulderInput(BaseExtractInput):
     RIGHT = 'right'
 
     def __init__(self, side):
+        assert side in (self.LEFT, self.RIGHT)
         self._side = side
 
     def extract_signal(self, cam_data):
@@ -262,19 +263,24 @@ class ExtractShoulderInput(BaseExtractInput):
         pose_landmarks = cam_data['pose_landmarks']
 
         # Shoulder data
-        assert self._side in (self.LEFT, self.RIGHT)
         k = 11 if self._side == self.LEFT else 12
         X = pose_landmarks[:, k]
 
-        # Use average nose and mouth position as an anchor
+        # Anchor relative to other shoulder
+        j = 12 if self._side == self.LEFT else 11
+        anchor = pose_landmarks[:, j]
+        X1 = X - anchor
+
+        # Also use average nose and mouth position as an anchor
         anchor = pose_landmarks[:, [0, 9, 10]].mean(1)
+        X2 = X - anchor
 
-        # TODO: split anchor into different channels; include other shoulder
-
-        X = X - anchor
+        X = np.stack([X1, X2], 2)
 
         # Drop Z axis (depth) because it's too noisy
-        X = X[:, :2]
+        # X = X[:, :2]
+
+        X = X.reshape(-1, 6)
 
         return ts, X
 
