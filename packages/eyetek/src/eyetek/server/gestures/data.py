@@ -1,10 +1,10 @@
-import json
 import logging
-import matplotlib.pyplot as plt
 import numpy as np
 import os
 import rich  # noqa: F401
-import typing
+import torch
+
+from os import PathLike
 
 from ..data_loader import RawData, load_raw_data
 from ..model.run_data import sync_ts, align_timestamps
@@ -171,35 +171,55 @@ def get_camera_data(raw_data: RawData, cam_uid=None):
 
 
 class BaseExtractInput:
+    """Share signal preprocessing between recordings and live inference.
+
+    ``extract_recording`` (also ``__call__`` for compatibility) returns
+    aligned ``(timestamps, signals, targets)`` for training. ``extract_live``
+    returns a NumPy array shaped ``(samples, channels)``, or None when a
+    required stream is absent. A single live frame has one sample.
+
+    Subclasses implement ``extract_live`` and adapt recording streams in
+    ``extract_signal`` by calling that same method. Target alignment and
+    phase correction belong only to the recording path.
+    """
 
     def _validate_raw_data(self, raw_data):
 
         # Validate RawData object
         if isinstance(raw_data, RawData):
             pass
-        elif isinstance(raw_data, str):
-            raw_data = load_raw_data(raw_data)[0]
+        elif isinstance(raw_data, (str, PathLike)):
+            raw_data = load_raw_data(os.fspath(raw_data))[0]
             assert isinstance(raw_data, RawData)
         else:
-            raise TypeError('Invalid raw data path or object')
+            raise TypeError("Invalid raw data path or object")
 
         return raw_data
 
     def __call__(
-            self,
-            raw_data: str | RawData,
-            cam_uid: str | None = None,
-            ):
+        self,
+        raw_data: str | PathLike[str] | RawData,
+        cam_uid: str | None = None,
+    ):
+        """Keep existing training callers using ``extractor(path)`` working."""
+        return self.extract_recording(raw_data, cam_uid=cam_uid)
+
+    def extract_recording(
+        self,
+        raw_data: str | PathLike[str] | RawData,
+        cam_uid: str | None = None,
+    ):
+        """Load a recording and align its signals with training targets."""
 
         # Extract data stream from single camera
         raw_data = self._validate_raw_data(raw_data)
-        info = raw_data.data['meta']
+        info = raw_data.data["meta"]
         cam_uid, cam_data = get_camera_data(raw_data, cam_uid=cam_uid)
 
         # Target data
-        _targets = raw_data.data['targets']
-        targ_ts = sync_ts(_targets['target_ts'], _targets['target_ts_recv'])
-        targ_vel = _targets['target_vel']
+        _targets = raw_data.data["targets"]
+        targ_ts = sync_ts(_targets["target_ts"], _targets["target_ts_recv"])
+        targ_vel = _targets["target_vel"]
         targ = self.extract_target(raw_data)
 
         # Extract inputs from landmark data
@@ -245,116 +265,93 @@ class BaseExtractInput:
         return targ
 
     def extract_signal(self, cam_data):
+        """Return recording timestamps and signals using live preprocessing."""
         raise NotImplementedError
+
+    def extract_live(
+        self,
+        pose_landmarks=None,
+        face_blendshapes=None,
+        face_transforms=None,
+        timestamp=None,
+    ) -> np.ndarray | None:
+        """Extract live features without targets or recording alignment.
+
+        Inputs may be NumPy arrays or torch tensors. Accept a single frame
+        or a batch; return None only when a required input is missing.
+        Timestamp is available for subclasses that need temporal features.
+        """
+        raise NotImplementedError
+
+    @staticmethod
+    def as_numpy(values) -> np.ndarray:
+        """Detach tensor inputs before shared NumPy signal preprocessing."""
+        if isinstance(values, torch.Tensor):
+            values = values.detach().cpu().numpy()
+        return np.asarray(values)
 
 
 class ExtractShoulderInput(BaseExtractInput):
-
-    LEFT = 'left'
-    RIGHT = 'right'
-
-    def __init__(self, side):
-        assert side in (self.LEFT, self.RIGHT)
-        self._side = side
+    """Shoulder coordinates relative to body and face anchors."""
 
     def extract_signal(self, cam_data):
+        # Training and inference must use identical channel order and signs.
+        signals = self.extract_live(
+            pose_landmarks=cam_data["pose_landmarks"],
+            timestamp=cam_data["pose_ts"],
+        )
+        return cam_data["pose_ts"], signals
 
-        ts = cam_data['pose_ts']
-        pose_landmarks = cam_data['pose_landmarks']
+    def extract_live(
+        self,
+        pose_landmarks=None,
+        face_blendshapes=None,
+        face_transforms=None,
+        timestamp=None,
+    ) -> np.ndarray | None:
+        if pose_landmarks is None:
+            return None
 
-        # Shoulder data
-        k = 11 if self._side == self.LEFT else 12
-        X = pose_landmarks[:, k]
-
-        # Anchor relative to other shoulder
-        j = 12 if self._side == self.LEFT else 11
-        anchor = pose_landmarks[:, j]
-        X1 = X - anchor
-
-        # Also use average nose and mouth position as an anchor
-        anchor = pose_landmarks[:, [0, 9, 10]].mean(1)
-        X2 = X - anchor
-
-        X = np.stack([X1, X2], 2)
-
-        # Drop Z axis (depth) because it's too noisy
-        # X = X[:, :2]
-
-        X = X.reshape(-1, 6)
-
-        return ts, X
-
-
-def build_dataset(
-    source_paths,
-    window_size=128,
-    window_stride=2,
-    test_ratio=0.2,
-):
-    # Create rolling windows from aligned data
-    records = []
-    aligned = []
-    fps_arr = []
-    X, Y = [], []
-    for path in source_paths:
-        rec = load_record(path)
-        ts, sig, targ = load_and_align(rec)
-        fps = estimate_fps(ts)
-        _X, _Y = create_windows(
-            sig, targ,
-            window_size=window_size,
-            stride=window_stride,
+        # Add a batch axis for live frames; preserve it for recorded streams.
+        landmarks = self.as_numpy(pose_landmarks)
+        if landmarks.ndim == 2:
+            landmarks = landmarks[None, ...]
+        if (
+            landmarks.ndim != 3
+            or landmarks.shape[1] < 13
+            or landmarks.shape[2] != 3
+        ):
+            raise ValueError(
+                "pose_landmarks must have shape (landmarks, 3) or "
+                "(samples, landmarks, 3), with at least 13 landmarks"
             )
-        records.append(rec)
-        aligned.append((ts, sig, targ))
-        fps_arr.append(fps)
-        X.append(_X)
-        Y.append(_Y)
-    X = np.concatenate(X, 0)
-    Y = np.concatenate(Y, 0)
 
-    # Sanity check: All inputs are expected to have similar FPS
-    fps_arr = np.asarray(fps_arr)
-    fps = np.median(fps_arr)
-    if not np.all(np.abs(fps_arr - fps) < 5):
-        raise ValueError(f'Dissimilar FPS values: {fps_arr}')
+        # Relative positions remove global translation while retaining each
+        # shoulder's movement against both the body and face reference points
+        shoulders = landmarks[:, [11, 12]]  # left, right shoulder
+        face_anchor = landmarks[:, [0, 9, 10]].mean(axis=1, keepdims=True)
+        body_relative = shoulders[:, 0] - shoulders[:, 1]
+        face_relative = (shoulders - face_anchor).reshape(-1, 6)
+        signals = np.concatenate([body_relative, face_relative], axis=1)
 
-    # Create a train/test split by shuffling contiguous blocks of data
-    # rather than shuffling rows. While not ideal, this should minimize
-    # the effects of window leakage between train and test datasets.
-    # I'm accepting this tradeoff for now because in our final automated
-    # training system, all available data will be used for training.
-    (X_train,
-     Y_train,
-     X_test,
-     Y_test) = blocked_shuffle_split(X, Y, 2*window_size, test_ratio)
-
-    return X_train, Y_train, X_test, Y_test
+        return signals
 
 
-def _test():
-
-    path = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
-
-    extract = ExtractShoulderInput('right')
-    ts, sig, targ = extract(path)
-
-    print('ts:', ts.shape)
-    print('sig:', sig.shape)
-    print('targ:', targ.shape)
-    # ts: (757,)
-    # sig: (757, 2)
-    # targ: (757, 1)
-
-    plt.plot(ts, sig)
-    plt.plot(ts, targ)
-    plt.show()
-
-
-if __name__ == '__main__':
-    _test()
-
-
-
-
-
+EXTRACTORS = dict(
+    SHOULDER_UP_LEFT=ExtractShoulderInput(),
+    SHOULDER_UP_RIGHT=ExtractShoulderInput(),
+    SHOULDER_UP_BOTH=ExtractShoulderInput(),
+    # HEAD_TILT_LEFT=,
+    # HEAD_TILT_RIGHT=,
+    # HEAD_TILT_EITHER=,
+    # BROWS_UP=,
+    # BROWS_DOWN=,
+    # BLINK_LEFT=,
+    # BLINK_RIGHT=,
+    # BLINK_EITHER=,
+    # BLINK_BOTH=,
+    # PUCKER=,
+    # SMILE=,
+    # SMIRK_LEFT=,
+    # SMIRK_RIGHT=,
+    )

@@ -8,6 +8,7 @@ from os import PathLike
 from typing import Callable, Literal, Sequence
 
 import numpy as np
+import os
 import rich
 import time
 import torch
@@ -17,8 +18,8 @@ from torch.nn import functional as F
 from torch.optim.lr_scheduler import OneCycleLR
 from torch.utils.data import DataLoader, TensorDataset
 
-
-from eyetek.server.gestures.data import ExtractShoulderInput
+from eyetek.server.gestures.data import EXTRACTORS
+from eyetek.server.model.torch import SaveMixin
 
 
 @dataclass(frozen=True)
@@ -94,8 +95,6 @@ def load_data(
         signals.append(x)
         targets.append(y)
     x_all, y_all = torch.cat(signals), torch.cat(targets)
-
-    rich.print(y_all.min(), y_all.max())
 
     if len(x_all) < 2:
         raise ValueError("at least two aligned samples are required")
@@ -346,7 +345,7 @@ def target_density_weights(
     return weights
 
 
-class MonotonicSensorModel(nn.Module):
+class MonotonicSensorModel(SaveMixin, nn.Module):
     """Input-BN, monotonic channel experts, and unbounded precision fusion.
 
     ``expert_type="spline"`` uses monotonic cubic splines; ``"sqrt"`` uses a
@@ -369,6 +368,16 @@ class MonotonicSensorModel(nn.Module):
         if expert_type not in ("spline", "sqrt"):
             raise ValueError("expert_type must be 'spline' or 'sqrt'")
 
+        # Save constructor settings with weights so inference reconstructs
+        # the same mapping, including hyperparameters absent from state_dict.
+        self.model_kwargs = {
+            "num_channels_in": num_channels_in,
+            "num_channels_out": num_channels_out,
+            "n_knots": n_knots,
+            "expert_type": expert_type,
+            "s": s,
+        }
+
         # Affine BN calibrates location and width in each expert's domain.
         # This calibration is shared across outputs for each sensor; negative
         # BN gains can reverse monotonic direction relative to raw inputs.
@@ -386,6 +395,11 @@ class MonotonicSensorModel(nn.Module):
             torch.ones(num_channels_in, num_channels_out)
         )
         self.bias = nn.Parameter(torch.zeros(num_channels_out))
+
+    def save(self, model_path, save_json=False, **data):
+        """Save weights, constructor settings, and a checkpoint version."""
+        data["format_version"] = 1
+        super().save(model_path, save_json=save_json, **data)
 
     def forward(self, x: Tensor, *, return_details: bool = False):
         if x.ndim != 2 or x.shape[1] != self.input_norm.num_features:
@@ -557,9 +571,57 @@ def fit(
     return history
 
 
+def train_on_demand(data_paths, out_model_path, extractor):
+
+    if isinstance(extractor, str):
+        extractor = EXTRACTORS[extractor]
+
+    data = load_data(data_paths, extractor, test_ratio=0)
+    x = data.x_train
+    y = data.y_train
+    model = MonotonicSensorModel(
+        num_channels_in=x.shape[1],
+        num_channels_out=y.shape[1],
+        )
+    fit(
+        model,
+        data,
+        epochs=300,
+        batch_size=256,
+        learning_rate=0.05,
+        l1_scale=0.1,
+        target_balance_power=0.5,
+        target_balance_bins=32,
+        target_balance_max_weight=10.0,
+        verbose=True,
+        )
+    result = evaluate(model, x, y)
+    err = result["mae"]
+    rich.print(f"Final MAE: {err:.4f}")
+
+    # Save model
+    if os.path.isdir(out_model_path):
+        # Auto-name the output model
+        err_str = str(int(1000*err)).zfill(5)
+        model_name = f"model_{int(time.time())}_{err_str}.pt"
+        out_model_path = os.path.join(out_model_path, model_name)
+    model.save(out_model_path, err=err)
+
+    return out_model_path
+
+
 def _test():
 
     data_paths = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
+
+    out_model_path = '/home/rtaylor/Desktop'
+
+    out_model_path = train_on_demand(data_paths, out_model_path, 'SHOULDER_UP_RIGHT')
+
+    rich.print(out_model_path)
+
+    return
+
 
     extractor = ExtractShoulderInput('right')
 
