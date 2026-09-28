@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from os import PathLike
-from typing import Callable, Sequence
+from typing import Callable, Literal, Sequence
 
 import numpy as np
 import rich
+import time
 import torch
 
 from torch import Tensor, nn
@@ -221,6 +223,79 @@ class MonotonicSplineExperts(nn.Module):
         return estimate, variance
 
 
+class MonotonicSqrtExperts(nn.Module):
+    """Smooth square-root bend for each input/output channel pair.
+
+    Each mapping learns an intercept and two positive limiting slopes.
+    Equal slopes give an exact affine function; increasing or decreasing
+    slopes give accelerating growth or diminishing sensitivity respectively.
+    The bend has fixed width ``s > 0`` in normalized input units and is
+    centered at zero. Larger widths give a more gradual slope transition.
+    """
+
+    def __init__(
+        self,
+        num_inputs: int,
+        num_outputs: int,
+        min_slope: float = 1e-4,
+        *,
+        s: float = 1.0,
+    ):
+        super().__init__()
+        if min_slope <= 0:
+            raise ValueError("min_slope must be positive")
+        if not isfinite(s) or s <= 0:
+            raise ValueError("s must be finite and positive")
+        self.s = float(s)
+        self.num_inputs = num_inputs
+        self.num_outputs = num_outputs
+        self.min_slope = min_slope
+
+        # Start linear with equal, near-unit slopes. Curvature is learned
+        # only when the two slopes diverge, without additional knot machinery.
+        shape = (num_inputs, num_outputs)
+        init = torch.log(torch.expm1(torch.tensor(1.0))).item()
+        self.intercept = nn.Parameter(torch.zeros(shape))
+        self.raw_left = nn.Parameter(torch.full(shape, init))
+        self.raw_right = nn.Parameter(torch.full(shape, init))
+
+        # Match the spline's uncertainty branch for controlled comparisons.
+        # Raw sensor context is normalized without affine parameters; the
+        # biased linear layer supplies the baseline and input dependence.
+        self.log_variance = nn.Sequential(
+            nn.BatchNorm1d(num_inputs, affine=False),
+            nn.Linear(num_inputs, num_inputs * num_outputs, bias=True),
+        )
+        nn.init.zeros_(self.log_variance[1].weight)
+        nn.init.zeros_(self.log_variance[1].bias)
+
+    def forward(
+        self, x: Tensor, variance_input: Tensor | None = None
+    ) -> tuple[Tensor, Tensor]:
+        # Positive endpoints bound the derivative everywhere, including the
+        # linear tails. The sign of bend selects increasing/decreasing slope.
+        left = F.softplus(self.raw_left) + self.min_slope
+        right = F.softplus(self.raw_right) + self.min_slope
+        mean_slope = 0.5 * (left + right)
+        bend = 0.5 * (right - left)
+
+        # Broadcast each sensor over its output experts. Subtracting s
+        # anchors the bend at zero, so intercept remains the value at x=0.
+        # Affine input BN handles centering and width in raw sensor units.
+        inputs = x.unsqueeze(-1)
+        curve = torch.sqrt(inputs.square() + self.s**2) - self.s
+        estimate = self.intercept + mean_slope * inputs + bend * curve
+
+        # Preserve the same (batch, inputs, outputs) variance contract and
+        # use all raw inputs for confidence independently of mean calibration.
+        features = x if variance_input is None else variance_input
+        log_variance = self.log_variance(features).reshape(
+            x.shape[0], self.num_inputs, self.num_outputs
+        )
+        variance = F.softplus(log_variance) + 1e-6
+        return estimate, variance
+
+
 @torch.no_grad()
 def target_density_weights(
     target: Tensor,
@@ -274,8 +349,10 @@ def target_density_weights(
 class MonotonicSensorModel(nn.Module):
     """Input-BN, monotonic channel experts, and unbounded precision fusion.
 
-    The splines extrapolate linearly beyond their normalized knot range. The
-    returned mean is deliberately unbounded; clip it downstream if required.
+    ``expert_type="spline"`` uses monotonic cubic splines; ``"sqrt"`` uses a
+    smooth bend with two positive limiting slopes. ``n_knots`` applies only
+    to splines; ``s`` sets the sqrt bend width in normalized input units.
+    Both mappings have unbounded tails; clip downstream if needed.
     Input-dependent fusion weights do not guarantee a monotonic fused mean.
     """
 
@@ -284,15 +361,27 @@ class MonotonicSensorModel(nn.Module):
         num_channels_in: int,
         num_channels_out: int = 1,
         n_knots: int = 5,
+        *,
+        expert_type: Literal["spline", "sqrt"] = "sqrt",
+        s: float = 1.0,
     ):
         super().__init__()
+        if expert_type not in ("spline", "sqrt"):
+            raise ValueError("expert_type must be 'spline' or 'sqrt'")
 
-        # Affine BN calibrates each sensor's position in the spline domain.
+        # Affine BN calibrates location and width in each expert's domain.
+        # This calibration is shared across outputs for each sensor; negative
+        # BN gains can reverse monotonic direction relative to raw inputs.
         # The variance branch separately normalizes raw inputs without affine.
         self.input_norm = nn.BatchNorm1d(num_channels_in, affine=True)
-        self.experts = MonotonicSplineExperts(
-            num_channels_in, num_channels_out, n_knots
-        )
+        if expert_type == "spline":
+            self.experts = MonotonicSplineExperts(
+                num_channels_in, num_channels_out, n_knots
+            )
+        else:
+            self.experts = MonotonicSqrtExperts(
+                num_channels_in, num_channels_out, s=s
+            )
         self.scale = nn.Parameter(
             torch.ones(num_channels_in, num_channels_out)
         )
@@ -393,9 +482,9 @@ def fit(
     model: MonotonicSensorModel,
     data: DataSplit,
     *,
-    epochs: int = 500,
-    batch_size: int = 128,
-    learning_rate: float = 0.03,
+    epochs: int = 300,
+    batch_size: int = 256,
+    learning_rate: float = 0.05,
     l1_scale: float = 0.0,
     target_balance_power: float | None = 0.5,
     target_balance_bins: int = 32,
@@ -481,7 +570,10 @@ def _test():
         num_channels_out=data.y_train.shape[1],
     )
 
+    t0 = time.time()
     history = fit(model, data, l1_scale=0.1)
+    t1 = time.time()
+    rich.print('%0.3f sec' % (t1-t0))
     prediction, variance = model(data.x_test)
 
     result = evaluate(model, data.x_test, data.y_test)
