@@ -18,7 +18,7 @@ from torch.nn import functional as F
 from torch.optim.lr_scheduler import OneCycleLR
 from torch.utils.data import DataLoader, TensorDataset
 
-from eyetek.server.gestures.data import EXTRACTORS
+from eyetek.server.gestures.data import Gesture, get_extractor
 from eyetek.server.model.torch import SaveMixin
 
 
@@ -53,6 +53,7 @@ def load_data(
     *,
     dtype: torch.dtype = torch.float32,
     device: torch.device | str | None = None,
+    cam_uid: str | None = None,
 ) -> DataSplit:
     """Extract, concatenate, and chronologically split one or more files.
 
@@ -76,7 +77,7 @@ def load_data(
     signals, targets = [], []
     channel_shape = None
     for path in paths:
-        _timestamps, sig, targ = extractor(str(path))
+        cam_uid, _timestamps, sig, targ = extractor(str(path), cam_uid=cam_uid)
         x, y = _as_2d_tensor(sig, "signal", dtype), _as_2d_tensor(
             targ, "target", dtype
         )
@@ -571,12 +572,15 @@ def fit(
     return history
 
 
-def train_on_demand(data_paths, out_model_path, extractor):
+def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
 
-    if isinstance(extractor, str):
-        extractor = EXTRACTORS[extractor]
+    if isinstance(gesture, Gesture):
+        gesture = gesture.name
+    if not isinstance(gesture, str):
+        raise TypeError('Gesture enum or string expected')
 
-    data = load_data(data_paths, extractor, test_ratio=0)
+    extractor = get_extractor(gesture)
+    data = load_data(data_paths, extractor, test_ratio=0, cam_uid=cam_uid)
     x = data.x_train
     y = data.y_train
     model = MonotonicSensorModel(
@@ -603,14 +607,43 @@ def train_on_demand(data_paths, out_model_path, extractor):
     if os.path.isdir(out_model_path):
         # Auto-name the output model
         err_str = str(int(1000*err)).zfill(5)
-        model_name = f"model_{int(time.time())}_{err_str}.pt"
+        model_name = f"model_{gesture}_{int(time.time())}_{err_str}.pt"
         out_model_path = os.path.join(out_model_path, model_name)
-    model.save(out_model_path, err=err)
+    model.save(out_model_path, err=err, gesture=gesture)
 
     return out_model_path
 
 
+def _test_sqrt(x, raw_left, raw_right, intercept):
+
+    s = 1.0
+    min_slope = 1e-4
+
+    from scipy.special import softplus
+
+    left = softplus(raw_left) + min_slope
+    right = softplus(raw_right) + min_slope
+    mean_slope = 0.5 * (left + right)
+    bend = 0.5 * (right - left)
+
+    print(left, right, mean_slope, bend)
+
+    curve = np.sqrt(x**2 + s**2) - s
+    estimate = intercept + mean_slope * x + bend * curve
+
+    return estimate
+
+
 def _test():
+
+    # import matplotlib.pyplot as plt
+    # x = np.linspace(-2, 2, 1000)
+    # for l in np.linspace(-10, 10, 3):
+    #     for r in np.linspace(-10, 10, 3):
+    #         y = _test_sqrt(x, l, r, 0)
+    #         plt.plot(x, y)
+    # plt.show()
+    # return
 
     data_paths = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
 

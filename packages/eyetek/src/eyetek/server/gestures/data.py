@@ -4,6 +4,7 @@ import os
 import rich  # noqa: F401
 import torch
 
+from enum import Enum
 from os import PathLike
 
 from ..data_loader import RawData, load_raw_data
@@ -250,7 +251,7 @@ class BaseExtractInput:
         sig = sig[j:]
         targ = targ[j:]
 
-        return ts, sig, targ
+        return cam_uid, ts, sig, targ
 
     def align_phase(self, ts, sig, targ, info):
         sig_norm = normalize_L1(sig)
@@ -337,21 +338,34 @@ class ExtractShoulderInput(BaseExtractInput):
         return signals
 
 
-EXTRACTORS = dict(
-    SHOULDER_UP_LEFT=ExtractShoulderInput(),
-    SHOULDER_UP_RIGHT=ExtractShoulderInput(),
-    SHOULDER_UP_BOTH=ExtractShoulderInput(),
-    # HEAD_TILT_LEFT=,
-    # HEAD_TILT_RIGHT=,
-    # HEAD_TILT_EITHER=,
-    # BROWS_UP=,
-    # BROWS_DOWN=,
-    # BLINK_LEFT=,
-    # BLINK_RIGHT=,
-    # BLINK_EITHER=,
-    # BLINK_BOTH=,
-    # PUCKER=,
-    # SMILE=,
-    # SMIRK_LEFT=,
-    # SMIRK_RIGHT=,
-    )
+class Gesture(Enum):
+
+    SHOULDER_UP_LEFT = 1
+    SHOULDER_UP_RIGHT = 2
+    SHOULDER_UP_BOTH = 3
+    HEAD_TILT_LEFT = 4
+    HEAD_TILT_RIGHT = 5
+    HEAD_TILT_EITHER = 6
+    BROWS_UP = 7
+    BROWS_DOWN = 8
+    BLINK_LEFT = 9
+    BLINK_RIGHT = 10
+    BLINK_EITHER = 11
+    BLINK_BOTH = 12
+    PUCKER = 13
+    SMILE = 14
+    SMIRK_LEFT = 15
+    SMIRK_RIGHT = 16
+
+
+EXTRACTORS = {
+    Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput(),
+    Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput(),
+    Gesture.SHOULDER_UP_BOTH: ExtractShoulderInput(),
+    }
+
+
+def get_extractor(gesture):
+    if isinstance(gesture, str):
+        gesture = Gesture[gesture]
+    return EXTRACTORS[gesture]
