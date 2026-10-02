@@ -161,7 +161,10 @@ def get_camera_data(raw_data: RawData, cam_uid=None):
     if len(cameras) == 0:
         raise ValueError('No camera data available')
     if cam_uid:
-        cam_data = cameras[cam_uid]
+        try:
+            cam_data = cameras[cam_uid]
+        except KeyError:
+            raise KeyError(f'Camera UID not found: {cam_uid}')
     else:
         if len(cameras) > 1:
             raise ValueError(
@@ -184,6 +187,9 @@ class BaseExtractInput:
     phase correction belong only to the recording path.
     """
 
+    def __init__(self, cam_uid: str | None = None):
+        self._cam_uid = cam_uid
+
     def _validate_raw_data(self, raw_data):
 
         # Validate RawData object
@@ -197,25 +203,17 @@ class BaseExtractInput:
 
         return raw_data
 
-    def __call__(
-        self,
-        raw_data: str | PathLike[str] | RawData,
-        cam_uid: str | None = None,
-    ):
+    def __call__(self, raw_data: str | PathLike[str] | RawData):
         """Keep existing training callers using ``extractor(path)`` working."""
-        return self.extract_recording(raw_data, cam_uid=cam_uid)
+        return self.extract_recording(raw_data)
 
-    def extract_recording(
-        self,
-        raw_data: str | PathLike[str] | RawData,
-        cam_uid: str | None = None,
-    ):
+    def extract_recording(self, raw_data: str | PathLike[str] | RawData):
         """Load a recording and align its signals with training targets."""
 
         # Extract data stream from single camera
         raw_data = self._validate_raw_data(raw_data)
         info = raw_data.data["meta"]
-        cam_uid, cam_data = get_camera_data(raw_data, cam_uid=cam_uid)
+        cam_uid, cam_data = get_camera_data(raw_data, cam_uid=self._cam_uid)
 
         # Target data
         _targets = raw_data.data["targets"]
@@ -251,7 +249,7 @@ class BaseExtractInput:
         sig = sig[j:]
         targ = targ[j:]
 
-        return cam_uid, ts, sig, targ
+        return ts, sig, targ
 
     def align_phase(self, ts, sig, targ, info):
         sig_norm = normalize_L1(sig)
@@ -358,14 +356,14 @@ class Gesture(Enum):
     SMIRK_RIGHT = 16
 
 
-EXTRACTORS = {
-    Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput(),
-    Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput(),
-    Gesture.SHOULDER_UP_BOTH: ExtractShoulderInput(),
+EXTRACTOR_CLASSES = {
+    Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput,
+    Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput,
+    Gesture.SHOULDER_UP_BOTH: ExtractShoulderInput,
     }
 
 
-def get_extractor(gesture):
+def get_extractor(gesture, **kwargs):
     if isinstance(gesture, str):
         gesture = Gesture[gesture]
-    return EXTRACTORS[gesture]
+    return EXTRACTOR_CLASSES[gesture](**kwargs)

@@ -18,6 +18,7 @@ from torch.nn import functional as F
 from torch.optim.lr_scheduler import OneCycleLR
 from torch.utils.data import DataLoader, TensorDataset
 
+from eyetek.common import get_gesture_dir
 from eyetek.server.gestures.data import Gesture, get_extractor
 from eyetek.server.model.torch import SaveMixin
 
@@ -53,7 +54,6 @@ def load_data(
     *,
     dtype: torch.dtype = torch.float32,
     device: torch.device | str | None = None,
-    cam_uid: str | None = None,
 ) -> DataSplit:
     """Extract, concatenate, and chronologically split one or more files.
 
@@ -63,7 +63,8 @@ def load_data(
     """
     if not 0.0 <= test_ratio < 1.0:
         raise ValueError(
-            "test_ratio must be in [0, 1); a non-empty training set is required"
+            "test_ratio must be in [0, 1); "
+            "a non-empty training set is required"
         )
     paths = (
         [data_paths]
@@ -77,7 +78,7 @@ def load_data(
     signals, targets = [], []
     channel_shape = None
     for path in paths:
-        cam_uid, _timestamps, sig, targ = extractor(str(path), cam_uid=cam_uid)
+        _timestamps, sig, targ = extractor(str(path))
         x, y = _as_2d_tensor(sig, "signal", dtype), _as_2d_tensor(
             targ, "target", dtype
         )
@@ -579,8 +580,8 @@ def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
     if not isinstance(gesture, str):
         raise TypeError('Gesture enum or string expected')
 
-    extractor = get_extractor(gesture)
-    data = load_data(data_paths, extractor, test_ratio=0, cam_uid=cam_uid)
+    extractor = get_extractor(gesture, cam_uid=cam_uid)
+    data = load_data(data_paths, extractor, test_ratio=0)
     x = data.x_train
     y = data.y_train
     model = MonotonicSensorModel(
@@ -607,9 +608,15 @@ def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
     if os.path.isdir(out_model_path):
         # Auto-name the output model
         err_str = str(int(1000*err)).zfill(5)
-        model_name = f"model_{gesture}_{int(time.time())}_{err_str}.pt"
+        cam_str = cam_uid[:6]
+        model_name = f"{gesture}_{cam_str}_{int(time.time())}_{err_str}.pt"
         out_model_path = os.path.join(out_model_path, model_name)
-    model.save(out_model_path, err=err, gesture=gesture)
+    model.save(
+        out_model_path,
+        err=err,
+        cam_uid=cam_uid,
+        gesture=gesture,
+        )
 
     return out_model_path
 
@@ -647,49 +654,13 @@ def _test():
 
     data_paths = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
 
-    out_model_path = '/home/rtaylor/Desktop'
+    cam_uid = "a6dc3f27e6072bad"
 
-    out_model_path = train_on_demand(data_paths, out_model_path, 'SHOULDER_UP_RIGHT')
+    out_model_path = get_gesture_dir()
+
+    out_model_path = train_on_demand(data_paths, out_model_path, cam_uid, 'SHOULDER_UP_RIGHT')
 
     rich.print(out_model_path)
-
-    return
-
-
-    extractor = ExtractShoulderInput('right')
-
-    data = load_data(data_paths, extractor, test_ratio=0.2)
-
-    model = MonotonicSensorModel(
-        num_channels_in=data.x_train.shape[1],
-        num_channels_out=data.y_train.shape[1],
-    )
-
-    t0 = time.time()
-    history = fit(model, data, l1_scale=0.1)
-    t1 = time.time()
-    rich.print('%0.3f sec' % (t1-t0))
-    prediction, variance = model(data.x_test)
-
-    result = evaluate(model, data.x_test, data.y_test)
-    rich.print(result)
-    print()
-
-    # for i in range(len(data.y_test)):
-    #     if i % 20 == 0:
-    #         result = evaluate(model, data.x_test[[i]], data.y_test[[i]])
-    #         rich.print(result, data.y_test[i], prediction[i], variance[i])
-    #         print()
-
-    for i in range(len(data.y_test)):
-        if i % 20 == 0:
-            y = float(data.y_test[i])
-            p = float(prediction[i])
-            p = min(max(0, p), 1)
-            e = abs(y-p)
-            rich.print(f'targ={y:.3f} | pred={p:.3f} | err={e:.3f}')
-
-    rich.print(model.scale)
 
 
 if __name__ == '__main__':
