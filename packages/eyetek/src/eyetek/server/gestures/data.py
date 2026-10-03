@@ -4,14 +4,22 @@ import os
 import rich  # noqa: F401
 import torch
 
-from enum import Enum
 from os import PathLike
 
 from ..data_loader import RawData, load_raw_data
 from ..model.run_data import sync_ts, align_timestamps
+from .types import Gesture
 
 
 logger = logging.getLogger(__name__)
+
+
+__all__ = [
+    "EXTRACTOR_CLASSES",
+    "BaseExtractInput",
+    "get_camera_data",
+    "get_extractor",
+    ]
 
 
 def get_period(info: dict):
@@ -336,26 +344,6 @@ class ExtractShoulderInput(BaseExtractInput):
         return signals
 
 
-class Gesture(Enum):
-
-    SHOULDER_UP_LEFT = 1
-    SHOULDER_UP_RIGHT = 2
-    SHOULDER_UP_BOTH = 3
-    HEAD_TILT_LEFT = 4
-    HEAD_TILT_RIGHT = 5
-    HEAD_TILT_EITHER = 6
-    BROWS_UP = 7
-    BROWS_DOWN = 8
-    BLINK_LEFT = 9
-    BLINK_RIGHT = 10
-    BLINK_EITHER = 11
-    BLINK_BOTH = 12
-    PUCKER = 13
-    SMILE = 14
-    SMIRK_LEFT = 15
-    SMIRK_RIGHT = 16
-
-
 EXTRACTOR_CLASSES = {
     Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput,
     Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput,
@@ -363,7 +351,7 @@ EXTRACTOR_CLASSES = {
     }
 
 
-def get_extractor(gesture, **kwargs):
+def get_extractor(gesture, cam_uid=None):
     if isinstance(gesture, str):
         gesture = Gesture[gesture]
-    return EXTRACTOR_CLASSES[gesture](**kwargs)
+    return EXTRACTOR_CLASSES[gesture](cam_uid=cam_uid)

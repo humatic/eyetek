@@ -18,9 +18,16 @@ from torch.nn import functional as F
 from torch.optim.lr_scheduler import OneCycleLR
 from torch.utils.data import DataLoader, TensorDataset
 
-from eyetek.common import get_gesture_dir
+from eyetek.common import get_gesture_dir, get_gesture_model_paths
 from eyetek.server.gestures.data import Gesture, get_extractor
 from eyetek.server.model.torch import SaveMixin
+
+
+__all__ = [
+    "train_on_demand",
+    "load_gesture_models",
+    "load_latest_gesture_models",
+    ]
 
 
 @dataclass(frozen=True)
@@ -403,7 +410,7 @@ class MonotonicSensorModel(SaveMixin, nn.Module):
         data["format_version"] = 1
         super().save(model_path, save_json=save_json, **data)
 
-    def forward(self, x: Tensor, *, return_details: bool = False):
+    def forward(self, x: Tensor, *, return_details=False, clamp_mean=False):
         if x.ndim != 2 or x.shape[1] != self.input_norm.num_features:
             raise ValueError(
                 f"x must have shape (batch, {self.input_norm.num_features})"
@@ -443,6 +450,10 @@ class MonotonicSensorModel(SaveMixin, nn.Module):
         latent_mean = (precision * scaled).sum(
             dim=1
         ) * latent_variance + self.bias
+
+        if clamp_mean:
+            latent_mean = torch.clamp(latent_mean, 0, 1)
+
         if return_details:
             return (
                 latent_mean,
@@ -621,6 +632,39 @@ def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
     return out_model_path
 
 
+def load_gesture_models(model_paths, device=None):
+
+    # Validate device (use GPU if available)
+    if not device:
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if isinstance(device, str):
+        assert device in ('cpu', 'cuda')
+        device = torch.device(device)
+
+    loaded = [
+        MonotonicSensorModel.load(path, device=device)  # model, data
+        for path in model_paths]
+    model_tups = [
+        (model, data['cam_uid'], data['gesture']) for model, data in loaded]
+
+    for model, _, _ in model_tups:
+        model.eval()
+
+    return model_tups
+
+
+def load_latest_gesture_models(device=None):
+
+    # Scan all models for latest camera-gesture pairs
+    latest = {}
+    for path in get_gesture_model_paths():
+        data = torch.load(path, weights_only=True)
+        key = (data['cam_uid'], data['gesture'])
+        latest[key] = path
+
+    return load_gesture_models(list(latest.values()), device=device)
+
+
 def _test_sqrt(x, raw_left, raw_right, intercept):
 
     s = 1.0
@@ -652,13 +696,19 @@ def _test():
     # plt.show()
     # return
 
-    data_paths = '/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882'
+    data_paths = [
+        # "/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790100287882",  # right
+        # "/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790973550530",  # left
+        "/home/rtaylor/Workspace/eyetek/sandbox/notes/record_1790973730399",  # both
+        ]
 
     cam_uid = "a6dc3f27e6072bad"
 
     out_model_path = get_gesture_dir()
 
-    out_model_path = train_on_demand(data_paths, out_model_path, cam_uid, 'SHOULDER_UP_RIGHT')
+    # out_model_path = train_on_demand(data_paths, out_model_path, cam_uid, 'SHOULDER_UP_RIGHT')
+    # out_model_path = train_on_demand(data_paths, out_model_path, cam_uid, 'SHOULDER_UP_LEFT')
+    out_model_path = train_on_demand(data_paths, out_model_path, cam_uid, 'SHOULDER_UP_BOTH')
 
     rich.print(out_model_path)
 

@@ -1,217 +1,285 @@
-"""Model-based gesture inference using the training signal extractors.
-
-Save models with ``model.save(path)`` before constructing a processor::
-
-    processor = GestureProcessor([
-        ("SHOULDER_UP_LEFT", "left.pt"),
-        ("SHOULDER_UP_RIGHT", "right.pt"),
-    ])
-    results = processor(pose_landmarks=landmarks, timestamp=timestamp)
-
-The call signature matches the legacy processor, but results are continuous
-predictions rather than thresholded Signal events. The legacy processor and
-its inference-loop integration remain available until consumers migrate.
-"""
-
-from __future__ import annotations
-
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from enum import Enum
-from os import PathLike
-from typing import NamedTuple
-
+import logging
 import numpy as np
+import rich  # noqa: F401
 import torch
 
-from eyetek.common import get_now_ms
-
-from .data import BaseExtractInput, ExtractShoulderInput
-from .model import MonotonicSensorModel
-
-GestureKey = str | Enum
-ModelPath = str | PathLike[str]
+from ..messages import RawGesture, DiscreteGesture
+from ..utils import EWMA
+from .data import get_extractor
+from .model import load_gesture_models, load_latest_gesture_models
+from .types import Gesture, GestureState
 
 
-class GestureOutput(NamedTuple):
-    """Mean and variance, each a NumPy vector of model output channels."""
-
-    mean: np.ndarray
-    variance: np.ndarray
+logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class _LoadedGesture:
-    key: GestureKey
-    model: MonotonicSensorModel
-    extractor: BaseExtractInput
-
-
-def _default_extractor(key: GestureKey) -> BaseExtractInput:
-    """Resolve established gesture names without guessing feature layouts."""
-    name = key.name if isinstance(key, Enum) else key
-    sides = {
-        "SHOULDER_UP_LEFT": ExtractShoulderInput.LEFT,
-        "SHOULDER_UP_RIGHT": ExtractShoulderInput.RIGHT,
-    }
-    if name not in sides:
-        raise ValueError(
-            f"No default extractor for {key!r}; supply it in extractors"
-        )
-    return ExtractShoulderInput(sides[name])
-
-
-def _load_model(path, device, model_kwargs=None) -> MonotonicSensorModel:
-    """Load versioned checkpoints or explicitly configured bare weights."""
-    checkpoint = torch.load(path, map_location=device, weights_only=True)
-    if not isinstance(checkpoint, Mapping):
-        raise ValueError("Expected a model checkpoint or state dictionary")
-
-    if "model" in checkpoint:
-        # Unversioned model/kwargs files follow the existing project format.
-        if checkpoint.get("format_version", 1) != 1:
-            raise ValueError("Unsupported gesture checkpoint format_version")
-        kwargs = dict(checkpoint.get("kwargs", {}))
-        state = checkpoint["model"]
-    else:
-        # Do not guess expert type or bend width from tensor shapes: width
-        # is not stored in bare weights and a wrong value changes predictions.
-        if model_kwargs is None:
-            raise ValueError(
-                "Bare state dictionaries require model_kwargs for their key"
-            )
-        kwargs = {}
-        state = checkpoint
-    if model_kwargs is not None:
-        kwargs.update(model_kwargs)
-    if "num_channels_in" not in kwargs or "expert_type" not in kwargs:
-        raise ValueError("Model settings need num_channels_in and expert_type")
-    if kwargs["expert_type"] == "sqrt" and "s" not in kwargs:
-        raise ValueError("Sqrt model settings must specify bend width s")
-
-    model = MonotonicSensorModel(**kwargs).to(device)
-    model.load_state_dict(state, strict=True)
-    return model
+__all__ = [
+    "GestureProcessor",
+    "RawGestureAggregator",
+    ]
 
 
 class GestureProcessor:
-    """Run labeled models on a single live frame using paired extractors.
+    """Run labeled models on a single live frame using paired extractors."""
 
-    ``model_paths`` is a nonempty sequence of unique ``(key, path)`` pairs.
-    Keys may be strings or enum members and are retained in returned pairs.
-    Model files use MonotonicSensorModel.save's ``model``/``kwargs`` format,
-    which preserves the expert family and bend width along with the weights.
-    For existing bare state dictionaries, supply constructor settings in
-    ``model_kwargs[key]``, including ``num_channels_in``, ``expert_type``,
-    and ``s`` for sqrt experts. These settings can also override checkpoints.
+    def __init__(self, model_paths=None):
+        self._model_paths = model_paths
+        self._models = None  # lazy load
+        self._extractors = None
 
-    Left/right shoulder keys have default extractors. Supply ``extractors``
-    as a key-to-BaseExtractInput mapping to override these or add other types.
-    Use the same extractor configuration as training. A missing stream skips
-    that model; malformed or nonfinite features raise an error. No prior
-    frame is reused when pose and face arrive separately.
-    """
+    def initialize(self):
 
-    def __init__(
-        self,
-        model_paths: Sequence[tuple[GestureKey, ModelPath]],
-        *,
-        extractors: Mapping[GestureKey, BaseExtractInput] | None = None,
-        device: torch.device | str = "cpu",
-        model_kwargs: Mapping[GestureKey, Mapping[str, object]] | None = None,
-    ):
-        entries = list(model_paths)
-        if not entries:
-            raise ValueError("model_paths must contain at least one model")
-        overrides = {} if extractors is None else dict(extractors)
-        settings = {} if model_kwargs is None else dict(model_kwargs)
+        if self._model_paths:
+            models = load_gesture_models(self._model_paths)
+        else:
+            models = load_latest_gesture_models()
 
-        # Resolve keys and extractors before loading any files, so invalid
-        # configurations fail without partially initializing model resources.
-        resolved = []
-        seen = set()
-        for key, path in entries:
-            if not isinstance(key, (str, Enum)):
-                raise TypeError("gesture keys must be strings or enum members")
-            if key in seen:
-                raise ValueError(f"Duplicate gesture key: {key!r}")
-            seen.add(key)
-            extractor = overrides.get(key)
-            if extractor is None:
-                extractor = _default_extractor(key)
-            if not isinstance(extractor, BaseExtractInput):
-                raise TypeError(
-                    f"Extractor for {key!r} must be BaseExtractInput"
-                )
-            resolved.append((key, path, extractor))
-        unused = (overrides.keys() | settings.keys()) - seen
-        if unused:
-            raise ValueError(
-                f"Configuration supplied for unloaded keys: {unused}"
-            )
+        self._models = {}
+        for model, cam_uid, gesture_str in models:
+            logger.debug("Loading %s model for camera %s", gesture_str, cam_uid)  # noqa: E501
+            gesture = Gesture[gesture_str].value  # to integer ID
+            extractor = get_extractor(gesture_str, cam_uid=cam_uid)
+            device = next(model.parameters()).device
+            self._models.setdefault(cam_uid, []).append(
+                (model, gesture, extractor, device))
 
-        # Running BN statistics are essential for single-frame inference.
-        # Load only weights/configuration and require a strict state match.
-        self.device = torch.device(device)
-        self._models = []
-        for key, path, extractor in resolved:
-            model = _load_model(path, self.device, settings.get(key))
-            model.eval()
-            model.requires_grad_(False)
-            self._models.append(_LoadedGesture(key, model, extractor))
+    def _exec_camera_models(self, cam_uid, header_arr, **kwargs):
 
-    @torch.inference_mode()
-    def __call__(
-        self,
-        pose_landmarks=None,
-        face_blendshapes=None,
-        face_transforms=None,
-        timestamp=None,
-    ) -> list[tuple[GestureKey, GestureOutput]]:
-        """Return available predictions in configured model order.
+        msg_arr = []
+        for model, gesture, extractor, device in self._models[cam_uid]:
 
-        Arrays or tensors describe one frame, using the legacy processor's
-        argument order. Each output retains its channel axis even for a
-        single-output model. Means are unbounded and variances are positive;
-        thresholding, clipping, and event generation belong to consumers.
-        """
-        if timestamp is None:
-            timestamp = get_now_ms()
-
-        results = []
-        for entry in self._models:
-            # Reuse training feature construction, without target alignment
-            # or recording-wide normalization that would change live inputs.
-            signals = entry.extractor.extract_live(
-                pose_landmarks=pose_landmarks,
-                face_blendshapes=face_blendshapes,
-                face_transforms=face_transforms,
-                timestamp=timestamp,
-            )
+            signals = extractor.extract_live(**kwargs)
             if signals is None:
                 continue
+            signals = torch.from_numpy(signals).to(device)
+            assert signals.dtype == torch.float32
+            mean, var_ = model(signals, clamp_mean=True)
+            mean = mean.tolist()  # also moved to cpu
+            var_ = var_.tolist()  # also moved to cpu
+            assert len(header_arr) == len(mean) == len(var_)
+            msg_arr += [
+                RawGesture(
+                    camera=cam_uid,
+                    timestamp=h.timestamp,
+                    type=gesture,
+                    signal=x[0],
+                    variance=v[0],
+                    # uid=sig.id,
+                    )
+                for h, x, v in zip(header_arr, mean, var_)]
 
-            # Match model dtype/device and preserve the singleton batch axis.
-            # Validate channel count before BN for a useful pairing error.
-            parameter = next(entry.model.parameters())
-            inputs = torch.as_tensor(
-                signals, dtype=parameter.dtype, device=parameter.device
-            )
-            expected = (1, entry.model.input_norm.num_features)
-            if tuple(inputs.shape) != expected:
-                raise ValueError(
-                    f"{entry.key!r}: expected live signals shaped {expected}, "
-                    f"got {tuple(inputs.shape)}"
-                )
-            if not torch.isfinite(inputs).all():
-                raise ValueError(
-                    f"{entry.key!r}: signals contain NaN or infinity"
+        return msg_arr
+
+    def _get_gestures_from_face_results(self, face_results):
+
+        # Sort results by camera
+        camera_data = {}
+        for header, result in face_results:
+            cam_uid = header.camera
+            assert cam_uid in self._models
+            timestamp = header.timestamp
+            _, blendshapes, transforms = result
+            camera_data.setdefault(cam_uid, []).append(
+                (header, timestamp, blendshapes, transforms))
+
+        # Extract and process in batches
+        msg_arr = []
+        for cam_uid, arr in camera_data.items():
+
+            # Stack into batches
+            header_arr, ts_arr, blendshapes, transforms = zip(*arr)
+            ts_arr = np.stack(ts_arr, 0)
+            blendshapes = np.stack(blendshapes, 0)
+            transforms = np.stack(transforms, 0)
+
+            # For each matching gesture model...
+            msg_arr += self._exec_camera_models(
+                cam_uid,
+                header_arr=header_arr,
+                timestamp=ts_arr,
+                face_blendshapes=blendshapes,
+                face_transforms=transforms,
+                # pose_landmarks=None,
                 )
 
-            mean, variance = entry.model(inputs)
-            output = GestureOutput(
-                mean=mean[0].cpu().numpy(),
-                variance=variance[0].cpu().numpy(),
+        return msg_arr
+
+    def _get_gestures_from_pose_results(self, pose_results):
+
+        # Sort results by camera
+        camera_data = {}
+        for header, result in pose_results:
+            cam_uid = header.camera
+            assert cam_uid in self._models
+            timestamp = header.timestamp
+            landmarks, _ = result
+            camera_data.setdefault(cam_uid, []).append(
+                (header, timestamp, landmarks))
+
+        # Extract and process in batches
+        msg_arr = []
+        for cam_uid, arr in camera_data.items():
+
+            # Stack into batches
+            header_arr, ts_arr, landmarks = zip(*arr)
+            ts_arr = np.stack(ts_arr, 0)
+            landmarks = np.stack(landmarks, 0)
+
+            # For each matching gesture model...
+            msg_arr += self._exec_camera_models(
+                cam_uid,
+                header_arr=header_arr,
+                timestamp=ts_arr,
+                pose_landmarks=landmarks,
+                # face_blendshapes=None,
+                # face_transforms=None,
+                )
+
+        return msg_arr
+
+    @torch.inference_mode()
+    def __call__(self, input_arr):
+        """
+        Process the given face/pose results and send all final inference
+        messages over the given socket.
+        """
+        if not self._models:
+            raise RuntimeError('Models not loaded')
+        assert isinstance(input_arr, (list, tuple))
+
+        # Drop inputs for which there are no camera models
+        input_arr = [x for x in input_arr if x[0].camera in self._models]
+
+        output_arr = []
+
+        # Extract and process face results
+        face_results = [x for x in input_arr if x[0].is_face_result]
+        if face_results:
+            output_arr += self._get_gestures_from_face_results(face_results)
+
+        # Extract and process pose results
+        pose_results = [x for x in input_arr if x[0].is_pose_result]
+        if pose_results:
+            output_arr += self._get_gestures_from_pose_results(pose_results)
+
+        return output_arr
+
+
+DEFAULT_ACT_TIME = 0.15  # seconds
+DEFAULT_ACT_THRESH = 0.7  # in range [0, 1]
+DEFAULT_EWMA_ALPHA = 0.9  # in range [0, 1]
+DEFAULT_SHADOW = 0.4  # seconds
+
+
+class GestureAccumulator:
+
+    def __init__(
+            self,
+            act_time=DEFAULT_ACT_TIME,
+            act_thresh=DEFAULT_ACT_THRESH,
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
+            ):
+        self._act_time = act_time
+        self._act_thresh = act_thresh
+        self._ewma = EWMA(ewma_alpha)
+        self._prev_t = 0
+        self._value = 0
+
+    def __call__(self, t, signal):
+
+        signal = self._ewma(signal)
+
+        if self._prev_t > 0:
+            dt = t - self._prev_t
+        else:
+            dt = 0
+
+        inc = dt / self._act_time
+
+        if signal >= self._act_thresh:
+            self._value = min(1, self._value + inc)
+        else:
+            self._value = max(0, self._value - inc)
+
+        self._prev_t = t
+
+        return float(self._value)
+
+    def reset(self):
+        self._value = 0
+
+
+class RawGestureAggregator:
+
+    """
+    Very simple gesture aggregator for discretizing and resolving
+    gestures from multiple cameras.
+
+    Ideally, there is only one gesture per camera. But in the event that
+    multiple cameras are producing the same gesture signal, we simply perform
+    the equivalent of a logical OR operation on their accumulated values.
+
+    """
+
+    # INACTIVE = GestureState.INACTIVE.value
+    # ACTIVE = GestureState.ACTIVE.value
+
+    def __init__(self, shadow=DEFAULT_SHADOW):
+        self._shadow = shadow
+        self._act_times = {gest.value: 0 for gest in Gesture}
+        self._prev_msgs = {gest.value: None for gest in Gesture}
+        self._accum = {}
+
+    def _get_accum(self, cam_uid, type_):
+        key = (cam_uid, type_)
+        accum = self._accum.get(key, None)
+        if not accum:
+            accum = GestureAccumulator()
+            self._accum[key] = accum
+        return accum
+
+    def __call__(self, raw_gest):
+
+        cam_uid = raw_gest.camera
+        type_ = raw_gest.type
+        accum = self._get_accum(cam_uid, type_)
+
+        t = raw_gest.timestamp / 1000
+        value = accum(t, raw_gest.signal)
+
+        prev_msg = self._prev_msgs[type_]
+
+        if value >= 1:
+            # Gesture is currently activated by one of the cameras
+            self._act_times[type_] = t
+            state = GestureState.ACTIVE.value
+            return_msg = (not prev_msg) or state != prev_msg.state
+
+        elif t <= self._act_times[type_] + self._shadow:
+            # Signal is inactive but we're still within the shadow
+            # state = GestureState.ACTIVE.value
+            return_msg = False
+
+        else:
+            state = GestureState.INACTIVE.value
+            return_msg = prev_msg and state != prev_msg.state
+
+        if not return_msg:
+            return None
+
+        msg = DiscreteGesture(
+            timestamp=raw_gest.timestamp,
+            type=type_,
+            state=state,
             )
-            results.append((entry.key, output))
-        return results
+        self._prev_msgs[type_] = msg
+
+        return msg
+
+
+def _test():
+    RawGestureAggregator()
+
+
+if __name__ == '__main__':
+    _test()

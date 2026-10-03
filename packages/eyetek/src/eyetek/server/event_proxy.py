@@ -22,7 +22,7 @@ _MSG_TYPE_TO_MSG_CLS = {
     RAW_POSITION_EVENT: messages.RawPosition,
     RAW_GESTURE_EVENT: messages.RawGesture,
     POSITION_EVENT: messages.FilteredPosition,
-    GESTURE_EVENT: messages.FilteredGesture,
+    GESTURE_EVENT: messages.DiscreteGesture,
     TARGET_EVENT: messages.TargetEvent,
     }
 

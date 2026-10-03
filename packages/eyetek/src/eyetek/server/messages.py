@@ -276,38 +276,43 @@ class FilteredPosition(BaseMessage):
 @dataclass
 class RawGesture(BaseMessage):
 
-    # TODO: work needed to merge raw gestures from multiple cameras into one
-
-    camera: str     # hex string
-    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-    uid: int        # timestamp that uniquely identifies a single gesture event
-    type: int       # gesture type (see gestures.Gesture)
+    camera: str      # hex string
+    timestamp: int   # timestamp of underlying signal generation (e.g. camera)
+    type: int        # gesture type (see Gesture enum)
+    signal: float    # value in [0, 1]
+    variance: float  # estimated variance of signal 
 
     # camera (8)
     # timestamp (8)
-    # uid (8)
-    # type (2)
-    PACK_FORMAT = '>%sQQH' % CAMERA_FMT
+    # type (1)
+    # signal (4)
+    # variance (4)
+    PACK_FORMAT = '>%sQBff' % CAMERA_FMT
 
     def get_pack_args(self):
         return (
             bytes.fromhex(self.camera),
             self.timestamp,
-            self.uid,
             self.type,
+            self.signal,
+            self.variance,
             )
 
     @classmethod
     def unpack(cls, buf):
         args = cls._unpack(buf)
-        assert len(args) == 4
+        assert len(args) == 5
         return cls(args[0].hex(), *args[1:])
 
 
 @dataclass
-class FilteredGesture(BaseMessage):
+class DiscreteGesture(BaseMessage):
 
-    pass  # TODO
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
+    type: int       # gesture type (see Gesture enum)
+    state: int      # gesture state (see GestureState enum)
+
+    PACK_FORMAT = '>QBB'
 
 
 @dataclass

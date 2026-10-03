@@ -16,7 +16,7 @@ from .event_proxy import (
     subscribe_events,
     unpack_event_message,
     )
-from .gestures import GestureProcessor
+from .gestures import GestureProcessor, RawGestureAggregator
 from .landmarker import LandmarkDataServer
 from .messages import (
     # FilteredGesture,
@@ -324,10 +324,17 @@ class FilterWorker(ZmqProcMethod):
             fuse_kwargs=fuse_kwargs,
             mixer_kwargs=mixer_kwargs,
             )
+        self._raw_gest_agg = RawGestureAggregator()
 
     def _handle_raw_pos(self, raw_pos, out_socket):
         out_msg = self._raw_pos_agg(raw_pos)
         send_event(out_socket, out_msg)
+
+    def _handle_raw_gest(self, raw_gest, out_socket):
+        out_msg = self._raw_gest_agg(raw_gest)
+        if out_msg:
+            rich.print(out_msg)
+            send_event(out_socket, out_msg)
 
     def run(self, zmq_mgr):
 
@@ -349,7 +356,7 @@ class FilterWorker(ZmqProcMethod):
                         self._handle_raw_pos(msg, inference_out)
 
                     elif isinstance(msg, RawGesture):
-                        pass  # TODO
+                        self._handle_raw_gest(msg, inference_out)
 
 
 class InferenceProcessor:
@@ -362,7 +369,6 @@ class InferenceProcessor:
     def initialize(self):
         self._model = self.load_model()
         self._device = next(self._model.parameters()).device
-        self._gest_proc = GestureProcessor()
 
     def load_model(self):
         """Load model into memory (defaults to GPU if available)."""
@@ -407,13 +413,12 @@ class InferenceProcessor:
         run_ids = run_ids.to(self._device)
 
         # Model inference
-        with torch.no_grad():
-            output = self._model(
-                landmarks=landmarks,
-                blendshapes=blendshapes,
-                transforms=transforms,
-                run_ids=run_ids,
-                )
+        output = self._model(
+            landmarks=landmarks,
+            blendshapes=blendshapes,
+            transforms=transforms,
+            run_ids=run_ids,
+            )
 
         # Return to CPU if needed
         assert isinstance(output, dict)
@@ -486,78 +491,21 @@ class InferenceProcessor:
 
         return msg_arr
 
-    def _output_to_raw_gesture_arr(self, gesture_arr, header):
-        return [
-            RawGesture(
-                camera=header.camera,
-                timestamp=header.timestamp,
-                uid=sig.id,
-                type=sig.type.value,
-                )
-            for sig in gesture_arr
-            ]
-
-    def _get_gestures_from_face_results(self, face_results):
-
-        # Compute facial gestures
-        output_arr = []
-        for header, result in face_results:
-            _, _blendshapes, _transforms = result
-            # TODO: Instead of performing full gesture determination right
-            # here and now, simply extract any relevant signals into a
-            # compressed format to be fully processed downstream. This will
-            # enable possible fusion from multiple cameras, similar to how
-            # position inferencing works.
-            gestures = self._gest_proc(
-                face_blendshapes=_blendshapes,
-                face_transforms=_transforms,
-                timestamp=header.timestamp,
-                )
-            output_arr += self._output_to_raw_gesture_arr(gestures, header)
-
-        return output_arr
-
-    def _get_gestures_from_pose_results(self, pose_results):
-
-        # Compute pose gestures
-        output_arr = []
-        for header, result in pose_results:
-            timestamp = header.timestamp
-            landmarks, _ = result
-            # TODO: Instead of performing full gesture determination right
-            # here and now, simply extract any relevant signals into a
-            # compressed format to be fully processed downstream. This will
-            # enable possible fusion from multiple cameras, similar to how
-            # position inferencing works.
-            gestures = self._gest_proc(
-                pose_landmarks=landmarks,
-                timestamp=timestamp,
-                )
-            output_arr += self._output_to_raw_gesture_arr(gestures, header)
-
-        return output_arr
-
+    @torch.inference_mode()
     def __call__(self, input_arr):
         """
-        Process the given face/pose results and send all final inference
-        messages over the given socket.
+        Process the given face/pose results and return raw positions.
         """
         if not self._model:
             raise RuntimeError('Model not loaded')
         assert isinstance(input_arr, (list, tuple))
 
-        output_arr = []
-
         # Extract and process face results
         face_results = [x for x in input_arr if x[0].is_face_result]
         if face_results:
-            output_arr += self._get_positions_from_face_results(face_results)
-            output_arr += self._get_gestures_from_face_results(face_results)
-
-        # Extract and process pose results
-        pose_results = [x for x in input_arr if x[0].is_pose_result]
-        if pose_results:
-            output_arr += self._get_gestures_from_pose_results(pose_results)
+            output_arr = self._get_positions_from_face_results(face_results)
+        else:
+            output_arr = []
 
         return output_arr
 
@@ -627,7 +575,7 @@ class InferenceWorker(ZmqProcMethod):
             *args,
             model_path=None,
             filter_kwargs=None,
-            processor=None,
+            gesture_kwargs=None,
             **kwargs
             ):
         super().__init__(*args, **kwargs)
@@ -637,7 +585,8 @@ class InferenceWorker(ZmqProcMethod):
                 'Model path not configured; using base model as fallback')
             model_path = get_base_model_path()
 
-        self._processor = processor or InferenceProcessor(model_path)
+        self._inf_proc = InferenceProcessor(model_path)
+        self._gest_proc = GestureProcessor(**(gesture_kwargs or {}))
 
         self._enable_filter = filter_kwargs is not False
         self._filter_kwargs = filter_kwargs or dict()
@@ -666,8 +615,9 @@ class InferenceWorker(ZmqProcMethod):
             if self._enable_filter:
                 self.start_thread(FilterWorker, **self._filter_kwargs)
 
-            # Load pytorch model
-            self._processor.initialize()
+            # Load pytorch models
+            self._inf_proc.initialize()
+            self._gest_proc.initialize()
 
             # For holding incoming face/pose landmark messages for processing
             input_arr = []
@@ -684,8 +634,9 @@ class InferenceWorker(ZmqProcMethod):
                     # Receive and unpack as many landmark messages as available
                     input_arr += get_input()
 
-                    # Process all results as a single batch
-                    output_arr = self._processor(input_arr)
+                    # Process all results (batched where possible)
+                    output_arr = self._inf_proc(input_arr)
+                    output_arr += self._gest_proc(input_arr)
 
                     # Take a quick peak for additional input messages that
                     # may have arrived in the meantime. Overwrite the old
