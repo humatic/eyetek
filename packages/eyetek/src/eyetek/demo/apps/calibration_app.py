@@ -16,7 +16,11 @@ from eyetek.server.dwell import (
     DEFAULT_VEL_SCALE_1,
     DEFAULT_EWMA_ALPHA,
     )
-from eyetek.server.gestures import Gesture, train_on_demand
+from eyetek.server.gestures import (
+    Gesture,
+    EXTRACTOR_CLASSES,
+    train_on_demand,
+    )
 from eyetek.server.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
@@ -46,7 +50,7 @@ GESTURE_MODE_MAP = {
     Gesture.SMIRK_RIGHT: "right",
     }
 
-GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in GESTURE_MODE_MAP.keys()}
+GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in EXTRACTOR_CLASSES.keys()}
 GESTURE_LABELS = sorted(GESTURE_LABEL_MAP.keys())
 DEFAULT_GESTURE = get_gesture_label(Gesture.PUCKER)
 
@@ -287,6 +291,7 @@ class GestureCalibrationApp(GestureRecordingApp):
         assert len(self._cameras) == 1
         cam_uid = self._cameras[0].camera_uid
 
+        # TODO: Trigger training in a way that it can be properly cancelled
         th = threading.Thread(
             target=train_on_demand,
             args=(
