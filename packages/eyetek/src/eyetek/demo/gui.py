@@ -270,13 +270,18 @@ class SelectRecordTypeScreen(LargeButtonNavMixin, BaseScreen):
 
         buttons_widget, self.buttons = self.get_buttons_widget(button_args)
 
+        # Footer
+        footer_layout = self.get_footer_layout()
+
         # Create a main layout to center the white box
         main_layout = QVBoxLayout()
+        main_layout.setSpacing(0)
+        main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addStretch(stretch=1)
         main_layout.addWidget(buttons_widget, alignment=Qt.AlignCenter)
-        main_layout.addStretch(stretch=1)
+        main_layout.addLayout(footer_layout, stretch=1)
+        # main_layout.addStretch(stretch=1)
         self.setLayout(main_layout)
-
 
 class ConfigDialog(QWidget):
 
