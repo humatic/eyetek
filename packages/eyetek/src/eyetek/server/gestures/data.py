@@ -406,7 +406,7 @@ class ExtractBlinkInput(ExtractPuckerInput):
 class ExtractSmileInput(ExtractPuckerInput):
 
     def get_blendshapes_signals(self, blendshapes):
-        return blendshapes[[44, 45]]
+        return blendshapes[:, [44, 45]]
 
 
 EXTRACTOR_CLASSES = {
