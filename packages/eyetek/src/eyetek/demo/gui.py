@@ -43,6 +43,7 @@ from .apps import (
     CycleRecordingApp,
     GestureRecordingApp,
     DwellCalibrationApp,
+    GestureCalibrationApp,
     )
 from .assets import get_asset_path
 # from .model import Finetuner
@@ -183,7 +184,14 @@ class BaseScreen(QWidget):
 
 class LargeButtonNavMixin(BaseScreen):
 
-    def get_buttons_widget(self, button_args):
+    def get_buttons_widget_args(self):
+        raise NotImplementedError
+
+    def get_buttons_widget(self, button_args=None):
+
+        if button_args is None:
+            button_args = self.get_buttons_widget_args()
+
         assert isinstance(button_args, list)
 
         # Create a horizontal layout for the buttons
@@ -207,22 +215,7 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
     def __init__(self, main_window):
         super().__init__(main_window)
 
-        button_args = [
-            (('cursor-move-direction', 'Calibrate'), 'calib_config'),
-            (('alphabet', 'Keyboard'), 'keyboard_config'),
-            (('cursor-double-click-3', 'Test Cursor'), 'cursor_config'),
-            (('grid-artboard', 'Test Grid'), 'grid_config'),
-            (('meeting-camera', 'Record Data'), 'record_config'),
-        ]
-
-        # Exclude buttons if simplified view
-        exclude = []
-        if not self.is_advanced_view:
-            exclude = ['keyboard_config', 'grid_config']
-            button_args = list(
-                filter(lambda tup: tup[1] not in exclude, button_args))
-
-        buttons_widget, self.buttons = self.get_buttons_widget(button_args)
+        buttons_widget, self.buttons = self.get_buttons_widget()
 
         self.alert_text = 'Calibrate to enable all functions'
         self.alert_label = QLabel(self.alert_text)
@@ -240,6 +233,23 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
         main_layout.addStretch(stretch=1)
         self.setLayout(main_layout)
 
+    def get_buttons_widget_args(self):
+        button_args = [
+            (('cursor-move-direction', 'Calibrate'), 'calib_config'),
+            (('alphabet', 'Keyboard'), 'keyboard_config'),
+            (('cursor-double-click-3', 'Test Cursor'), 'cursor_config'),
+            (('grid-artboard', 'Test Grid'), 'grid_config'),
+            (('meeting-camera', 'Record Data'), 'record_config'),
+        ]
+
+        # Exclude buttons if simplified view
+        if not self.is_advanced_view:
+            exclude = ['keyboard_config', 'grid_config']
+            button_args = list(
+                filter(lambda tup: tup[1] not in exclude, button_args))
+
+        return button_args
+
     def auto_disable_buttons(self):
         enable = has_calib_model()
         for screen in ['keyboard_config', 'grid_config', 'cursor_config']:
@@ -250,25 +260,13 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
         self.alert_label.setText(text)
 
 
-class SelectRecordTypeScreen(LargeButtonNavMixin, BaseScreen):
+class BaseSecondaryButtonScreen(LargeButtonNavMixin, BaseScreen):
 
     def __init__(self, main_window):
         super().__init__(main_window)
 
-        button_args = [
-            (('meeting-camera', 'Random'), 'random_record_config'),
-            (('meeting-camera', 'Cycle'), 'cycle_record_config'),
-            (('meeting-camera', 'Gesture'), 'gesture_record_config'),
-        ]
-
-        # Exclude buttons if simplified view
-        exclude = []
-        if not self.is_advanced_view:
-            exclude = ['cycle_record_config']
-            button_args = list(
-                filter(lambda tup: tup[1] not in exclude, button_args))
-
-        buttons_widget, self.buttons = self.get_buttons_widget(button_args)
+        # Big buttons
+        buttons_widget, self.buttons = self.get_buttons_widget()
 
         # Footer
         footer_layout = self.get_footer_layout()
@@ -282,6 +280,38 @@ class SelectRecordTypeScreen(LargeButtonNavMixin, BaseScreen):
         main_layout.addLayout(footer_layout, stretch=1)
         # main_layout.addStretch(stretch=1)
         self.setLayout(main_layout)
+
+
+class SelectRecordTypeScreen(BaseSecondaryButtonScreen):
+
+    def get_buttons_widget_args(self):
+
+        button_args = [
+            (('meeting-camera', 'Random'), 'random_record_config'),
+            (('meeting-camera', 'Cycle'), 'cycle_record_config'),
+            (('meeting-camera', 'Gesture'), 'gesture_record_config'),
+        ]
+
+        # Exclude buttons if simplified view
+        if not self.is_advanced_view:
+            exclude = ['cycle_record_config']
+            button_args = list(
+                filter(lambda tup: tup[1] not in exclude, button_args))
+
+        return button_args
+
+
+class SelectCalibrationTypeScreen(BaseSecondaryButtonScreen):
+
+    def get_buttons_widget_args(self):
+
+        button_args = [
+            (('cursor-move-direction', 'Eyes / Head'), 'dwell_calib_config'),
+            (('cursor-move-direction', 'Gestures'), 'gesture_calib_config'),  # noqa: E501
+        ]
+
+        return button_args
+
 
 class ConfigDialog(QWidget):
 
@@ -929,6 +959,62 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         return layout
 
 
+class GestureCalibrateConfigScreen(BaseRecordConfigScreen):
+
+    def get_settings(self):
+        return dict(
+            repeat=self.repeat.value(),
+            gesture_type=self.gest_select.currentText(),
+            pause_dur=self.pause_dur.value(),
+            gest_dur=self.gest_dur.value(),
+            fullscreen=self._text2bool(self.fullscreen.currentText()),
+            cameras=self.get_camera_info(),
+            )
+
+    def get_app_instance(self):
+        settings = self.get_settings()
+        return GestureCalibrationApp(self.main_window, **settings)
+
+    def get_settings_layout(self, **defaults):
+
+        repeat = QSpinBox()
+        repeat.setRange(1, 99)
+        repeat.setValue(15)
+        self.repeat = repeat
+
+        gest_select = QComboBox()
+        gest_select.addItems(GestureCalibrationApp.GESTURES)
+        gest_select.setCurrentText(GestureCalibrationApp.DEFAULT_GESTURE)
+        self.gest_select = gest_select
+
+        gest_dur = QDoubleSpinBox()
+        gest_dur.setRange(0.1, 60)
+        gest_dur.setSingleStep(0.1)
+        gest_dur.setDecimals(1)
+        gest_dur.setValue(GestureCalibrationApp.DEFAULT_GEST_DUR)
+        self.gest_dur = gest_dur
+
+        pause_dur = QDoubleSpinBox()
+        pause_dur.setRange(0.1, 60)
+        pause_dur.setSingleStep(0.1)
+        pause_dur.setDecimals(1)
+        pause_dur.setValue(GestureCalibrationApp.DEFAULT_PAUSE_DUR)
+        self.pause_dur = pause_dur
+
+        self.fullscreen = _get_fullscreen_combobox()
+
+        layout = QFormLayout()
+        # layout.setFormAlignment(Qt.AlignCenter)
+        layout.addRow('Repeat:', repeat)
+        layout.addRow('Gesture:', gest_select)
+        layout.addRow('Transit time (s):', gest_dur)
+        layout.addRow('Pause time (s):', pause_dur)
+        layout.addRow('Full screen:', self.fullscreen)
+        layout.addRow('Camera:', self.camera_combo)
+
+        return layout
+
+
 class CalibrateProgressScreen(BaseScreen):
 
     progbar_signal = Signal(int)
@@ -1119,8 +1205,14 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self.stacked_widget.addWidget(HomeScreen(self))
         screen_nav.append('home')
 
-        self.stacked_widget.addWidget(DwellCalibrateConfigScreen(self))
+        self.stacked_widget.addWidget(SelectCalibrationTypeScreen(self))
         screen_nav.append('calib_config')
+
+        self.stacked_widget.addWidget(DwellCalibrateConfigScreen(self))
+        screen_nav.append('dwell_calib_config')
+
+        self.stacked_widget.addWidget(GestureCalibrateConfigScreen(self))
+        screen_nav.append('gesture_calib_config')
 
         self.stacked_widget.addWidget(KeyboardConfigScreen(self))
         screen_nav.append('keyboard_config')

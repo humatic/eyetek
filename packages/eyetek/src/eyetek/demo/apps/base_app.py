@@ -230,6 +230,7 @@ class BaseApp(QObject):
                 adaptive_thresh=smoothing,
                 ),
             )
+        self._gesture_kwargs = dict()
 
     @property
     def bridge(self):
@@ -246,11 +247,11 @@ class BaseApp(QObject):
         kwargs = dict(
             # Note: these kwargs are passed directly to ServerInstance
             cameras=self._cameras,
-            landmark_kwargs=self._landmark_kwargs,  # passed to LandmarkWorker
-            inference_kwargs=dict(                  # passed to InferenceWorker
+            landmark_kwargs=self._landmark_kwargs,    # to LandmarkWorker
+            inference_kwargs=dict(                    # to InferenceWorker
                 model_path=self._model_path,
-                filter_kwargs=self._filter_kwargs,  # passed to FilterWorker
-                # processor=None,
+                filter_kwargs=self._filter_kwargs,    # to FilterWorker
+                gesture_kwargs=self._gesture_kwargs,  # to GestureProcessor
                 ),
             # broadcast_video=False,
             # plugins=None,

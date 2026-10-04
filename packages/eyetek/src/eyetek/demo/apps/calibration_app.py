@@ -3,9 +3,10 @@ import numpy as np
 import os
 import rich
 import shutil
+import threading
 import time
 
-from eyetek.common.system import get_calib_dir
+from eyetek.common.system import get_calib_dir, get_gesture_dir
 from eyetek.server.assets import get_base_model_path
 from eyetek.server.dwell import (
     DEFAULT_DWELL_TIME,
@@ -15,14 +16,39 @@ from eyetek.server.dwell import (
     DEFAULT_VEL_SCALE_1,
     DEFAULT_EWMA_ALPHA,
     )
+from eyetek.server.gestures import Gesture, train_on_demand
 from eyetek.server.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
 from .common import DwellTargetArtist
-from .recording_app import BaseRecordingApp
-
+from .recording_app import BaseRecordingApp, GestureRecordingApp
+from .grid_app import get_gesture_label
 
 logger = logging.getLogger(__name__)
+
+
+GESTURE_MODE_MAP = {
+    Gesture.SHOULDER_UP_LEFT: "up",
+    Gesture.SHOULDER_UP_RIGHT: "up",
+    Gesture.SHOULDER_UP_BOTH: "up",
+    Gesture.HEAD_TILT_LEFT: "left",
+    Gesture.HEAD_TILT_RIGHT: "right",
+    # Gesture.HEAD_TILT_EITHER: "",
+    Gesture.BROWS_UP: "up",
+    Gesture.BROWS_DOWN: "down",
+    Gesture.BLINK_LEFT: "down",
+    Gesture.BLINK_RIGHT: "down",
+    # Gesture.BLINK_EITHER: "",
+    Gesture.BLINK_BOTH: "down",
+    Gesture.PUCKER: "up",
+    Gesture.SMILE: "up",
+    Gesture.SMIRK_LEFT: "left",
+    Gesture.SMIRK_RIGHT: "right",
+    }
+
+GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in GESTURE_MODE_MAP.keys()}
+GESTURE_LABELS = sorted(GESTURE_LABEL_MAP.keys())
+DEFAULT_GESTURE = get_gesture_label(Gesture.PUCKER)
 
 
 class DwellCalibrationApp(BaseRecordingApp):
@@ -212,3 +238,67 @@ class DwellCalibrationApp(BaseRecordingApp):
             )
         rich.print('[bold]Calibration settings:[/bold]', kwargs)
         self.bridge.start_calibrate.emit(kwargs, [])
+
+
+class GestureCalibrationApp(GestureRecordingApp):
+
+    DEFAULT_PAUSE_DUR = 2
+    DEFAULT_GEST_DUR = 1
+
+    GESTURES = GESTURE_LABELS
+    GESTURE_LABEL_MAP = GESTURE_LABEL_MAP
+    DEFAULT_GESTURE = DEFAULT_GESTURE
+    GESTURE_MODE_MAP = GESTURE_MODE_MAP
+
+    def __init__(self, *args, gesture_type=None, **kwargs):
+        self.gesture_type = self.GESTURE_LABEL_MAP[gesture_type]
+        kwargs["gesture_mode"] = self.GESTURE_MODE_MAP[self.gesture_type]
+        super().__init__(*args, **kwargs)
+
+        self.settings_dict.update(
+            gesture_type=self.gesture_type.name,
+            )
+
+    def finalize(self):
+
+        # Wait for recorder to finish
+        self.wait_until_recorder_done()
+
+        # Open a file dialog
+        out_path = self.get_record_path()
+
+        # Move output results to gesture calibration directory
+        gesture_dir = get_gesture_dir()
+        try:
+            shutil.move(out_path, gesture_dir)
+        except OSError as e:
+            logger.error(e)
+
+        data_path = os.path.join(gesture_dir, os.path.basename(out_path))
+        assert os.path.isdir(data_path)
+
+        # Go to progress screen and start progress listener
+        prog_queue = self.main_window.start_calib_progress()
+
+        def progress(step, total):
+            # print(step+1, total)
+            prog_queue.put_nowait((step, total))
+
+        assert len(self._cameras) == 1
+        cam_uid = self._cameras[0].camera_uid
+
+        th = threading.Thread(
+            target=train_on_demand,
+            args=(
+                data_path,
+                gesture_dir,
+                cam_uid,
+                self.gesture_type,
+                ),
+            kwargs=dict(
+                progress=progress,
+                verbose=False,
+                ),
+            daemon=True,
+            )
+        th.start()
