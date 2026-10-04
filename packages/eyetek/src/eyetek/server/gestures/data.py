@@ -182,6 +182,35 @@ def get_camera_data(raw_data: RawData, cam_uid=None):
     return cam_uid, cam_data
 
 
+def as_numpy(values) -> np.ndarray:
+    """Detach tensor inputs before shared NumPy signal preprocessing."""
+    if isinstance(values, torch.Tensor):
+        values = values.detach().cpu().numpy()
+    values = np.asarray(values)
+    return values
+
+
+def validate_face_blendshapes(x):
+    x = as_numpy(x)
+    if x.ndim != 2 or x.shape[1:] != (52,):
+        raise ValueError(f"Invalid face_blendshapes shape: {x.shape}")
+    return x
+
+
+def validate_face_transforms(x):
+    x = as_numpy(x)
+    if x.ndim != 3 or x.shape[1:] != (4, 4):
+        raise ValueError(f"Invalid face_transforms shape: {x.shape}")
+    return x
+
+
+def validate_pose_landmarks(x):
+    x = as_numpy(x)
+    if x.ndim != 3 or x.shape[1:] != (33, 3):
+        raise ValueError(f"Invalid pose_landmarks shape: {x.shape}")
+    return x
+
+
 class BaseExtractInput:
     """Share signal preprocessing between recordings and live inference.
 
@@ -191,7 +220,7 @@ class BaseExtractInput:
     required stream is absent. A single live frame has one sample.
 
     Subclasses implement ``extract_live`` and adapt recording streams in
-    ``extract_signal`` by calling that same method. Target alignment and
+    ``extract_from_cam_data`` by calling that same method. Target alignment and
     phase correction belong only to the recording path.
     """
 
@@ -230,7 +259,10 @@ class BaseExtractInput:
         targ = self.extract_target(raw_data)
 
         # Extract inputs from landmark data
-        input_ts, input_sig = self.extract_signal(cam_data)
+        input_ts, input_sig = self.extract_from_cam_data(cam_data)
+        assert len(input_ts) == len(input_sig)
+        assert input_ts.ndim == 1
+        assert input_sig.ndim == 2
 
         # Find data indices that align targets with signal such
         # all data shares a common set of timestamps
@@ -271,67 +303,52 @@ class BaseExtractInput:
             targ = get_activation_target(raw_data)
         return targ
 
-    def extract_signal(self, cam_data):
+    def extract_from_cam_data(self, cam_data):
         """Return recording timestamps and signals using live preprocessing."""
         raise NotImplementedError
 
     def extract_live(
         self,
-        pose_landmarks=None,
         face_blendshapes=None,
         face_transforms=None,
+        pose_landmarks=None,
         timestamp=None,
-    ) -> np.ndarray | None:
-        """Extract live features without targets or recording alignment.
-
-        Inputs may be NumPy arrays or torch tensors. Accept a single frame
-        or a batch; return None only when a required input is missing.
-        Timestamp is available for subclasses that need temporal features.
-        """
+    ):
         raise NotImplementedError
 
-    @staticmethod
-    def as_numpy(values) -> np.ndarray:
-        """Detach tensor inputs before shared NumPy signal preprocessing."""
-        if isinstance(values, torch.Tensor):
-            values = values.detach().cpu().numpy()
-        return np.asarray(values)
+
+class BaseExtractFaceInput(BaseExtractInput):
+
+    def extract_from_cam_data(self, cam_data):
+        ts_arr = cam_data["face_ts"]
+        signals = self.extract_live(
+            face_blendshapes=cam_data["face_blendshapes"],
+            face_transforms=cam_data["face_transforms"],
+            timestamp=ts_arr,
+            )
+        return ts_arr, signals
 
 
-class ExtractShoulderInput(BaseExtractInput):
-    """Shoulder coordinates relative to body and face anchors."""
+class BaseExtractPoseInput(BaseExtractInput):
 
-    def extract_signal(self, cam_data):
-        # Training and inference must use identical channel order and signs.
+    def extract_from_cam_data(self, cam_data):
+        ts_arr = cam_data["pose_ts"]
         signals = self.extract_live(
             pose_landmarks=cam_data["pose_landmarks"],
-            timestamp=cam_data["pose_ts"],
-        )
-        return cam_data["pose_ts"], signals
+            timestamp=ts_arr,
+            )
+        return ts_arr, signals
 
-    def extract_live(
-        self,
-        pose_landmarks=None,
-        face_blendshapes=None,
-        face_transforms=None,
-        timestamp=None,
-    ) -> np.ndarray | None:
+
+class ExtractShoulderInput(BaseExtractPoseInput):
+    """Shoulder coordinates relative to body and face anchors."""
+
+    def extract_live(self, pose_landmarks=None, **kwargs):
+
         if pose_landmarks is None:
             return None
 
-        # Add a batch axis for live frames; preserve it for recorded streams.
-        landmarks = self.as_numpy(pose_landmarks)
-        if landmarks.ndim == 2:
-            landmarks = landmarks[None, ...]
-        if (
-            landmarks.ndim != 3
-            or landmarks.shape[1] < 13
-            or landmarks.shape[2] != 3
-        ):
-            raise ValueError(
-                "pose_landmarks must have shape (landmarks, 3) or "
-                "(samples, landmarks, 3), with at least 13 landmarks"
-            )
+        landmarks = validate_pose_landmarks(pose_landmarks)
 
         # Relative positions remove global translation while retaining each
         # shoulder's movement against both the body and face reference points
@@ -344,10 +361,71 @@ class ExtractShoulderInput(BaseExtractInput):
         return signals
 
 
+class ExtractHeadTiltInput(BaseExtractFaceInput):
+
+    def extract_live(self, face_transforms=None, **kwargs):
+        if face_transforms is None:
+            return None
+        transforms = validate_face_transforms(face_transforms)
+
+        # Compute left/right head tilt
+        theta = np.arctan2(transforms[:, 1, 0], transforms[:, 0, 0])
+        # theta = np.rad2deg(theta)
+        signals = theta[:, None]
+
+        return signals
+
+
+class ExtractPuckerInput(BaseExtractFaceInput):
+
+    def extract_live(self, face_blendshapes=None, **kwargs):
+        if face_blendshapes is None:
+            return None
+        blendshapes = validate_face_blendshapes(face_blendshapes)
+        return self.get_blendshapes_signals(blendshapes)
+
+    def get_blendshapes_signals(self, blendshapes):
+        return blendshapes[:, [38]]
+
+
+class ExtractBrowsInput(ExtractPuckerInput):
+
+    def get_blendshapes_signals(self, blendshapes):
+        return blendshapes[:, [1, 2, 3, 4, 5]]
+
+
+class ExtractBlinkInput(ExtractPuckerInput):
+
+    def get_blendshapes_signals(self, blendshapes):
+        signals = blendshapes[:, [9, 10]]
+        diff = signals[:, [0]] - signals[:, [1]]
+        signals = np.concatenate([signals, diff], axis=1)
+        return signals
+
+
+class ExtractSmileInput(ExtractPuckerInput):
+
+    def get_blendshapes_signals(self, blendshapes):
+        return blendshapes[[44, 45]]
+
+
 EXTRACTOR_CLASSES = {
     Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput,
     Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput,
     Gesture.SHOULDER_UP_BOTH: ExtractShoulderInput,
+    Gesture.HEAD_TILT_LEFT: ExtractHeadTiltInput,
+    Gesture.HEAD_TILT_RIGHT: ExtractHeadTiltInput,
+    # Gesture.HEAD_TILT_EITHER: ,
+    Gesture.BROWS_UP: ExtractBrowsInput,
+    Gesture.BROWS_DOWN: ExtractBrowsInput,
+    Gesture.BLINK_LEFT: ExtractBlinkInput,
+    Gesture.BLINK_RIGHT: ExtractBlinkInput,
+    # Gesture.BLINK_EITHER: ,
+    Gesture.BLINK_BOTH: ExtractBlinkInput,
+    Gesture.PUCKER: ExtractPuckerInput,
+    Gesture.SMILE: ExtractSmileInput,
+    Gesture.SMIRK_LEFT: ExtractSmileInput,
+    Gesture.SMIRK_RIGHT: ExtractSmileInput,
     }
 
 
