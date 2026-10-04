@@ -209,6 +209,17 @@ class GestureAccumulator:
         self._value = 0
 
 
+EITHER_HEAD_TILT_MESSAGE_TYPES = {
+    Gesture.HEAD_TILT_LEFT.value,
+    Gesture.HEAD_TILT_RIGHT.value,
+    }
+
+EITHER_BLINK_MESSAGE_TYPES = {
+    Gesture.BLINK_LEFT.value,
+    Gesture.BLINK_RIGHT.value,
+    }
+
+
 class RawGestureAggregator:
 
     """
@@ -276,10 +287,17 @@ class RawGestureAggregator:
 
         return msg
 
+    @staticmethod
+    def try_create_either_message(msg):
 
-def _test():
-    RawGestureAggregator()
+        new_msg = None
 
+        if msg.type in EITHER_HEAD_TILT_MESSAGE_TYPES:
+            new_msg = DiscreteGesture(*msg)  # copy
+            new_msg.type = Gesture.HEAD_TILT_EITHER.value
 
-if __name__ == '__main__':
-    _test()
+        elif msg.type in EITHER_BLINK_MESSAGE_TYPES:
+            new_msg = DiscreteGesture(*msg)  # copy
+            new_msg.type = Gesture.BLINK_EITHER.value
+
+        return new_msg
