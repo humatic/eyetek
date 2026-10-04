@@ -333,7 +333,6 @@ class FilterWorker(ZmqProcMethod):
     def _handle_raw_gest(self, raw_gest, out_socket):
         out_msg = self._raw_gest_agg(raw_gest)
         if out_msg:
-            rich.print(out_msg)
             send_event(out_socket, out_msg)
 
     def run(self, zmq_mgr):

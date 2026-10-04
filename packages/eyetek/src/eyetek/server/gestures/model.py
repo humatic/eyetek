@@ -516,6 +516,7 @@ def fit(
     target_balance_power: float | None = 0.5,
     target_balance_bins: int = 32,
     target_balance_max_weight: float = 10.0,
+    progress=None,
     verbose: bool = True,
 ) -> list[dict[str, float]]:
     """Train with NLL and optional inverse-target-density balancing.
@@ -579,12 +580,21 @@ def fit(
         if test:
             record["test"] = test["nll"]
         history.append(record)
+        if progress:
+            progress(epoch, epochs)
         if verbose and (epoch == 0 or (epoch + 1) % max(1, epochs // 10) == 0):
             print(record)
     return history
 
 
-def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
+def train_on_demand(
+        data_paths,
+        out_model_path,
+        cam_uid,
+        gesture,
+        progress=None,
+        verbose=True,
+        ):
 
     if isinstance(gesture, Gesture):
         gesture = gesture.name
@@ -609,7 +619,8 @@ def train_on_demand(data_paths, out_model_path, cam_uid, gesture):
         target_balance_power=0.5,
         target_balance_bins=32,
         target_balance_max_weight=10.0,
-        verbose=True,
+        progress=progress,
+        verbose=verbose,
         )
     result = evaluate(model, x, y)
     err = result["mae"]
