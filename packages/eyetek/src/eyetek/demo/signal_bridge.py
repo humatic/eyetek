@@ -1,4 +1,4 @@
-import rich
+import rich  # noqa: F401
 
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 

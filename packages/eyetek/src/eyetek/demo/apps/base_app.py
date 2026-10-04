@@ -9,7 +9,7 @@ from PySide6.QtGui import QPainter
 
 from eyetek.server.camera import CameraInfo
 from eyetek.server.dwell import DwellAccumulator
-from eyetek.server.messages import FilteredPosition
+from eyetek.server.messages import FilteredPosition, DiscreteGesture
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
 
@@ -290,6 +290,9 @@ class BaseApp(QObject):
         elif now - self._pos_recency > self._max_recency:
             # Clear position if now stale
             self._latest_pred.update(pos=None)
+
+        if isinstance(msg, DiscreteGesture):
+            self._latest_pred.update(gest=msg)
 
         # # Compute gestures
         # gestures = gest_proc(

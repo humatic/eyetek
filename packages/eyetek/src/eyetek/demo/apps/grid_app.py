@@ -149,7 +149,6 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
             fit_mode=DEFAULT_FIT_MODE,
             **kwargs
             ):
-        kwargs['cam_kwargs'] = dict(face=True, pose=True)
         super().__init__(*args, **kwargs)
 
         self.select_mode = select_mode
@@ -183,16 +182,17 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
         self.selected = set()
         self._last_signal = None
 
-    def try_select(self, gestures):
+    def try_select(self, gesture_msg):
 
         # Find first active gesture that matches the selection mode
         select_mode = SELECT_MODES_MAP[self.select_mode]
-        signal = next((x for x in gestures if x.type == select_mode), None)
+        if gesture_msg.type == select_mode.value:
 
-        if signal and signal != self._last_signal:
-            # Brand new signal; return true
-            self._last_signal = signal
-            return True
+            if gesture_msg != self._last_signal and gesture_msg.state == 1:
+
+                # Brand new signal; return true
+                self._last_signal = gesture_msg
+                return True
 
         # Either no signal or signal already relayed; do nothing
         return False
@@ -222,14 +222,10 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
             return
 
         pred = self.get_latest_pred()
-        curs_pos = self.pred_to_curs(pred, widget)
-        if not curs_pos:
+        curs_pos = self.pred_to_curs(pred, widget)  # could be None
+        if curs_pos is None:
             return
-        face_gest = pred.get('face_gest', None) or []
-        pose_gest = pred.get('pose_gest', None) or []
-        gestures = face_gest + pose_gest
-        # if gestures:
-        #     print([x.type.name for x in gestures])
+        gesture = pred.get('gest', None)
 
         # Calculate best scaling to accommodate grid
         W, H = widget.width(), widget.height()
@@ -253,7 +249,7 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
             self.track_dwell(loc_idx)
 
             # Test for a gesture selection
-            if gestures and self.try_select(gestures):
+            if gesture and self.try_select(gesture):
 
                 # Given that the gesture can throw off the current tracking
                 # position, it's better to track recent positions and look
