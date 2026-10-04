@@ -594,13 +594,6 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         kwargs.update(
             rows=2,
             cols=3,
-            cam_kwargs=dict(
-                face=True,
-                pose=True,
-                video_out_path=(
-                    os.path.expanduser('~/camera.avi')
-                    if save_video else None),
-                ),
             )
         super().__init__(*args, **kwargs)
         self.gestures = validate_gestures(gestures)
@@ -650,16 +643,16 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
                 self.cluster_map[(ix, iy)] = self.clusters[k]
                 k += 1
 
-    def try_select(self, gestures):
+    def try_select(self, gesture_msg):
 
-        # Find first active gesture that matches one of the selection modes
-        # select_mode = SELECT_MODES_MAP[self.select_mode]
-        signal = next((x for x in gestures if x.type in self.gestures), None)
+        gesture = Gesture(gesture_msg.type)
+        if gesture in self.gestures:
 
-        if signal and signal != self._last_signal:
-            # Brand new signal; return true
-            self._last_signal = signal
-            return signal.type
+            if gesture_msg != self._last_signal and gesture_msg.state == 1:
+
+                # Brand new signal; return true
+                self._last_signal = gesture_msg
+                return gesture
 
         # Either no signal or signal already relayed; do nothing
         return None
@@ -677,11 +670,9 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         # Get latest cursor and gesture predictions
         pred = self.get_latest_pred()
         curs_pos = self.pred_to_curs(pred, widget)
-        if not curs_pos:
+        if curs_pos is None:
             return
-        face_gest = pred.get('face_gest', None) or []
-        pose_gest = pred.get('pose_gest', None) or []
-        gestures = face_gest + pose_gest
+        gesture = pred.get('gest', None) or []
 
         # Track start time
         if not self._start_time:
@@ -689,7 +680,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
 
         # Disallow gesture selections initially for short time
         if time.perf_counter() - self._start_time < 0.8:
-            gestures = []
+            gesture = None
 
         # Dims of main activity area
         W, H = widget.width(), widget.height()
@@ -719,7 +710,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
             self.track_dwell(curs_idx)
 
             # Test for a gesture selection
-            active_gest = self.try_select(gestures) if gestures else None
+            active_gest = self.try_select(gesture) if gesture else None
             if active_gest:
 
                 # Given that the gesture can throw off the current tracking
