@@ -35,6 +35,10 @@ GESTURE_ICONS = {
     Gesture.BLINK_EITHER: 'gest-blink-left.png',
     Gesture.BROWS_DOWN: 'gest-brows-down.png',
     Gesture.BROWS_UP: 'gest-brows-up.png',
+    Gesture.HEAD_TURN_LEFT: 'gest-head-tilt-left.png',  # TODO
+    Gesture.HEAD_TURN_RIGHT: 'gest-head-tilt-right.png',  # TODO
+    Gesture.HEAD_NOD_UP: 'gest-head-tilt-left.png',  # TODO
+    Gesture.HEAD_NOD_DOWN: 'gest-head-tilt-right.png',  # TODO
     Gesture.HEAD_TILT_LEFT: 'gest-head-tilt-left.png',
     Gesture.HEAD_TILT_RIGHT: 'gest-head-tilt-right.png',
     Gesture.HEAD_TILT_EITHER: 'gest-head-tilt-right.png',
