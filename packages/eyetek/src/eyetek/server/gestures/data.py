@@ -366,12 +366,41 @@ class ExtractHeadTiltInput(BaseExtractFaceInput):
     def extract_live(self, face_transforms=None, **kwargs):
         if face_transforms is None:
             return None
-        transforms = validate_face_transforms(face_transforms)
+        T = validate_face_transforms(face_transforms)
 
-        # Compute left/right head tilt
-        theta = np.arctan2(transforms[:, 1, 0], transforms[:, 0, 0])
-        # theta = np.rad2deg(theta)
-        signals = theta[:, None]
+        # Tilt towards sholders
+        roll = np.arctan2(T[:, 1, 0], T[:, 0, 0])
+        signals = roll[:, None]
+
+        return signals
+
+
+class ExtractHeadTurnInput(BaseExtractFaceInput):
+
+    def extract_live(self, face_transforms=None, **kwargs):
+        if face_transforms is None:
+            return None
+        T = validate_face_transforms(face_transforms)
+
+        # Turn left/right
+        yaw = np.arctan2(
+            -T[:, 2, 0],
+            np.sqrt(T[:, 2, 1]**2 + T[:, 2, 2]**2))
+        signals = yaw[:, None]
+
+        return signals
+
+
+class ExtractHeadNodInput(BaseExtractFaceInput):
+
+    def extract_live(self, face_transforms=None, **kwargs):
+        if face_transforms is None:
+            return None
+        T = validate_face_transforms(face_transforms)
+
+        # Look up/down
+        pitch = np.arctan2(T[:, 2, 1], T[:, 2, 2])
+        signals = pitch[:, None]
 
         return signals
 
@@ -416,6 +445,10 @@ EXTRACTOR_CLASSES = {
     Gesture.HEAD_TILT_LEFT: ExtractHeadTiltInput,
     Gesture.HEAD_TILT_RIGHT: ExtractHeadTiltInput,
     # Gesture.HEAD_TILT_EITHER: ,
+    Gesture.HEAD_TURN_LEFT: ExtractHeadTurnInput,
+    Gesture.HEAD_TURN_RIGHT: ExtractHeadTurnInput,
+    Gesture.HEAD_NOD_UP: ExtractHeadNodInput,
+    Gesture.HEAD_NOD_DOWN: ExtractHeadNodInput,
     Gesture.BROWS_UP: ExtractBrowsInput,
     Gesture.BROWS_DOWN: ExtractBrowsInput,
     Gesture.BLINK_LEFT: ExtractBlinkInput,
