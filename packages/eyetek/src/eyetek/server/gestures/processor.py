@@ -24,8 +24,7 @@ class GestureProcessor:
 
     def __init__(self, model_paths=None):
         self._model_paths = model_paths
-        self._models = None  # lazy load
-        self._extractors = None
+        self._models = {}  # lazy load
 
     def initialize(self):
 
@@ -144,7 +143,7 @@ class GestureProcessor:
         messages over the given socket.
         """
         if not self._models:
-            raise RuntimeError('Models not loaded')
+            logger.warning("Zero gesture models loaded")
         assert isinstance(input_arr, (list, tuple))
 
         # Drop inputs for which there are no camera models
