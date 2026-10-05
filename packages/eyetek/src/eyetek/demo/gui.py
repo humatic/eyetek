@@ -243,10 +243,10 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
         ]
 
         # Exclude buttons if simplified view
-        if not self.is_advanced_view:
-            exclude = ['keyboard_config', 'grid_config']
-            button_args = list(
-                filter(lambda tup: tup[1] not in exclude, button_args))
+        # if not self.is_advanced_view:
+        #     exclude = ['keyboard_config', 'grid_config']
+        #     button_args = list(
+        #         filter(lambda tup: tup[1] not in exclude, button_args))
 
         return button_args
 
@@ -293,10 +293,10 @@ class SelectRecordTypeScreen(BaseSecondaryButtonScreen):
         ]
 
         # Exclude buttons if simplified view
-        if not self.is_advanced_view:
-            exclude = ['cycle_record_config']
-            button_args = list(
-                filter(lambda tup: tup[1] not in exclude, button_args))
+        # if not self.is_advanced_view:
+        #     exclude = ['cycle_record_config']
+        #     button_args = list(
+        #         filter(lambda tup: tup[1] not in exclude, button_args))
 
         return button_args
 
