@@ -52,20 +52,19 @@ class GestureProcessor:
                 continue
             signals = torch.from_numpy(signals).to(device)
             assert signals.dtype == torch.float32
-            mean, var_ = model(signals, clamp_mean=True)
-            mean = mean.tolist()  # also moved to cpu
-            var_ = var_.tolist()  # also moved to cpu
-            assert len(header_arr) == len(mean) == len(var_)
+            output = model(signals)  # in [0, 1] by construction
+            output = output.tolist()  # also moved to cpu
+            assert len(header_arr) == len(output)
             msg_arr += [
                 RawGesture(
                     camera=cam_uid,
                     timestamp=h.timestamp,
                     type=gesture,
                     signal=x[0],
-                    variance=v[0],
+                    variance=0.0,  # model no longer estimates variance
                     # uid=sig.id,
                     )
-                for h, x, v in zip(header_arr, mean, var_)]
+                for h, x in zip(header_arr, output)]
 
         return msg_arr
 
