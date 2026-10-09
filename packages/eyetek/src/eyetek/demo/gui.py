@@ -868,14 +868,24 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         return 'Configure Calibration'
 
     def get_settings(self):
+        if self.is_advanced_view:
+            dwell_kwargs = dict(
+                dwell_time=self.dwell_time.value(),
+                act_thresh=self.act_thresh.value(),
+                window_dur=self.window_dur.value(),
+                vel_scale_0=self.vel_scale_0.value(),
+                vel_scale_1=self.vel_scale_1.value(),
+                ewma_alpha=self.ewma_alpha.value(),
+                )
+            reset_time = self.reset_time.value()
+        else:
+            preset_id = self.dwell_preset.currentIndex()
+            preset = DwellCalibrationApp.DWELL_PRESETS[preset_id]
+            dwell_kwargs = dict(preset['dwell_kwargs'])
+            reset_time = DwellCalibrationApp.DEFAULT_RESET_TIME
         return dict(
-            dwell_time=self.dwell_time.value(),
-            act_thresh=self.act_thresh.value(),
-            window_dur=self.window_dur.value(),
-            vel_scale_0=self.vel_scale_0.value(),
-            vel_scale_1=self.vel_scale_1.value(),
-            ewma_alpha=self.ewma_alpha.value(),
-            reset_time=self.reset_time.value(),
+            **dwell_kwargs,
+            reset_time=reset_time,
             repeat=self.repeat.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
@@ -891,6 +901,24 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         repeat.setRange(1, 99)
         repeat.setValue(DwellCalibrationApp.DEFAULT_REPEAT)
         self.repeat = repeat
+
+        self.fullscreen = _get_fullscreen_combobox()
+
+        if not self.is_advanced_view:
+            dwell_preset = QComboBox()
+            dwell_preset.addItems(
+                [x['label'] for x in DwellCalibrationApp.DWELL_PRESETS])
+            dwell_preset.setCurrentIndex(
+                DwellCalibrationApp.DWELL_PRESETS_DEFAULT_INDEX)
+            self.dwell_preset = dwell_preset
+
+            layout = QFormLayout()
+            layout.addRow('Repeat:', repeat)
+            layout.addRow('Dwell sensitivity:', dwell_preset)
+            layout.addRow('Full screen:', self.fullscreen)
+            layout.addRow('Camera:', self.camera_combo)
+
+            return layout
 
         dwell_time = QDoubleSpinBox()
         dwell_time.setRange(0.01, 99)
@@ -940,8 +968,6 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         ewma_alpha.setDecimals(2)
         ewma_alpha.setValue(DwellCalibrationApp.DEFAULT_EWMA_ALPHA)
         self.ewma_alpha = ewma_alpha
-
-        self.fullscreen = _get_fullscreen_combobox()
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)

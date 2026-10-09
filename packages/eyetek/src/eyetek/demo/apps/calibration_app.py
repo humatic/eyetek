@@ -15,6 +15,8 @@ from eyetek.server.dwell import (
     DEFAULT_VEL_SCALE_0,
     DEFAULT_VEL_SCALE_1,
     DEFAULT_EWMA_ALPHA,
+    DWELL_PRESETS,
+    DWELL_PRESETS_DEFAULT_INDEX,
     )
 from eyetek.server.gestures import (
     Gesture,
@@ -68,6 +70,9 @@ class DwellCalibrationApp(BaseRecordingApp):
     DEFAULT_VEL_SCALE_1 = DEFAULT_VEL_SCALE_1
     DEFAULT_EWMA_ALPHA = DEFAULT_EWMA_ALPHA
 
+    DWELL_PRESETS = DWELL_PRESETS
+    DWELL_PRESETS_DEFAULT_INDEX = DWELL_PRESETS_DEFAULT_INDEX
+
     DEFAULT_RESET_TIME = 0.5
     DEFAULT_REPEAT = 1
 
@@ -107,6 +112,9 @@ class DwellCalibrationApp(BaseRecordingApp):
 
         # Disable smoothing during inferencing
         kwargs['smoothing'] = False
+
+        # Disable inferencing of existing gesture models
+        kwargs["enable_gestures"] = False
 
         super().__init__(*args, **kwargs)
 
