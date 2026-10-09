@@ -144,6 +144,33 @@ def apply_phase_shift(X, k):
     return Y
 
 
+def hampel_filter(x, half_window, n_sigmas=3.0):
+    """
+    Replace short spikes with the local median (Hampel identifier).
+
+    A sample is an outlier when it deviates from the median of its
+    ``2 * half_window + 1`` neighbors by more than ``n_sigmas`` local robust
+    standard deviations (scaled MAD). Features lasting longer than about
+    ``half_window`` samples move the median with them and are left intact;
+    shorter spikes are replaced. Returns the filtered signal and outlier mask.
+    """
+    assert x.ndim == 2
+    if half_window < 1:
+        return x, np.zeros(x.shape, dtype=bool)
+
+    # Rolling windows along time, with edge padding to keep the length
+    padded = np.pad(x, ((half_window, half_window), (0, 0)), mode='edge')
+    windows = np.lib.stride_tricks.sliding_window_view(
+        padded, 2 * half_window + 1, axis=0)  # (time, channels, window)
+    median = np.median(windows, axis=-1)
+    mad = 1.4826 * np.median(np.abs(windows - median[..., None]), axis=-1)
+
+    # In flat regions MAD is near zero, so sensor noise is also replaced by
+    # the local median; that is harmless smoothing
+    outliers = np.abs(x - median) > n_sigmas * mad
+    return np.where(outliers, median, x), outliers
+
+
 def align_phase(ts, sig, targ, info):
     """
     Both signal and targets expected to be normalized.
@@ -222,10 +249,24 @@ class BaseExtractInput:
     Subclasses implement ``extract_live`` and adapt recording streams in
     ``extract_from_cam_data`` by calling that same method. Target alignment and
     phase correction belong only to the recording path.
+
+    Recorded signals are despiked with :func:`hampel_filter` before alignment
+    and training. ``despike_seconds`` is the filter's half-window: spikes
+    shorter than about this are removed. Set it to None to disable.
     """
+
+    despike_seconds: float | None = 0.2
+    despike_sigmas: float = 3.0
 
     def __init__(self, cam_uid: str | None = None):
         self._cam_uid = cam_uid
+
+    def despike(self, ts, sig):
+        """Remove short outlier spikes from a recorded signal (training only)."""
+        if not self.despike_seconds:
+            return sig
+        half_window = int(round(self.despike_seconds * estimate_fps(ts)))
+        return hampel_filter(sig, half_window, self.despike_sigmas)[0]
 
     def _validate_raw_data(self, raw_data):
 
@@ -263,6 +304,10 @@ class BaseExtractInput:
         assert len(input_ts) == len(input_sig)
         assert input_ts.ndim == 1
         assert input_sig.ndim == 2
+
+        # Remove tracking glitches before they skew phase alignment or the
+        # model's input scaling. Live inference sees raw signals.
+        input_sig = self.despike(input_ts, input_sig)
 
         # Find data indices that align targets with signal such
         # all data shares a common set of timestamps

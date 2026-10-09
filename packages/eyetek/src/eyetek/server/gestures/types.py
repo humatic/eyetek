@@ -4,6 +4,7 @@ from enum import Enum
 __all__ = [
     "Gesture",
     "GestureState",
+    "as_gesture",
     ]
 
 
@@ -31,7 +32,22 @@ class Gesture(Enum):
     SMIRK_RIGHT = 20
 
 
+HEAD_TILT_EITHER_DEPENDS = [Gesture.HEAD_TILT_LEFT, Gesture.HEAD_TILT_RIGHT]
+BLINK_EITHER_DEPENDS = [Gesture.BLINK_LEFT, Gesture.BLINK_RIGHT]
+
+
 class GestureState(Enum):
 
     INACTIVE = 0
     ACTIVE = 1
+
+
+def as_gesture(x):
+    """Return the corresponding Gesture object given a name or value."""
+    if isinstance(x, Gesture):
+        return x
+    if isinstance(x, int):
+        return Gesture(x)
+    if isinstance(x, str):
+        return Gesture[x]
+    raise TypeError("Unrecognized Gesture type: %s" % type(x))

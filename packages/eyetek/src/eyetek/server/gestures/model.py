@@ -2,14 +2,15 @@
 
 Targets are sharp pulses while the human imitation is a wider, time-shifted
 plateau. Pointwise losses (MSE, Gaussian NLL) learn ``E[y|x]`` and therefore
-shrink the peak and invent curvature to absorb timing error. Instead:
+shrink the peak. Instead:
 
-1. The output range is guaranteed by construction: inputs are normalized to
-   [0, 1] by :class:`RunningRange`, mapped through per-channel monotone
-   splines with ``f(0) = 0`` and ``f(1) = 1`` (:class:`MonotoneMap`), and
-   fused with a convex (softmax) combination.
-2. Training uses a timing-tolerant loss: MSE between the sorted predictions
-   and the sorted targets (see :func:`sorted_mse`).
+1. The output is bounded by construction: inputs pass through an affine
+   BatchNorm and a sigmoid, then per-channel monotone splines with
+   ``f(0) = 0`` and ``f(1) = 1`` (:class:`MonotoneMap`), and are fused with
+   a convex (softmax) combination.
+2. A pointwise loss learns direction, channel selection, and timing, while
+   a robust range term (see :func:`range_loss`) pulls the prediction's
+   lowest and highest tails out to 0 and 1.
 """
 
 from __future__ import annotations
@@ -31,8 +32,15 @@ from torch.optim.lr_scheduler import OneCycleLR
 
 from eyetek.common import get_gesture_dir, get_gesture_model_paths
 from eyetek.server.data_loader import load_raw_data
-from eyetek.server.gestures.data import Gesture, get_extractor, get_camera_data
 from eyetek.server.model.torch import SaveMixin
+
+from .types import (
+    Gesture,
+    as_gesture,
+    HEAD_TILT_EITHER_DEPENDS,
+    BLINK_EITHER_DEPENDS,
+    )
+from .data import get_extractor, get_camera_data
 
 
 logger = logging.getLogger(__name__)
@@ -45,7 +53,7 @@ __all__ = [
     ]
 
 
-# Checkpoints saved before the range-preserving model used version 1
+# Bumped whenever the model architecture changes incompatibly
 FORMAT_VERSION = 2
 
 
@@ -139,52 +147,6 @@ def load_data(
     )
 
 
-class RunningRange(nn.Module):
-    """Normalize each channel (last dim) to [0, 1] using its observed range.
-
-    In training mode the stored min/max are widened by each batch; in eval
-    mode they are frozen. A small margin is trimmed from both ends so the
-    extremes saturate at exactly 0 and 1.
-
-    Known tradeoff: a single glitch sample sets the range permanently, so
-    filter outliers from the training data.
-    """
-
-    def __init__(
-        self,
-        num_channels: int,
-        margin: float = 0.005,
-        eps: float = 1e-6,
-    ):
-        super().__init__()
-        if not 0.0 <= margin < 0.5:
-            raise ValueError("margin must be in [0, 0.5)")
-        self.margin = margin
-        self.eps = eps
-        self.register_buffer("run_min", torch.full((num_channels,), np.inf))
-        self.register_buffer("run_max", torch.full((num_channels,), -np.inf))
-
-    @torch.no_grad()
-    def reset(self):
-        self.run_min.fill_(np.inf)
-        self.run_max.fill_(-np.inf)
-
-    def forward(self, x: Tensor) -> Tensor:
-        if self.training:
-            # The range only ever widens; gradients never flow into it.
-            with torch.no_grad():
-                flat = x.reshape(-1, x.shape[-1])
-                torch.minimum(self.run_min, flat.amin(0), out=self.run_min)
-                torch.maximum(self.run_max, flat.amax(0), out=self.run_max)
-        elif not torch.isfinite(self.run_min).all():
-            raise RuntimeError("RunningRange has not seen any training data")
-
-        width = self.run_max - self.run_min
-        lo = self.run_min + self.margin * width
-        hi = self.run_max - self.margin * width
-        return ((x - lo) / (hi - lo).clamp_min(self.eps)).clamp(0, 1)
-
-
 class MonotoneMap(nn.Module):
     """Independent piecewise-linear monotone maps [0, 1] -> [0, 1].
 
@@ -239,27 +201,39 @@ class MonotoneMap(nn.Module):
         return slopes.diff(n=2, dim=-1).square().sum()
 
 
-def sorted_mse(prediction: Tensor, target: Tensor) -> Tensor:
-    """MSE between the sorted predictions and sorted targets (per output).
+def tail_means(values: Tensor, fraction: float) -> tuple[Tensor, Tensor]:
+    """Mean of the lowest and highest ``fraction`` of samples, per output.
 
-    Fully time-invariant: it compares value distributions, so timing and
-    width mismatches between the imitation and target pulses are ignored.
-    Caveat: it is biased by duty cycle. Inputs dwell near their peak longer
-    than the sharp targets do, which pushes the curve toward concavity.
+    A robust stand-in for min/max: a few glitch samples barely move it, and
+    unlike a single quantile, every sample in the tail receives gradient.
     """
-    return F.mse_loss(prediction.sort(0).values, target.sort(0).values)
+    k = max(1, int(round(fraction * len(values))))
+    floor = values.topk(k, dim=0, largest=False).values.mean(0)
+    peak = values.topk(k, dim=0).values.mean(0)
+    return floor, peak
+
+
+def range_loss(prediction: Tensor, tail_fraction: float = 0.05) -> Tensor:
+    """Penalize prediction tails that fall short of 0 (floor) and 1 (peak).
+
+    This counters the pointwise loss's tendency to shrink peaks toward
+    ``E[y|x]``. ``tail_fraction`` must be smaller than the fraction of time
+    the gesture is actually held, or non-peak samples get pushed to 1.
+    """
+    floor, peak = tail_means(prediction, tail_fraction)
+    return (floor.square() + (1 - peak).square()).mean()
 
 
 class MonotonicRangeModel(SaveMixin, nn.Module):
-    """RunningRange -> per-channel MonotoneMap -> convex channel fusion.
+    """Input BN -> sigmoid -> per-channel MonotoneMap -> convex fusion.
 
-    For each output ``o``: ``y_o = sum_i w_io * g_io(u_io)`` with
-    ``w_o = softmax(mix_logits[:, o])``. Each ``g_io`` maps [0, 1] onto
+    For each output ``o``: ``y_o = sum_i w_io * g_io(sigmoid(bn(x)_i))``
+    with ``w_o = softmax(mix_logits[:, o])``. Each ``g_io`` maps [0, 1] onto
     [0, 1], so ``y_o`` stays in [0, 1] and is monotone in every channel.
 
-    ``direction`` (+1/-1 per input/output pair) flips ``u -> 1 - u`` for
-    inputs that decrease as the target increases. It is a buffer set from
-    training data by :meth:`calibrate`, not learned by gradient descent.
+    The affine BN learns each channel's location, width, and direction (a
+    negative gain flips it); the sigmoid saturates outliers instead of letting
+    them stretch the range. Direction is shared across outputs per input.
     """
 
     def __init__(
@@ -267,7 +241,6 @@ class MonotonicRangeModel(SaveMixin, nn.Module):
         num_channels_in: int,
         num_channels_out: int = 1,
         bins: int = 32,
-        margin: float = 0.005,
     ):
         super().__init__()
 
@@ -276,16 +249,19 @@ class MonotonicRangeModel(SaveMixin, nn.Module):
             "num_channels_in": num_channels_in,
             "num_channels_out": num_channels_out,
             "bins": bins,
-            "margin": margin,
         }
         self.num_channels_in = num_channels_in
         self.num_channels_out = num_channels_out
 
-        shape = (num_channels_in, num_channels_out)
-        self.input_range = RunningRange(num_channels_in, margin=margin)
+        # Zero gains start every channel at a flat 0.5, so the sign of each
+        # gain (the channel's direction) is chosen by the data, not the init.
+        self.input_norm = nn.BatchNorm1d(num_channels_in, affine=True)
+        nn.init.zeros_(self.input_norm.weight)
+
         self.curves = MonotoneMap(num_channels_in * num_channels_out, bins)
-        self.mix_logits = nn.Parameter(torch.zeros(shape))
-        self.register_buffer("direction", torch.ones(shape))
+        self.mix_logits = nn.Parameter(
+            torch.zeros(num_channels_in, num_channels_out)
+        )
 
     def save(self, model_path, save_json=False, **data):
         """Save weights, constructor settings, and a checkpoint version."""
@@ -296,47 +272,18 @@ class MonotonicRangeModel(SaveMixin, nn.Module):
         """Convex fusion weights, shape (inputs, outputs)."""
         return F.softmax(self.mix_logits, dim=0)
 
-    def oriented_inputs(self, x: Tensor) -> Tensor:
-        """Normalized inputs per input/output pair, (batch, inputs, outputs).
-
-        Values increase with the target; any ``direction`` flip is applied.
-        """
-        u = self.input_range(x).unsqueeze(-1)
-        u = u.expand(-1, -1, self.num_channels_out)
-        return torch.where(self.direction > 0, u, 1 - u)
-
-    @torch.no_grad()
-    def calibrate(self, x: Tensor, y: Tensor):
-        """Set range, direction, and initial fusion weights from training data.
-
-        Direction is the sign of each input/target Pearson correlation. The
-        sorted loss is blind to which channel is informative (any channel can
-        be warped to match the target distribution), so fusion weights start
-        proportional to ``r**2`` to favor channels that actually track it.
-        """
-        was_training = self.training
-        self.input_range.reset()
-        self.input_range.train()
-        self.input_range(x)
-        self.input_range.train(was_training)
-
-        xc, yc = x - x.mean(0), y - y.mean(0)
-        cov = xc.T @ yc / len(x)
-        scale = xc.std(0, unbiased=False)[:, None] * yc.std(
-            0, unbiased=False
-        )[None, :]
-        r = cov / scale.clamp_min(1e-12)
-        self.direction.copy_(torch.where(r < 0, -1.0, 1.0))
-        self.mix_logits.copy_(torch.log(r.square().clamp_min(1e-6)))
+    def normalized_inputs(self, x: Tensor) -> Tensor:
+        """Per-channel inputs squashed to (0, 1), shape (batch, inputs)."""
+        return torch.sigmoid(self.input_norm(x))
 
     def forward(self, x: Tensor) -> Tensor:
         if x.ndim != 2 or x.shape[1] != self.num_channels_in:
             raise ValueError(
                 f"x must have shape (batch, {self.num_channels_in})"
             )
-        u = self.oriented_inputs(x)
-        batch = len(x)
-        g = self.curves(u.reshape(batch, -1)).reshape(u.shape)
+        u = self.normalized_inputs(x).unsqueeze(-1)
+        u = u.expand(-1, -1, self.num_channels_out)
+        g = self.curves(u.reshape(len(x), -1)).reshape(u.shape)
         y = (g * self.mix_weights()).sum(dim=1)
 
         # Only floating-point rounding can leave [0, 1]; trim it at inference.
@@ -349,24 +296,31 @@ class MonotonicRangeModel(SaveMixin, nn.Module):
         x: Tensor,
         target: Tensor,
         *,
+        range_weight: float = 1.0,
+        tail_fraction: float = 0.05,
         smoothness_weight: float = 1e-2,
-        pointwise_weight: float = 0.0,
     ) -> Tensor:
-        prediction = self(x)
-        loss = sorted_mse(prediction, target)
-        loss = loss + smoothness_weight * self.curves.smoothness_penalty()
+        """Pointwise MSE plus range and smoothness regularizers.
 
-        # Optional, small anchor to timing; large values shrink the peaks.
-        if pointwise_weight:
-            loss = loss + pointwise_weight * F.mse_loss(prediction, target)
+        The pointwise term is what learns direction, channel selection, and
+        timing, but on its own it shrinks peaks toward ``E[y|x]``. The range
+        term pulls the robust tails of the prediction out to 0 and 1.
+        """
+        prediction = self(x)
+        loss = F.mse_loss(prediction, target)
+        loss = loss + range_weight * range_loss(prediction, tail_fraction)
+        loss = loss + smoothness_weight * self.curves.smoothness_penalty()
         return loss
 
 
 @torch.no_grad()
 def evaluate(
-    model: MonotonicRangeModel, x: Tensor, y: Tensor
+    model: MonotonicRangeModel,
+    x: Tensor,
+    y: Tensor,
+    tail_fraction: float = 0.05,
 ) -> dict[str, float]:
-    """Distribution, pointwise, and peak/baseline metrics (eval mode)."""
+    """Pointwise and floor/peak metrics (eval mode)."""
     if len(x) == 0:
         return {}
 
@@ -376,17 +330,16 @@ def evaluate(
     model.train(was_training)
 
     # Peaks should reach ~1 and baselines ~0 when the range is right.
-    def quantile(t, q):
-        return float(t.quantile(q, dim=0).mean())
-
+    pred_floor, pred_peak = tail_means(prediction, tail_fraction)
+    target_floor, target_peak = tail_means(y, tail_fraction)
     return {
-        "sorted_mse": float(sorted_mse(prediction, y)),
         "mse": float(F.mse_loss(prediction, y)),
         "mae": float((prediction - y).abs().mean()),
-        "pred_floor": quantile(prediction, 0.01),
-        "pred_peak": quantile(prediction, 0.99),
-        "target_floor": quantile(y, 0.01),
-        "target_peak": quantile(y, 0.99),
+        "range": float(range_loss(prediction, tail_fraction)),
+        "pred_floor": float(pred_floor.mean()),
+        "pred_peak": float(pred_peak.mean()),
+        "target_floor": float(target_floor.mean()),
+        "target_peak": float(target_peak.mean()),
     }
 
 
@@ -411,23 +364,25 @@ def fit(
     *,
     steps: int = 1000,
     learning_rate: float = 0.05,
+    range_weight: float = 5.0,
+    tail_fraction: float = 0.05,
     smoothness_weight: float = 1e-2,
-    pointwise_weight: float = 0.0,
     progress=None,
     verbose: bool = True,
 ) -> list[dict[str, float]]:
-    """Full-batch training with the sorted (time-invariant) loss.
+    """Full-batch training of :meth:`MonotonicRangeModel.loss`.
 
-    Full batches keep the sorted loss an exact comparison of the training
-    distributions. Range, direction, and initial fusion weights come from
-    ``data.x_train``/``data.y_train`` only. ``learning_rate`` is the peak
-    OneCycleLR rate; ``progress(step, steps)`` is called after each update.
+    Full batches make the tail means and BN statistics exact for the training
+    set. ``learning_rate`` is the peak OneCycleLR rate; ``progress(step,
+    steps)`` is called after each update. Parameters with
+    ``requires_grad=False`` (e.g. frozen curves) are left untouched.
     """
     if (
         steps < 1
         or learning_rate <= 0
+        or range_weight < 0
+        or not 0 < tail_fraction < 0.5
         or smoothness_weight < 0
-        or pointwise_weight < 0
     ):
         raise ValueError("invalid training hyperparameter")
     if len(data.x_train) < 2:
@@ -436,9 +391,9 @@ def fit(
     device = next(model.parameters()).device
     x_train, y_train = data.x_train.to(device), data.y_train.to(device)
     x_test, y_test = data.x_test.to(device), data.y_test.to(device)
-    model.calibrate(x_train, y_train)
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.Adam(params, lr=learning_rate)
     scheduler = OneCycleLR(
         optimizer, max_lr=learning_rate, total_steps=steps
     )
@@ -451,8 +406,9 @@ def fit(
         loss = model.loss(
             x_train,
             y_train,
+            range_weight=range_weight,
+            tail_fraction=tail_fraction,
             smoothness_weight=smoothness_weight,
-            pointwise_weight=pointwise_weight,
         )
         loss.backward()
         optimizer.step()
@@ -461,13 +417,16 @@ def fit(
             progress(step, steps)
 
         if step == 0 or (step + 1) % report_every == 0:
+            train = evaluate(model, x_train, y_train, tail_fraction)
             record = {
                 "step": float(step + 1),
-                "train": evaluate(model, x_train, y_train)["sorted_mse"],
+                "train_mse": train["mse"],
+                "floor": train["pred_floor"],
+                "peak": train["pred_peak"],
             }
-            test = evaluate(model, x_test, y_test)
+            test = evaluate(model, x_test, y_test, tail_fraction)
             if test:
-                record["test"] = test["sorted_mse"]
+                record["test_mse"] = test["mse"]
             history.append(record)
             if verbose:
                 print(record)
@@ -499,9 +458,6 @@ def train_on_demand(
     fit(
         model,
         data,
-        steps=1000,
-        learning_rate=0.05,
-        smoothness_weight=1e-2,
         progress=progress,
         verbose=verbose,
         )
@@ -526,7 +482,15 @@ def train_on_demand(
     return out_model_path
 
 
-def load_gesture_models(model_paths, device=None):
+def load_gesture_models(model_paths, gestures=None, device=None):
+
+    # Get set of valid gesture names
+    gestures = {as_gesture(x) for x in (gestures or [])}
+    if Gesture.HEAD_TILT_EITHER in gestures:
+        gestures |= set(HEAD_TILT_EITHER_DEPENDS)
+    if Gesture.BLINK_EITHER in gestures:
+        gestures |= set(BLINK_EITHER_DEPENDS)
+    gesture_names = {g.name for g in gestures}
 
     # Validate device (use GPU if available)
     if not device:
@@ -535,11 +499,22 @@ def load_gesture_models(model_paths, device=None):
         assert device in ('cpu', 'cuda')
         device = torch.device(device)
 
-    loaded = [
-        MonotonicRangeModel.load(path, device=device)  # model, data
-        for path in model_paths]
+    loaded = []
+    for path in model_paths:
+        model, data = MonotonicRangeModel.load(path, device=device)
+
+        if gesture_names and data["gesture"] not in gesture_names:
+            continue
+
+        if data.get("format_version") != FORMAT_VERSION:
+            logger.warning("Skipping outdated gesture model: %s", path)
+            continue
+
+        logger.info("Loaded gesture model: %s", path)
+        loaded.append((model, data))
+
     model_tups = [
-        (model, data['cam_uid'], data['gesture']) for model, data in loaded]
+        (model, data["cam_uid"], data["gesture"]) for model, data in loaded]
 
     for model, _, _ in model_tups:
         model.eval()
@@ -547,23 +522,21 @@ def load_gesture_models(model_paths, device=None):
     return model_tups
 
 
-def load_latest_gesture_models(device=None):
+def load_latest_gesture_models(gestures=None, device=None):
 
     # Scan all models for latest camera-gesture pairs, skipping checkpoints
     # from earlier model architectures that can no longer be loaded
     latest = {}
     for path in get_gesture_model_paths():
         data = torch.load(path, weights_only=True)
-        if data.get('format_version') != FORMAT_VERSION:
-            logger.warning("Skipping outdated gesture model: %s", path)
-            continue
         key = (data['cam_uid'], data['gesture'])
         latest[key] = path
 
-    return load_gesture_models(list(latest.values()), device=device)
+    return load_gesture_models(
+        list(latest.values()), gestures=gestures, device=device)
 
 
-def manual_train(data_path, save=False):
+def manual_train(data_path, save=False, show=True):
 
     import matplotlib.pyplot as plt
 
@@ -582,14 +555,15 @@ def manual_train(data_path, save=False):
     model = MonotonicRangeModel(num_in, num_out)
     fit(model, data)
 
-    # Identity-map baseline: same range, direction, and initial fusion
-    # weights, but untrained (identity) curves
+    # Identity-map baseline: same loss, but the curves stay frozen at the
+    # identity, so only BN + sigmoid + fusion are learned
     baseline = MonotonicRangeModel(**model.model_kwargs)
-    baseline.calibrate(data.x_train, data.y_train)
+    baseline.curves.logits.requires_grad_(False)
+    fit(baseline, data, verbose=False)
 
     rich.print("Curve checks:", check_curves(model))
     rich.print("Fusion weights:", model.mix_weights().tolist())
-    rich.print("Direction:", model.direction.tolist())
+    rich.print("BN gains (sign = direction):", model.input_norm.weight.tolist())  # noqa: E501
     for name, m in (("identity", baseline), ("trained", model)):
         rich.print(f"Held-out ({name}):", evaluate(m, data.x_test, data.y_test))  # noqa: E501
 
@@ -597,7 +571,7 @@ def manual_train(data_path, save=False):
     # with the learned curve and the identity map overlaid
     model.eval()
     with torch.no_grad():
-        u = model.oriented_inputs(data.x_test)[..., 0]
+        u = model.normalized_inputs(data.x_test)
         grid = torch.linspace(0, 1, 201)
         curves = model.curves(grid[:, None].expand(-1, model.curves.num_channels))  # noqa: E501
         curves = curves.reshape(len(grid), num_in, num_out)[..., 0]
@@ -632,7 +606,34 @@ def manual_train(data_path, save=False):
     ax.legend()
     ax.set_title(f"{gesture}: held-out predictions")
     fig.tight_layout()
-    plt.show()
+
+    # Despiking check on the whole recording (before target alignment):
+    # raw vs filtered inputs, and the model's response to each. Live
+    # inference sees the raw signal, so spikes left there reach the output.
+    cam_data = get_camera_data(raw_data, cam_uid=cam_uid)[1]
+    ts, raw_sig = extractor.extract_from_cam_data(cam_data)
+    clean_sig = extractor.despike(ts, raw_sig)
+    with torch.no_grad():
+        raw_pred = model(torch.as_tensor(raw_sig, dtype=torch.float32))[:, 0]
+        clean_pred = model(torch.as_tensor(clean_sig, dtype=torch.float32))[:, 0]  # noqa: E501
+    t = (ts - ts[0]) / 1000
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(14, 6))
+    for i in range(min(num_in, 9)):
+        line, = axes[0].plot(t, raw_sig[:, i], alpha=0.4, linewidth=0.8)
+        axes[0].plot(t, clean_sig[:, i], color=line.get_color(), label=f"channel {i}")  # noqa: E501
+    axes[0].set_ylabel("input (faint = raw)")
+    axes[0].legend()
+    axes[1].plot(t, raw_pred, alpha=0.5, label='raw input')
+    axes[1].plot(t, clean_pred, label='despiked input')
+    axes[1].set_ylim(-0.05, 1.05)
+    axes[1].set_ylabel("prediction")
+    axes[1].set_xlabel("time (s)")
+    axes[1].legend()
+    fig.suptitle(f"{gesture}: despiking")
+    fig.tight_layout()
+
+    if show:
+        plt.show()
 
     if save:
         out_model_path = train_on_demand(
@@ -643,32 +644,35 @@ def manual_train(data_path, save=False):
 def _test():
 
     # Laptop
-    data_path = "/home/rtaylor/Transient/20260201 - PRC - Moonshot/Data/record_1791243327340"  # PUCKER
+    data_paths = [
+        # "~/Transient/20260201 - PRC - Moonshot/Data/record_1791243327340",  # PUCKER
+        ]
 
     # Desktop
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791150789757"  # BLINK_BOTH
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791150860056"  # BLINK_LEFT
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791150926221"  # BLINK_RIGHT
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791150998256"  # BROWS_DOWN
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151063492"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151138554"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151204095"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151275392"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151528280"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151594815"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791151660092"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791238627085"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791238845869"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791238920095"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791238982344"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791239046663"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791239110584"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791239785029"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791239909212"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791239977663"  # 
-    # data_path = "/home/rtaylor/.local/share/eyetek/gesture/record_1791240058325"  # 
+    data_paths = [
+        "~/.local/share/eyetek/gesture/record_1791150789757",  # BLINK_BOTH
+        "~/.local/share/eyetek/gesture/record_1791150860056",  # BLINK_LEFT
+        "~/.local/share/eyetek/gesture/record_1791150926221",  # BLINK_RIGHT
+        "~/.local/share/eyetek/gesture/record_1791150998256",  # BROWS_DOWN
+        "~/.local/share/eyetek/gesture/record_1791151063492",  # BROWS_UP
+        "~/.local/share/eyetek/gesture/record_1791151275392",  # PUCKER
+        "~/.local/share/eyetek/gesture/record_1791151528280",  # SMILE
+        "~/.local/share/eyetek/gesture/record_1791151594815",  # SMIRK_LEFT
+        "~/.local/share/eyetek/gesture/record_1791151660092",  # SMIRK_RIGHT
+        "~/.local/share/eyetek/gesture/record_1791239046663",  # HEAD_TILT_LEFT
+        "~/.local/share/eyetek/gesture/record_1791239110584",  # HEAD_TILT_RIGHT
+        "~/.local/share/eyetek/gesture/record_1791239785029",  # HEAD_NOD_DOWN
+        "~/.local/share/eyetek/gesture/record_1791239909212",  # HEAD_NOD_UP
+        "~/.local/share/eyetek/gesture/record_1791239977663",  # HEAD_TURN_LEFT
+        "~/.local/share/eyetek/gesture/record_1791240058325",  # HEAD_TURN_RIGHT
+        "~/.local/share/eyetek/gesture/record_1791565143611",  # SHOULDER_UP_BOTH
+        "~/.local/share/eyetek/gesture/record_1791565346748",  # SHOULDER_UP_LEFT
+        "~/.local/share/eyetek/gesture/record_1791565563721",  # SHOULDER_UP_RIGHT
+        ]
 
-    manual_train(data_path, save=False)
+    for p in data_paths:
+        p = os.path.expanduser(p)
+        manual_train(p, save=True, show=False)
 
 
 if __name__ == '__main__':

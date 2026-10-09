@@ -7,7 +7,13 @@ from ..messages import RawGesture, DiscreteGesture
 from ..utils import EWMA
 from .data import get_extractor
 from .model import load_gesture_models, load_latest_gesture_models
-from .types import Gesture, GestureState
+from .types import (
+    Gesture,
+    GestureState,
+    as_gesture,
+    HEAD_TILT_EITHER_DEPENDS,
+    BLINK_EITHER_DEPENDS,
+    )
 
 
 logger = logging.getLogger(__name__)
@@ -22,16 +28,18 @@ __all__ = [
 class GestureProcessor:
     """Run labeled models on a single live frame using paired extractors."""
 
-    def __init__(self, model_paths=None):
+    def __init__(self, model_paths=None, gestures=None):
+        self._gestures = [as_gesture(x) for x in (gestures or [])]
         self._model_paths = model_paths
         self._models = {}  # lazy load
 
     def initialize(self):
 
         if self._model_paths:
-            models = load_gesture_models(self._model_paths)
+            models = load_gesture_models(
+                self._model_paths, gestures=self._gestures)
         else:
-            models = load_latest_gesture_models()
+            models = load_latest_gesture_models(gestures=self._gestures)
 
         self._models = {}
         for model, cam_uid, gesture_str in models:
@@ -41,6 +49,9 @@ class GestureProcessor:
             device = next(model.parameters()).device
             self._models.setdefault(cam_uid, []).append(
                 (model, gesture, extractor, device))
+
+        if not self._models:
+            logger.warning("Zero gesture models loaded")
 
     def _exec_camera_models(self, cam_uid, header_arr, **kwargs):
 
@@ -141,8 +152,6 @@ class GestureProcessor:
         Process the given face/pose results and send all final inference
         messages over the given socket.
         """
-        if not self._models:
-            logger.warning("Zero gesture models loaded")
         assert isinstance(input_arr, (list, tuple))
 
         # Drop inputs for which there are no camera models
@@ -164,7 +173,7 @@ class GestureProcessor:
 
 
 DEFAULT_ACT_TIME = 0.15  # seconds
-DEFAULT_ACT_THRESH = 0.7  # in range [0, 1]
+DEFAULT_ACT_THRESH = 0.5  # in range [0, 1]
 DEFAULT_EWMA_ALPHA = 0.9  # in range [0, 1]
 DEFAULT_SHADOW = 0.4  # seconds
 
@@ -207,15 +216,8 @@ class GestureAccumulator:
         self._value = 0
 
 
-EITHER_HEAD_TILT_MESSAGE_TYPES = {
-    Gesture.HEAD_TILT_LEFT.value,
-    Gesture.HEAD_TILT_RIGHT.value,
-    }
-
-EITHER_BLINK_MESSAGE_TYPES = {
-    Gesture.BLINK_LEFT.value,
-    Gesture.BLINK_RIGHT.value,
-    }
+EITHER_HEAD_TILT_MESSAGE_TYPES = {g.value for g in HEAD_TILT_EITHER_DEPENDS}
+EITHER_BLINK_MESSAGE_TYPES = {g.value for g in BLINK_EITHER_DEPENDS}
 
 
 class RawGestureAggregator:
