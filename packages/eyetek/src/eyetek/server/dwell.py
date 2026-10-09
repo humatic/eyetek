@@ -11,9 +11,69 @@ from .utils import EWMA
 DEFAULT_DWELL_TIME = 2.5  # seconds
 DEFAULT_ACT_THRESH = 0.5  # in range [0, 1]
 DEFAULT_WINDOW_DUR = 0.5  # seconds
-DEFAULT_VEL_SCALE_0 = 2.5  # cm/time
-DEFAULT_VEL_SCALE_1 = 1.8  # cm/time
+DEFAULT_VEL_SCALE_0 = 2.5  # cm/time (instant)
+DEFAULT_VEL_SCALE_1 = 1.8  # cm/time (full window)
 DEFAULT_EWMA_ALPHA = 0.6  # in range [0, 1]
+
+
+DWELL_PRESETS_DEFAULT_INDEX = 2
+DWELL_PRESETS = [
+    dict(
+        label="Very Lenient",
+        dwell_kwargs=dict(
+            dwell_time=round(0.8 * DEFAULT_DWELL_TIME, ndigits=2),
+            act_thresh=round(0.8 * DEFAULT_ACT_THRESH, ndigits=2),
+            vel_scale_0=round(3.0 * DEFAULT_VEL_SCALE_0, ndigits=2),
+            vel_scale_1=round(2.5 * DEFAULT_VEL_SCALE_1, ndigits=2),
+            ewma_alpha=round(0.7 * DEFAULT_EWMA_ALPHA, ndigits=2),
+            window_dur=DEFAULT_WINDOW_DUR,
+            )
+        ),
+    dict(
+        label="Lenient",
+        dwell_kwargs=dict(
+            dwell_time=DEFAULT_DWELL_TIME,
+            act_thresh=round(0.9 * DEFAULT_ACT_THRESH, ndigits=2),
+            vel_scale_0=round(2.0 * DEFAULT_VEL_SCALE_0, ndigits=2),
+            vel_scale_1=round(1.5 * DEFAULT_VEL_SCALE_1, ndigits=2),
+            ewma_alpha=round(0.9 * DEFAULT_EWMA_ALPHA, ndigits=2),
+            window_dur=DEFAULT_WINDOW_DUR,
+            )
+        ),
+    dict(
+        label="Default",
+        dwell_kwargs=dict(
+            dwell_time=DEFAULT_DWELL_TIME,
+            act_thresh=DEFAULT_ACT_THRESH,
+            vel_scale_0=DEFAULT_VEL_SCALE_0,
+            vel_scale_1=DEFAULT_VEL_SCALE_1,
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
+            window_dur=DEFAULT_WINDOW_DUR,
+            )
+        ),
+    dict(
+        label="Strict",
+        dwell_kwargs=dict(
+            dwell_time=round(1.5 * DEFAULT_DWELL_TIME, ndigits=2),
+            act_thresh=DEFAULT_ACT_THRESH,
+            vel_scale_0=round(0.9 * DEFAULT_VEL_SCALE_0, ndigits=2),
+            vel_scale_1=round(0.9 * DEFAULT_VEL_SCALE_1, ndigits=2),
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
+            window_dur=DEFAULT_WINDOW_DUR,
+            )
+        ),
+    dict(
+        label="Very Strict",
+        dwell_kwargs=dict(
+            dwell_time=round(1.8 * DEFAULT_DWELL_TIME, ndigits=2),
+            act_thresh=DEFAULT_ACT_THRESH,
+            vel_scale_0=round(0.8 * DEFAULT_VEL_SCALE_0, ndigits=2),
+            vel_scale_1=round(0.8 * DEFAULT_VEL_SCALE_1, ndigits=2),
+            ewma_alpha=DEFAULT_EWMA_ALPHA,
+            window_dur=DEFAULT_WINDOW_DUR,
+            )
+        ),
+]
 
 
 class RollingMedianAlt:
@@ -162,6 +222,7 @@ class DwellFilter:
             raise ValueError('vel_scale_1 must be > 0')
         self._vel_scale_1 = vel_scale_1
 
+        ewma_alpha = max(min(ewma_alpha, 1), 0)
         self._ewma = EWMA(ewma_alpha)
         maxlen = int(window_dur * 50) if history_len is None else history_len
         self._history = deque(maxlen=maxlen)
