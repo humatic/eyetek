@@ -979,7 +979,7 @@ class GestureCalibrateConfigScreen(BaseRecordConfigScreen):
 
         repeat = QSpinBox()
         repeat.setRange(1, 99)
-        repeat.setValue(15)
+        repeat.setValue(8)
         self.repeat = repeat
 
         gest_select = QComboBox()

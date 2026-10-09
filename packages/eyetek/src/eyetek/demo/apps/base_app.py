@@ -2,6 +2,7 @@ import logging
 import numpy as np
 # import queue
 import rich
+import threading
 import time
 
 from PySide6.QtCore import Qt, QObject, Signal
@@ -182,6 +183,7 @@ class BaseApp(QObject):
             cameras=None,
             dwell_kwargs=None,
             smoothing=None,
+            gestures=None,
             **kwargs):
 
         super().__init__(*args, **kwargs)
@@ -210,7 +212,8 @@ class BaseApp(QObject):
 
         self._pos_recency = 0
         self._max_recency = 3
-        self._latest_pred = {}
+        self._latest_pred = dict()
+        self._latest_pred_lock = threading.Lock()
 
         # Connect signals using QueuedConnection to prevent UI hanging
         self._finalize_signal.connect(self.finalize, Qt.QueuedConnection)
@@ -230,7 +233,9 @@ class BaseApp(QObject):
                 adaptive_thresh=smoothing,
                 ),
             )
-        self._gesture_kwargs = dict()
+        self._gesture_kwargs = dict(
+            gestures=gestures,
+            )
 
     @property
     def bridge(self):
@@ -272,8 +277,12 @@ class BaseApp(QObject):
     def render(self, widget, painter):
         raise NotImplementedError
 
-    def get_latest_pred(self):
-        return dict(self._latest_pred)
+    def get_latest_pred(self, pop_gestures=True):
+        with self._latest_pred_lock:
+            pred = dict(self._latest_pred)
+            if pop_gestures:
+                self._latest_pred.pop("gest", None)
+            return pred
 
     def on_new_event(self, msg_type, msg):
 
@@ -292,39 +301,8 @@ class BaseApp(QObject):
             self._latest_pred.update(pos=None)
 
         if isinstance(msg, DiscreteGesture):
-            self._latest_pred.update(gest=msg)
-
-        # # Compute gestures
-        # gestures = gest_proc(
-        #     face_blendshapes=blendshapes,
-        #     face_transforms=transforms,
-        #     )
-
-        # # Save predictions
-        # self.latest_pred.update(
-        #     eyes=eyes,
-        #     head=head,
-        #     face_gest=gestures,
-        #     eyes_dwell=eyes_dwell,
-        #     )
-
-        # # If new pose result available
-        # if pose_result:
-
-        #     # Track latest data time
-        #     pose_result_recency = time.time()
-        #     try:
-        #         landmarks = pose_result['pose_result'].pose_landmarks[0]
-        #     except IndexError:
-        #         pass
-        #     else:
-        #         gestures = gest_proc(pose_landmarks=landmarks)
-        #         self.latest_pred['pose_gest'] = gestures
-
-        # else:
-        #     # Clear positions if now stale
-        #     if time.time() - pose_result_recency > self._max_recency:
-        #         self.latest_pred['pose_gest'] = None
+            with self._latest_pred_lock:
+                self._latest_pred.setdefault("gest", []).append(msg)
 
     @property
     def camera_ready(self):

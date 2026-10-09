@@ -149,16 +149,16 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
             fit_mode=DEFAULT_FIT_MODE,
             **kwargs
             ):
+
+        gesture = SELECT_MODES_MAP.get(select_mode, None)
+        if not gesture:
+            raise RuntimeError('Invalid selection mode')
+        kwargs['gestures'] = [gesture]
+
         super().__init__(*args, **kwargs)
 
         self.select_mode = select_mode
         self.fit_mode = fit_mode
-
-        if self.select_mode not in SELECT_MODES:
-            raise RuntimeError('Invalid selection mode')
-
-        # self.track_dwell = PositionDwellTracker(
-        #     alpha=0.05, thresh=0.1, min_count=7, expiry=0.3)
 
         self.track_dwell = IndexDwellTracker()
 
@@ -182,17 +182,20 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
         self.selected = set()
         self._last_signal = None
 
-    def try_select(self, gesture_msg):
+    def try_select(self, gestures):
 
         # Find first active gesture that matches the selection mode
         select_mode = SELECT_MODES_MAP[self.select_mode]
-        if gesture_msg.type == select_mode.value:
 
-            if gesture_msg != self._last_signal and gesture_msg.state == 1:
+        for msg in gestures:
 
-                # Brand new signal; return true
-                self._last_signal = gesture_msg
-                return True
+            if msg.type == select_mode.value:
+
+                if msg != self._last_signal and msg.state == 1:
+
+                    # Brand new signal; return true
+                    self._last_signal = msg
+                    return True
 
         # Either no signal or signal already relayed; do nothing
         return False
@@ -225,7 +228,7 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
         curs_pos = self.pred_to_curs(pred, widget)  # could be None
         if curs_pos is None:
             return
-        gesture = pred.get('gest', None)
+        gestures = pred.get('gest', [])
 
         # Calculate best scaling to accommodate grid
         W, H = widget.width(), widget.height()
@@ -249,7 +252,7 @@ class GridApp(CenteredTextMixin, GridMixin, BaseApp):
             self.track_dwell(loc_idx)
 
             # Test for a gesture selection
-            if gesture and self.try_select(gesture):
+            if gestures and self.try_select(gestures):
 
                 # Given that the gesture can throw off the current tracking
                 # position, it's better to track recent positions and look

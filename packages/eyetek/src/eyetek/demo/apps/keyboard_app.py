@@ -1,4 +1,3 @@
-import os
 import rich  # noqa: F401
 import time
 
@@ -647,16 +646,18 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
                 self.cluster_map[(ix, iy)] = self.clusters[k]
                 k += 1
 
-    def try_select(self, gesture_msg):
+    def try_select(self, gestures):
 
-        gesture = Gesture(gesture_msg.type)
-        if gesture in self.gestures:
+        for msg in gestures:
 
-            if gesture_msg != self._last_signal and gesture_msg.state == 1:
+            g = Gesture(msg.type)
+            if g in self.gestures:
 
-                # Brand new signal; return true
-                self._last_signal = gesture_msg
-                return gesture
+                if msg != self._last_signal and msg.state == 1:
+
+                    # Brand new signal; return true
+                    self._last_signal = msg
+                    return g
 
         # Either no signal or signal already relayed; do nothing
         return None
@@ -676,7 +677,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         curs_pos = self.pred_to_curs(pred, widget)
         if curs_pos is None:
             return
-        gesture = pred.get('gest', None) or []
+        gestures = pred.get('gest', [])
 
         # Track start time
         if not self._start_time:
@@ -684,7 +685,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
 
         # Disallow gesture selections initially for short time
         if time.perf_counter() - self._start_time < 0.8:
-            gesture = None
+            gestures = None
 
         # Dims of main activity area
         W, H = widget.width(), widget.height()
@@ -714,7 +715,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
             self.track_dwell(curs_idx)
 
             # Test for a gesture selection
-            active_gest = self.try_select(gesture) if gesture else None
+            active_gest = self.try_select(gestures) if gestures else None
             if active_gest:
 
                 # Given that the gesture can throw off the current tracking
