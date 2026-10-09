@@ -260,7 +260,13 @@ class GestureCalibrationApp(GestureRecordingApp):
 
     def __init__(self, *args, gesture_type=None, **kwargs):
         self.gesture_type = self.GESTURE_LABEL_MAP[gesture_type]
+
+        # Gesture direction: up, down, left, right
         kwargs["gesture_mode"] = self.GESTURE_MODE_MAP[self.gesture_type]
+
+        # Disable inferencing of existing gesture models
+        kwargs["enable_gestures"] = False
+
         super().__init__(*args, **kwargs)
 
         self.settings_dict.update(

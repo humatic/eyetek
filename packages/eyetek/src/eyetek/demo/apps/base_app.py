@@ -184,6 +184,7 @@ class BaseApp(QObject):
             dwell_kwargs=None,
             smoothing=None,
             gestures=None,
+            enable_gestures=True,
             **kwargs):
 
         super().__init__(*args, **kwargs)
@@ -233,9 +234,12 @@ class BaseApp(QObject):
                 adaptive_thresh=smoothing,
                 ),
             )
-        self._gesture_kwargs = dict(
-            gestures=gestures,
-            )
+        if enable_gestures:
+            self._gesture_kwargs = dict(
+                gestures=gestures,
+                )
+        else:
+            self._gesture_kwargs = False
 
     @property
     def bridge(self):
