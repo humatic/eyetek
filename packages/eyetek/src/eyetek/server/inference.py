@@ -590,6 +590,8 @@ class InferenceWorker(ZmqProcMethod):
             model_path = get_base_model_path()
 
         self._inf_proc = InferenceProcessor(model_path)
+
+        self._enable_gestures = gesture_kwargs is not False
         self._gest_proc = GestureProcessor(**(gesture_kwargs or {}))
 
         self._enable_filter = filter_kwargs is not False
@@ -620,8 +622,13 @@ class InferenceWorker(ZmqProcMethod):
                 self.start_thread(FilterWorker, **self._filter_kwargs)
 
             # Load pytorch models
+            logger.debug("Initializing inference processor")
             self._inf_proc.initialize()
-            self._gest_proc.initialize()
+            if self._enable_gestures:
+                logger.debug("Initializing gesture processor")
+                self._gest_proc.initialize()
+            else:
+                logger.debug("Gesture processor disabled")
 
             # For holding incoming face/pose landmark messages for processing
             input_arr = []
@@ -640,7 +647,8 @@ class InferenceWorker(ZmqProcMethod):
 
                     # Process all results (batched where possible)
                     output_arr = self._inf_proc(input_arr)
-                    output_arr += self._gest_proc(input_arr)
+                    if self._enable_gestures:
+                        output_arr += self._gest_proc(input_arr)
 
                     # Take a quick peak for additional input messages that
                     # may have arrived in the meantime. Overwrite the old
