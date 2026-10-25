@@ -41,7 +41,7 @@ def test_cameras(capsys, monkeypatch):
 
 def test_status_without_server(capsys):
     assert cli.main(["status", "--url", "http://127.0.0.1:9"]) == 1
-    assert "No Eyetek server" in capsys.readouterr().err
+    assert "Can't reach Eyetek" in capsys.readouterr().err
 
 
 def test_serve_arguments():

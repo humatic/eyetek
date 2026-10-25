@@ -149,3 +149,12 @@ def test_serve_runs_a_child_server(bus_ports):
     # Stopped on exit
     with Eyetek(url, token=TOKEN) as client:
         assert not client.is_running()
+
+
+def test_eyetek_status_command(server, capsys):
+    from eyetek import cli
+
+    _, url = server
+    assert cli.main(["status", "--url", url, "--token", TOKEN]) == 0
+    assert "Pipeline: stopped" in capsys.readouterr().out
+    assert cli.main(["status", "--url", url, "--token", "x"]) == 1

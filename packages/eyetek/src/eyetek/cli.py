@@ -20,8 +20,6 @@ import secrets
 import socket
 import sys
 import time
-import urllib.error
-import urllib.request
 
 from . import __version__
 from .addresses import WEB_API_PORT
@@ -111,40 +109,34 @@ def run_server(program, args):
 
 
 def status(args):
-    url = args.url.rstrip("/") + "/api/v1/status"
-    request = urllib.request.Request(url)
-    token = args.token or os.environ.get(TOKEN_ENV_VAR)
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
+    from eyetek_client import Eyetek, EyetekError
+
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            data = json.load(response)
-    except urllib.error.HTTPError as e:
-        print(f"Error: {e.code} {e.reason}", file=sys.stderr)
-        return 1
-    except urllib.error.URLError as e:
-        print(f"No Eyetek server at {args.url} ({e.reason})", file=sys.stderr)
+        with Eyetek(args.url, token=args.token) as client:
+            data = client.status()
+    except EyetekError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return 1
     if args.json:
-        print(json.dumps(data, indent=2))
+        print(data.model_dump_json(indent=2))
         return 0
-    pipeline = data["pipeline"]
-    print(f"Eyetek {data['version']} at {args.url}")
-    line = f"Pipeline: {pipeline['state']}"
-    if pipeline.get("model_id"):
-        line += f" (model {pipeline['model_id']})"
+    pipeline = data.pipeline
+    print(f"Eyetek {data.version} at {client.url}")
+    line = f"Pipeline: {pipeline.state}"
+    if pipeline.model_id:
+        line += f" (model {pipeline.model_id})"
     print(line)
-    if pipeline.get("error"):
-        print(f"  Error: {pipeline['error']}")
-    for camera in pipeline.get("cameras", []):
-        print(f"  Camera: {camera['name']} ({camera['camera_uid']})")
-    if data.get("recording"):
-        print(f"Recording: {data['recording']['path']}")
-    if data.get("session"):
-        print(f"Busy with {data['session']['owner']}")
-    for job in data.get("jobs", []):
-        progress = f" {job['step']}/{job['total']}" if job["step"] else ""
-        print(f"Job: {job['kind']} {job['state']}{progress}")
+    if pipeline.error:
+        print(f"  Error: {pipeline.error}")
+    for camera in pipeline.cameras:
+        print(f"  Camera: {camera.name} ({camera.camera_uid})")
+    if data.recording:
+        print(f"Recording: {data.recording.path}")
+    if data.session:
+        print(f"Busy with {data.session.owner}")
+    for job in data.jobs:
+        progress = f" {job.step}/{job.total}" if job.step else ""
+        print(f"Job: {job.kind} {job.state}{progress}")
     return 0
 
 
@@ -306,7 +298,9 @@ def get_parser():
 
     p = sub.add_parser("status", help="show a running server's status")
     p.add_argument(
-        "--url", default=f"http://127.0.0.1:{WEB_API_PORT}", help="server URL"
+        "--url",
+        help=f"server URL (default: $EYETEK_URL, else "
+        f"http://127.0.0.1:{WEB_API_PORT})",
     )
     p.add_argument("--token", help=f"access token (or ${TOKEN_ENV_VAR})")
     p.add_argument("--json", action="store_true", help="print raw JSON")

@@ -500,6 +500,7 @@ source = { editable = "packages/eyetek" }
 dependencies = [
     { name = "av" },
     { name = "cv2-enumerate-cameras" },
+    { name = "eyetek-client" },
     { name = "fastapi" },
     { name = "mediapipe" },
     { name = "numpy" },
@@ -520,6 +521,7 @@ demo = [
 requires-dist = [
     { name = "av", specifier = ">=14.0" },
     { name = "cv2-enumerate-cameras", specifier = ">=1.3" },
+    { name = "eyetek-client", editable = "packages/eyetek-client" },
     { name = "fastapi", specifier = ">=0.135.2" },
     { name = "mediapipe", specifier = ">=0.10.18,<0.11" },
     { name = "numpy", specifier = ">=1.26" },
