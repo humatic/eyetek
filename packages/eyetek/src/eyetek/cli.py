@@ -278,7 +278,7 @@ def add_serve_arguments(parser):
     parser.add_argument(
         "--dev",
         action="store_true",
-        help="allow the web UI's dev server (localhost:3000)",
+        help="allow the web UI's dev server (localhost:5173)",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="verbose logging"

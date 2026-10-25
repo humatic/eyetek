@@ -241,6 +241,12 @@ def test_webui_is_served(engine, tmp_path):
         assert client.get("/api/v1/health").status_code == 200
 
 
+def test_placeholder_without_webui(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Eyetek is running" in r.text
+
+
 # --- Security --------------------------------------------------------------
 
 
@@ -270,11 +276,11 @@ def test_cross_origin_requests_are_refused(client):
 def test_dev_mode_allows_the_ui_dev_server(engine, tmp_path):
     app = create_app(engine, dev=True, webui_dir=str(tmp_path))
     with TestClient(app, base_url="http://localhost:8080") as client:
-        dev = {"Origin": "http://localhost:3000"}
+        dev = {"Origin": "http://localhost:5173"}
         r = client.get("/api/v1/status", headers=dev)
         assert r.status_code == 200
         assert r.headers["access-control-allow-origin"] == (
-            "http://localhost:3000"
+            "http://localhost:5173"
         )
 
 

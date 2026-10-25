@@ -5,7 +5,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from pydantic.json_schema import models_json_schema
@@ -31,19 +31,16 @@ logger = logging.getLogger(__name__)
 
 API_PREFIX = "/api/v1"
 
-# Origins of the web UI's development server (`npm run dev`)
-DEV_ORIGINS = {
-    "http://localhost:5173",  # Vite
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-}
+# Origins of the web UI's development server (`npm run dev`), for calling
+# the API directly rather than through its proxy
+DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 
-# The web UI (a static export of webui/) is copied here when the package is
-# built; the committed index.html is a placeholder. EYETEK_WEBUI_DIR can
-# point elsewhere, e.g. at a local webui/out build.
+# The web UI, built from webui/ by `just webui-build` (not committed; the
+# package's builds include it). Without it, a placeholder page is served.
+# EYETEK_WEBUI_DIR can point elsewhere.
 WEBUI_DIR_ENV_VAR = "EYETEK_WEBUI_DIR"
 WEBUI_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webui")
+PLACEHOLDER_PAGE = os.path.join(os.path.dirname(__file__), "placeholder.html")
 
 # Event messages (WebSocket and public ZMQ stream) aren't REST responses,
 # so they are added to the OpenAPI schema explicitly for client generators
@@ -152,6 +149,10 @@ def create_app(engine=None, security=None, dev=False, webui_dir=None):
         app.mount("/", WebUIFiles(directory=webui_dir, html=True))
     else:
         logger.warning("Web UI not found in %s", webui_dir)
+
+        @app.get("/", include_in_schema=False)
+        def placeholder():
+            return FileResponse(PLACEHOLDER_PAGE)
 
     _install_openapi(app)
     return app

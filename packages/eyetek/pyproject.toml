@@ -65,5 +65,9 @@ source = "vcs"
 # are ignored.
 raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
 
+[tool.hatch.build]
+# The built web UI is gitignored, but belongs in the distributions
+artifacts = ["src/eyetek/webui/"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/eyetek"]

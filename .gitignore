@@ -16,12 +16,9 @@ htmlcov/
 
 # Node / web UI
 node_modules/
-.next/
-webui/out/
 
-# Built web UI copied into the package (placeholder index.html is tracked)
-packages/eyetek/src/eyetek/webui/*
-!packages/eyetek/src/eyetek/webui/index.html
+# The web UI's build output, which the eyetek package serves
+packages/eyetek/src/eyetek/webui/
 
 # Docs
 site/
