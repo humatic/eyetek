@@ -42,21 +42,21 @@ EYE_LANDMARKS_RIGHT = [
     155,  # inner 2
     173,  # inner 3
     243,  # inner 4
-    7,    # outer 1
-    33,   # outer 2
+    7,  # outer 1
+    33,  # outer 2
     130,  # outer 3
     246,  # outer 4
 ]
 
 
 def load_model(
-        path=None,
-        model_cls=None,
-        device=None,
-        model_args=None,
-        model_kwargs=None,
-        return_data=False,
-        ):
+    path=None,
+    model_cls=None,
+    device=None,
+    model_args=None,
+    model_kwargs=None,
+    return_data=False,
+):
     """
     Convenience method to load a model from file in a variety of contexts.
     """
@@ -69,9 +69,9 @@ def load_model(
 
     # Validate device (use GPU if available)
     if not device:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        device = "cuda" if torch.cuda.is_available() else "cpu"
     if isinstance(device, str):
-        assert device in ('cpu', 'cuda')
+        assert device in ("cpu", "cuda")
         device = torch.device(device)
 
     # Load model from file
@@ -88,7 +88,6 @@ def load_model(
 
 
 class EyeGazeRegularizer(nn.Module):
-
     def __init__(self):
         super().__init__()
         self.cos_sim = torch.nn.CosineSimilarity(dim=1)
@@ -96,7 +95,7 @@ class EyeGazeRegularizer(nn.Module):
     def forward(self, outputs, targets):
 
         # Get x-y components of canonical eye orientations: [batch, eyes, xy]
-        eyes = outputs['canon_eyes_ori']
+        eyes = outputs["canon_eyes_ori"]
         eyes = eyes.transpose(1, 2)  # TODO: remove need for this
         assert eyes.shape[1:] == (3, 2)
         eyes = eyes[:, :2]  # drop z column
@@ -127,7 +126,6 @@ class EyeGazeRegularizer(nn.Module):
 
 
 class AccLoss(nn.Module):
-
     def __init__(self, alpha=0.1, beta=1):
         super().__init__()
         self.alpha = alpha
@@ -137,11 +135,11 @@ class AccLoss(nn.Module):
     def forward(self, outputs, data=None, cache={}, **kwargs):
 
         # 3 columns of screen coords (left eye, right eye, head)
-        screen = outputs['screen']
+        screen = outputs["screen"]
         assert screen.shape[1:] == (3, 2)
 
         # Make target broadcastable
-        targets = data['targets'].unsqueeze(1)
+        targets = data["targets"].unsqueeze(1)
 
         # Compute L1 error
         # TODO: enable optional L2
@@ -151,15 +149,14 @@ class AccLoss(nn.Module):
         loss = err[:, :2].mean()
 
         # Additional regularization when training
-        if kwargs['train']:
-
+        if kwargs["train"]:
             # Use head error as regularizer
             head_reg = self.alpha * err[:, 2].mean()
-            cache['head_reg'] = head_reg
+            cache["head_reg"] = head_reg
 
             # Add gaze regularizer
             gaze_reg = self.beta * self.gaze_reg(outputs, targets)
-            cache['gaze_reg'] = gaze_reg
+            cache["gaze_reg"] = gaze_reg
 
             loss = loss + head_reg + gaze_reg
 
@@ -167,14 +164,13 @@ class AccLoss(nn.Module):
 
 
 class SoftGrid2D(nn.Module):
-
     def __init__(self, modes=3, temp=5, **kwargs):
         super().__init__()
 
         self.modes = modes
         self.temp = temp
         self.norm = nn.BatchNorm1d(2, affine=False, momentum=0.01)
-        self.coef = nn.parameter.Parameter(torch.randn(6, 2*modes))
+        self.coef = nn.parameter.Parameter(torch.randn(6, 2 * modes))
         self.softmax = torch.nn.Softmax(dim=2)
 
     def forward(self, points):
@@ -185,7 +181,7 @@ class SoftGrid2D(nn.Module):
 
         # Create polynomial variable parts
         x, y = points[:, 0], points[:, 1]
-        p = torch.stack([x**2, y**2, x*y, x, y, torch.ones_like(x)], 1)
+        p = torch.stack([x**2, y**2, x * y, x, y, torch.ones_like(x)], 1)
 
         # Evaluate polynomial for each mode
         modes = (p @ self.coef).reshape(-1, 2, self.modes)
@@ -200,11 +196,10 @@ class SoftGrid2D(nn.Module):
 
 
 class IrisDeltaProcessor(nn.Module):
-
     """
     Extract relative iris positions from from facial landmarks.
     """
-    
+
     def __init__(self):
         super().__init__()
 
@@ -215,18 +210,19 @@ class IrisDeltaProcessor(nn.Module):
         # face model. In other words, we must reverse the y and z
         # coordinates.
         A = torch.diag(torch.tensor([1, -1, -1, 1], dtype=torch.float))
-        self.register_buffer('A', A)
-        
+        self.register_buffer("A", A)
+
         # Also, in the virtual 3D space, the camera is centered at the
         # origin, so we need to adjust the point cloud coords such that
         # the z-axis passes straight through the center of the image.
-        b = torch.tensor([-0.5, 0.5, 0., 0.], dtype=torch.float)
-        self.register_buffer('b', b)
+        b = torch.tensor([-0.5, 0.5, 0.0, 0.0], dtype=torch.float)
+        self.register_buffer("b", b)
 
         # Indices for extracting subset of landmarks related to eyes
         indices = torch.tensor(
-            EYE_LANDMARKS_LEFT + EYE_LANDMARKS_RIGHT, dtype=torch.int)
-        self.register_buffer('indices', indices)
+            EYE_LANDMARKS_LEFT + EYE_LANDMARKS_RIGHT, dtype=torch.int
+        )
+        self.register_buffer("indices", indices)
 
     def reorient_landmarks(self, X, Ti):
         """
@@ -278,7 +274,6 @@ class IrisDeltaProcessor(nn.Module):
 
 
 class HeadTiltProcessor(nn.Module):
-
     """
     Compute angles representing how the head is tilted in relation to the
     camera for each eye. The mirror effect of the eyes is removed.
@@ -334,7 +329,6 @@ class HeadTiltProcessor(nn.Module):
 
 
 class GazeProcessor(nn.Module):
-
     """
     Return eye orientation vectors relative to the canonical face.
     """
@@ -342,7 +336,7 @@ class GazeProcessor(nn.Module):
     def __init__(
         self,
         hidden_sizes=128,
-        activ_type='Sigmoid',
+        activ_type="Sigmoid",
         drop_prob=0.1,
         clamp_temp=100,
     ):
@@ -376,12 +370,12 @@ class GazeProcessor(nn.Module):
             torch.tan(torch.deg2rad(torch.tensor(-45))),
             torch.tan(torch.deg2rad(torch.tensor(45))),
             temp=torch.tensor(clamp_temp),
-            )
+        )
         self.eye_range_y = SoftClamp(
             torch.tan(torch.deg2rad(torch.tensor(-30))),
             torch.tan(torch.deg2rad(torch.tensor(50))),
             temp=torch.tensor(clamp_temp),
-            )
+        )
 
     def forward(self, blendshapes, transforms, landmarks):
 
@@ -461,7 +455,6 @@ class GazeProcessor(nn.Module):
 
 
 class CanonicalHeadOrientation(nn.Module):
-
     """
     Instead of trying to derive the head orientation vector directly from the
     transformation matrix, we instead choose to use the mean eye orientation
@@ -494,7 +487,7 @@ class CanonicalHeadOrientation(nn.Module):
         eye_l = self._bn_eye_l.running_mean
         eye_r = self._bn_eye_r.running_mean
         b = self.bias
-        head_ori = (1-b) * eye_l + b * eye_r
+        head_ori = (1 - b) * eye_l + b * eye_r
 
         # Preserve batch dimension
         head_ori = head_ori.repeat(eyes_ori.shape[0], 1)
@@ -504,18 +497,17 @@ class CanonicalHeadOrientation(nn.Module):
 
 
 class Model(SaveMixin, nn.Module):
-
     """
     Variational Autoencoder for denoising and extracting eye coordinates.
     """
 
     DEFAULTS = dict(
         enc_hidden_sizes=128,
-        enc_activ_type='SiLU',
+        enc_activ_type="SiLU",
         enc_drop_prob=0.1,
         max_runs=100,
         max_cams=100,
-        )
+    )
 
     def __init__(self, **kwargs):
         super().__init__()
@@ -530,33 +522,36 @@ class Model(SaveMixin, nn.Module):
 
         # Encoder for pulling out x-y coords for each eye
         self.gaze_proc = GazeProcessor(
-            hidden_sizes=p['enc_hidden_sizes'],
-            activ_type=p['enc_activ_type'],
-            drop_prob=p['enc_drop_prob'],
-            )
+            hidden_sizes=p["enc_hidden_sizes"],
+            activ_type=p["enc_activ_type"],
+            drop_prob=p["enc_drop_prob"],
+        )
 
         # Module to track and learn intrinsic params of global system layout
         self.system = SystemIntrinsics(
-            max_runs=p['max_runs'],
-            max_cams=p['max_cams'],
-            )
+            max_runs=p["max_runs"],
+            max_cams=p["max_cams"],
+        )
 
         # Eye center locations in canonical face space
-        eye_centers = torch.tensor([
-            [*LEFT_IRIS_CENTER, 1.0],
-            [*RIGHT_IRIS_CENTER, 1.0],
-            ])
-        self.register_buffer('eye_centers', eye_centers)
+        eye_centers = torch.tensor(
+            [
+                [*LEFT_IRIS_CENTER, 1.0],
+                [*RIGHT_IRIS_CENTER, 1.0],
+            ]
+        )
+        self.register_buffer("eye_centers", eye_centers)
 
         self.get_head_ori = CanonicalHeadOrientation()
 
     def forward(
-            self,
-            blendshapes=None,
-            transforms=None,
-            landmarks=None,
-            run_ids=None,
-            **kwargs):
+        self,
+        blendshapes=None,
+        transforms=None,
+        landmarks=None,
+        run_ids=None,
+        **kwargs,
+    ):
 
         # Use default run ID if none are provided
         run_ids = self.system.default_run_id if run_ids is None else run_ids
@@ -618,4 +613,4 @@ class Model(SaveMixin, nn.Module):
             head_ori=head_ori,
             canon_eyes_ori=canon_eyes_ori,
             canon_head_ori=canon_head_ori,
-            )
+        )

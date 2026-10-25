@@ -15,7 +15,11 @@ from functools import wraps
 from typing import NamedTuple
 
 from eyetek.common import (
-    MainProgram, MultiprocMixin, get_now_ms, get_record_dir)
+    MainProgram,
+    MultiprocMixin,
+    get_now_ms,
+    get_record_dir,
+)
 
 from . import __version__
 from .addresses import (
@@ -24,7 +28,7 @@ from .addresses import (
     EVENT_PUB_PORT,
     VIDEO_BROADCAST_PORT,
     get_web_api_addr,
-    )
+)
 from .api import threaded_web_server
 from .camera import CameraWorker, CameraInfo, find_camera
 from .event_proxy import EventProxy
@@ -41,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 def new_record_path():
     record_dir = get_record_dir()
-    return os.path.join(record_dir, f'record_{get_now_ms()}')
+    return os.path.join(record_dir, f"record_{get_now_ms()}")
 
 
 class RecorderEvents(NamedTuple):
@@ -53,7 +57,7 @@ def _validate_camera_list(cameras):
     if isinstance(cameras, (CameraInfo, str, int)):
         cameras = [cameras]
     if not isinstance(cameras, (list, tuple)):
-        raise TypeError('Invalid camera list')
+        raise TypeError("Invalid camera list")
     validated = []
     for i, cam in enumerate(cameras):
         # Raises ValueError if camera invalid
@@ -62,29 +66,28 @@ def _validate_camera_list(cameras):
 
 
 class ServerInstance(MultiprocMixin):
-
     """
     Create and run a single instance of the full ensemble of worker
     processes/ threads required for the camera-landmark-inference pipeline.
     """
 
     def __init__(
-            self,
-            *args,
-            public=False,
-            cameras=None,
-            landmark_kwargs=None,
-            inference_kwargs=None,
-            broadcast_video=False,
-            plugins=None,
-            **kwargs,
-            ):
+        self,
+        *args,
+        public=False,
+        cameras=None,
+        landmark_kwargs=None,
+        inference_kwargs=None,
+        broadcast_video=False,
+        plugins=None,
+        **kwargs,
+    ):
 
         # Workers require a process-safe "stop event" to know when to shutdown.
         # The event can be provided externally or auto-created here. Either
         # way, the calling process is responsible for triggering the event.
         # Use `trigger_stop_event` when utilizing the auto-created event.
-        kwargs.setdefault('stop_event', mp.Event())
+        kwargs.setdefault("stop_event", mp.Event())
         super().__init__(*args, **kwargs)
 
         self._public = public
@@ -132,7 +135,7 @@ class ServerInstance(MultiprocMixin):
 
         # Same instance cannot be started multiple times
         if self.stop_event.is_set():
-            raise RuntimeError('ServerInstance cannot be started again')
+            raise RuntimeError("ServerInstance cannot be started again")
 
         # Start new exit stack
         self.start_exit_stack()
@@ -142,7 +145,7 @@ class ServerInstance(MultiprocMixin):
 
         # Start camera procs and camera manager thread
         if not self._cameras:
-            logger.warning('No cameras configured')
+            logger.warning("No cameras configured")
         for info, event in zip(self._cameras, self._camera_ready_events):
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
@@ -153,27 +156,28 @@ class ServerInstance(MultiprocMixin):
         if self._enable_landmark:
             self.start_proc(LandmarkWorker, **self._landmark_kwargs)
         else:
-            logger.info('Landmarker disabled')
+            logger.info("Landmarker disabled")
 
         # Start inference manager that produces screen coord predictions
         if self._enable_inference:
             self.start_proc(InferenceWorker, **self._inference_kwargs)
         else:
-            logger.info('Inferencer disabled')
+            logger.info("Inferencer disabled")
 
         # Start video broadcast thread
         if self._enable_video_broadcast:
             self.start_thread(
                 VideoBroadcast,
                 public=self._public,
-                ready_event=self._video_broadcast_ready_event)
+                ready_event=self._video_broadcast_ready_event,
+            )
         else:
-            logger.info('Video broadcast disabled')
+            logger.info("Video broadcast disabled")
 
     def start_record(self, out_path=None, extra=None):
 
         if self._recorder_events:
-            raise RuntimeError('Server already recording')
+            raise RuntimeError("Server already recording")
 
         # Auto-gen output path if not provided
         if not out_path:
@@ -186,7 +190,8 @@ class ServerInstance(MultiprocMixin):
                 json.dumps(extra)
             except TypeError:
                 raise RuntimeError(
-                    'Extra context for recording is not JSON serializable')
+                    "Extra context for recording is not JSON serializable"
+                )
 
         # Get record handlers from plugins, if any
         handlers = []
@@ -204,7 +209,7 @@ class ServerInstance(MultiprocMixin):
             out_path=out_path,
             handlers=handlers,
             extra=extra,
-            )
+        )
         self._recorder_events = events
 
         return out_path
@@ -219,15 +224,16 @@ class ServerInstance(MultiprocMixin):
 
 def threadsafe(f):
     """Decorator for enhancing thread-safety of ServerManager methods."""
+
     @wraps(f)
     def wrapper(self, *args, **kwds):
         with self._lock:
             return f(self, *args, **kwds)
+
     return wrapper
 
 
 class ServerManager:
-
     _lock = threading.Lock()
 
     def __init__(self, log_queue, defaults=None):
@@ -240,7 +246,7 @@ class ServerManager:
 
         # TODO: don't use threadsafe locks here
 
-        logger.debug('Cleaning up server manager')
+        logger.debug("Cleaning up server manager")
         self.stop_calibrate()
         self.stop_record()
         self.stop_stream()
@@ -268,7 +274,7 @@ class ServerManager:
             event_port=EVENT_PUB_PORT,
             sink_port=EVENT_SINK_PORT,
             video_port=VIDEO_BROADCAST_PORT,
-            )
+        )
 
     @threadsafe
     def start_stream(self, **kwargs):
@@ -276,7 +282,7 @@ class ServerManager:
 
         # Only one instance at a time
         if self._instance:
-            raise RuntimeError('Server already started')
+            raise RuntimeError("Server already started")
 
         # Update default settings with new kwargs
         new_kwargs = deepcopy(self._defaults)
@@ -296,7 +302,7 @@ class ServerManager:
     @threadsafe
     def start_record(self, **kwargs):
         if not self._instance:
-            raise RuntimeError('Server not started')
+            raise RuntimeError("Server not started")
         return self._instance.start_record(**kwargs)
 
     @threadsafe
@@ -306,16 +312,12 @@ class ServerManager:
 
     @threadsafe
     def start_calibrate(
-        self,
-        data_paths=None,
-        out_model_path=None,
-        prog_queue=None,
-        **kwargs
+        self, data_paths=None, out_model_path=None, prog_queue=None, **kwargs
     ):
 
         if self._finetuner:
             if self._finetuner.is_alive():
-                raise RuntimeError('Calibration in progress')
+                raise RuntimeError("Calibration in progress")
             self._finetuner.stop()
             self._finetuner = None
 
@@ -324,11 +326,11 @@ class ServerManager:
             total = result.max_epochs
             value = round(100 * (step + 1) / total)
             loss = result.train_results[-1].loss.item()
-            rich.print(f'{value}% done; {loss:0.3f} loss')
+            rich.print(f"{value}% done; {loss:0.3f} loss")
             if prog_queue:
                 prog_queue.put_nowait((step, total))
 
-        kwargs.setdefault('callback', callback)
+        kwargs.setdefault("callback", callback)
 
         self._finetuner = DwellFinetuner(data_paths, out_model_path, **kwargs)
         self._finetuner.start()
@@ -348,21 +350,22 @@ class ServerManager:
 
 def add_public_argument(parser):
     parser.add_argument(
-        '--public',
-        action='store_true',
-        help='listen on all network interfaces instead of localhost only '
-             '(no authentication yet; use on trusted networks only)')
+        "--public",
+        action="store_true",
+        help="listen on all network interfaces instead of localhost only "
+        "(no authentication yet; use on trusted networks only)",
+    )
 
 
 def warn_if_public(public):
     if public:
         logger.warning(
-            'Listening on all network interfaces without authentication. '
-            'Anyone on this network can control Eyetek and send it events.')
+            "Listening on all network interfaces without authentication. "
+            "Anyone on this network can control Eyetek and send it events."
+        )
 
 
 class ServerMixin:
-
     def init_server_manager(self, **defaults):
         """
         Create and return a new ServerManager object. Register its cleanup
@@ -389,20 +392,21 @@ class ServerMixin:
 
 
 class ServerProgram(ServerMixin, MainProgram):
-
     def get_arg_parser(self):
 
-        parser = argparse.ArgumentParser('eyetek-server')
+        parser = argparse.ArgumentParser("eyetek-server")
         # parser.add_argument(
         #     '--broadcast',
         #     action='store_true',
         #     help='enable video broadcasting')
         add_public_argument(parser)
         parser.add_argument(
-            '-v', '--verbose',
-            action='store_true',
-            help='enable verbose output')
-        parser.add_argument('--version', action='version', version=__version__)
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="enable verbose output",
+        )
+        parser.add_argument("--version", action="version", version=__version__)
 
         return parser
 
@@ -412,7 +416,7 @@ class ServerProgram(ServerMixin, MainProgram):
         self.single_instance()
 
         # Start API web server
-        public = getattr(args, 'public', False)
+        public = getattr(args, "public", False)
         warn_if_public(public)
         manager = self.init_server_manager(public=public)
         self.start_web_server(manager, public=public)
@@ -423,10 +427,10 @@ class ServerProgram(ServerMixin, MainProgram):
 
 
 def main():
-    mp.set_start_method('spawn')
+    mp.set_start_method("spawn")
     prog = ServerProgram()
     sys.exit(prog())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

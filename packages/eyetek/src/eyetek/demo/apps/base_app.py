@@ -1,5 +1,6 @@
 import logging
 import numpy as np
+
 # import queue
 import rich
 import threading
@@ -17,14 +18,14 @@ from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 logger = logging.getLogger(__name__)
 
 
-TRACK_MODE_BOTH = 'Head + Eyes'
-TRACK_MODE_HEAD = 'Head'
-TRACK_MODE_EYES = 'Eyes'
+TRACK_MODE_BOTH = "Head + Eyes"
+TRACK_MODE_HEAD = "Head"
+TRACK_MODE_EYES = "Eyes"
 TRACK_MODES = [
     TRACK_MODE_BOTH,
     TRACK_MODE_HEAD,
     TRACK_MODE_EYES,
-    ]
+]
 
 DEFAULT_TRACK_MODE = TRACK_MODE_BOTH
 
@@ -51,9 +52,7 @@ def clamp_to_region(pos, region, margin=None):
     assert m >= 0 and w > 0 and h > 0
 
     # Clamp pointer position to region
-    pos = (
-        min(max(x, left), right),
-        min(max(y, top), bot))
+    pos = (min(max(x, left), right), min(max(y, top), bot))
 
     # Indicate if clamped position is suitable to use or too far out
     xok = left - m <= x and x <= right + m
@@ -64,13 +63,12 @@ def clamp_to_region(pos, region, margin=None):
 
 
 class PredToCursor:
-
     def __init__(
-            self,
-            main_window,
-            dwell_kwargs=None,
-            sens_scale=None,
-            ):
+        self,
+        main_window,
+        dwell_kwargs=None,
+        sens_scale=None,
+    ):
         self.main_window = main_window
         self.ppcm = get_screen_ppcm()
 
@@ -87,7 +85,7 @@ class PredToCursor:
         if dwell:
             dwell = None
             if xy is not None:
-                dwell = self.track_dwell(xy, pred['pos'].timestamp)
+                dwell = self.track_dwell(xy, pred["pos"].timestamp)
             return xy, dwell
         return xy
 
@@ -98,7 +96,7 @@ class PredToCursor:
     def _get_filtered_pos(self, pred):
         if not pred:
             return None
-        return pred.get('pos', None)  # FilteredPosition object or None
+        return pred.get("pos", None)  # FilteredPosition object or None
 
     def get_cursor_xy(self, pred, widget):
 
@@ -167,25 +165,25 @@ class PredToCursor:
 
 
 class BaseApp(QObject):
-
     TRACK_MODES = TRACK_MODES
     DEFAULT_TRACK_MODE = DEFAULT_TRACK_MODE
 
     _finalize_signal = Signal()
 
     def __init__(
-            self,
-            main_window,
-            *args,
-            fullscreen=False,
-            model_path=None,
-            track_mode=None,
-            cameras=None,
-            dwell_kwargs=None,
-            smoothing=None,
-            gestures=None,
-            enable_gestures=True,
-            **kwargs):
+        self,
+        main_window,
+        *args,
+        fullscreen=False,
+        model_path=None,
+        track_mode=None,
+        cameras=None,
+        dwell_kwargs=None,
+        smoothing=None,
+        gestures=None,
+        enable_gestures=True,
+        **kwargs,
+    ):
 
         super().__init__(*args, **kwargs)
 
@@ -195,19 +193,19 @@ class BaseApp(QObject):
         # Find latest calibrated model
         model_path = model_path or find_latest_calib_model()
         if not model_path:
-            logger.warning('No available model')
+            logger.warning("No available model")
         self._model_path = model_path
 
         # Tracking mode (head+eyes, eyes only, head only)
         self.track_mode = track_mode or DEFAULT_TRACK_MODE
         if self.track_mode not in TRACK_MODES:
-            raise RuntimeError('Invalid tracking mode')
+            raise RuntimeError("Invalid tracking mode")
         sens_scale = DEFAULT_SENS_SCALES[self.track_mode]
         self.pred_to_curs = PredToCursor(
             self.main_window,
             sens_scale=sens_scale,
             dwell_kwargs=dwell_kwargs,
-            )
+        )
 
         mix_weights = DEFAULT_TRACK_MODE_WEIGHTS[self.track_mode]
 
@@ -226,18 +224,18 @@ class BaseApp(QObject):
         self._landmark_kwargs = dict(
             face=True,
             pose=True,
-            )
+        )
         self._filter_kwargs = dict(
             fuse_kwargs=None,
             mixer_kwargs=dict(
                 weights=mix_weights,
                 adaptive_thresh=smoothing,
-                ),
-            )
+            ),
+        )
         if enable_gestures:
             self._gesture_kwargs = dict(
                 gestures=gestures,
-                )
+            )
         else:
             self._gesture_kwargs = False
 
@@ -256,17 +254,17 @@ class BaseApp(QObject):
         kwargs = dict(
             # Note: these kwargs are passed directly to ServerInstance
             cameras=self._cameras,
-            landmark_kwargs=self._landmark_kwargs,    # to LandmarkWorker
-            inference_kwargs=dict(                    # to InferenceWorker
+            landmark_kwargs=self._landmark_kwargs,  # to LandmarkWorker
+            inference_kwargs=dict(  # to InferenceWorker
                 model_path=self._model_path,
-                filter_kwargs=self._filter_kwargs,    # to FilterWorker
+                filter_kwargs=self._filter_kwargs,  # to FilterWorker
                 gesture_kwargs=self._gesture_kwargs,  # to GestureProcessor
-                ),
+            ),
             # broadcast_video=False,
             # plugins=None,
             # public=True,
-            )
-        rich.print('[bold]Stream settings:[/bold]', kwargs)
+        )
+        rich.print("[bold]Stream settings:[/bold]", kwargs)
         self.bridge.start_stream.emit(kwargs, [])
 
     def stop(self):
@@ -293,7 +291,6 @@ class BaseApp(QObject):
         now = time.perf_counter()
 
         if isinstance(msg, FilteredPosition):
-
             # Track latest valid data time
             self._pos_recency = now
 

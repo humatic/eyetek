@@ -26,10 +26,10 @@ def compress_frame(frame: np.ndarray, quality: int = 70) -> bytes:
 
     # Encode to JPEG
     encode_param = [int(cv.IMWRITE_JPEG_QUALITY), quality]
-    success, encoded = cv.imencode('.jpg', frame, encode_param)
+    success, encoded = cv.imencode(".jpg", frame, encode_param)
 
     if not success:
-        raise ValueError('Failed to encode frame')
+        raise ValueError("Failed to encode frame")
 
     return encoded
 
@@ -41,7 +41,6 @@ def decompress_frame(buf):
 
 
 class VideoBroadcast(ZmqProcMethod):
-
     def __init__(self, *args, public=False, quality=20, **kwargs):
         super().__init__(*args, **kwargs)
         self._public = public
@@ -50,15 +49,13 @@ class VideoBroadcast(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         with self.new_exit_stack():
-
             addr = get_video_broadcast_addr(public=self._public)
-            video_sock = zmq_mgr.bind('PUB', addr)
+            video_sock = zmq_mgr.bind("PUB", addr)
             event_sock = subscribe_events(zmq_mgr, camera_frame=True)
             frame_server = self.enter_context(CameraFrameServer())
 
             ready_triggered = False
             while self.keep_running():
-
                 if not event_sock.poll(200):
                     continue
 
@@ -71,14 +68,12 @@ class VideoBroadcast(ZmqProcMethod):
                 # We only want to send the most recent frame per camera.
                 latest = {}
                 for msg_type, msg in zmq_mgr.recv_all(event_sock):
-
                     # Decode and track latest CameraFrameHeader per camera
                     msg = unpack_event_message(msg_type, msg)
                     latest[msg.camera] = msg
 
                 # Send latest frame for each camera in the set
                 for camera, msg in latest.items():
-
                     # Retrieve camera frame data
                     frame = frame_server.get_frame(msg, copy=False)
 

@@ -21,11 +21,11 @@ def _validate_shm_name(name):
     """
     if len(name.encode()) > SHM_NAME_MAX_LEN:
         raise ValueError(
-            'SharedMemory name more than %i bytes' % SHM_NAME_MAX_LEN)
+            "SharedMemory name more than %i bytes" % SHM_NAME_MAX_LEN
+        )
 
 
 class ShmBuffer:
-
     def __init__(self, name=None, create=False, size=0):
         self._name = name
         self._size = size
@@ -34,24 +34,25 @@ class ShmBuffer:
 
     def __enter__(self):
         if self.data:
-            raise ValueError('SharedMemory object already set')
+            raise ValueError("SharedMemory object already set")
         self.data = SharedMemory(
-            create=self._create, size=self._size, name=self._name)
+            create=self._create, size=self._size, name=self._name
+        )
         _validate_shm_name(self.data.name)
         return self
 
     def __exit__(self, *args):
         if self.data:
-            logger.debug('Closing handle to shared memory: %s', self.data.name)
+            logger.debug("Closing handle to shared memory: %s", self.data.name)
             self.data.close()
             if self._create:
-                logger.debug('Deleting shared memory: %s', self.data.name)
+                logger.debug("Deleting shared memory: %s", self.data.name)
                 self.data.unlink()
         self.data = None
 
     def _assert_set(self):
         if self.data is None:
-            raise ValueError('SharedMemory object not set')
+            raise ValueError("SharedMemory object not set")
 
     @property
     def name(self):
@@ -71,7 +72,6 @@ class ShmBuffer:
 
 
 class ShmRotatingBuffer(ShmBuffer):
-
     """
     New data is appended in a rotating fashion. Each new data block starts
     with a unique integer identifier (e.g. timestamp) to allow consumers to
@@ -80,7 +80,7 @@ class ShmRotatingBuffer(ShmBuffer):
     """
 
     # 8-byte integer identifier
-    IDENT_FORMAT = '<Q'
+    IDENT_FORMAT = "<Q"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -105,8 +105,8 @@ class ShmRotatingBuffer(ShmBuffer):
 
         # Flash data and ident bytes to buffer
         i = self._buf_idx
-        self.data.buf[i:i+len(ident)] = ident
-        self.data.buf[i+len(ident):i+size] = data
+        self.data.buf[i : i + len(ident)] = ident
+        self.data.buf[i + len(ident) : i + size] = data
 
         # Update index
         self._buf_idx = i + size
@@ -122,20 +122,19 @@ class ShmRotatingBuffer(ShmBuffer):
 
         # Verify that identifiers match
         ident = self._pack_ident(ident)
-        buf_ident = self.data.buf[i:i+len(ident)]
+        buf_ident = self.data.buf[i : i + len(ident)]
         if ident != buf_ident:
             return None
 
         # Wrap shared memory into ndarray
         i = i + len(ident)
-        data = self.data.buf[i:i+size]
+        data = self.data.buf[i : i + size]
         assert len(data) == size
 
         return data
 
 
 class ShmCacheServer(ExitStackServer):
-
     SHM_BUFFER_CLASS = None
 
     def __init__(self):
@@ -154,13 +153,13 @@ class ShmCacheServer(ExitStackServer):
     def get_shm_buffer_class(self):
         cls_ = self.SHM_BUFFER_CLASS
         if not cls_:
-            raise ValueError('Must define a shared memory buffer class')
+            raise ValueError("Must define a shared memory buffer class")
         assert issubclass(cls_, ShmBuffer)
         return cls_
 
     def connect_shm(self, shm_name):
         cls_ = self.get_shm_buffer_class()
-        logger.debug('Connecting to %s: %s', cls_.__name__, shm_name)
+        logger.debug("Connecting to %s: %s", cls_.__name__, shm_name)
         shm = self.enter_context(cls_(create=False, name=shm_name))
         self.set_shm(shm)
         return shm

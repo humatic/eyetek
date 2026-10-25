@@ -9,7 +9,13 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, QSize, QEvent, Signal
 from PySide6.QtGui import (
-    QIcon, QStandardItemModel, QStandardItem, QPainter, QPalette, QColor)
+    QIcon,
+    QStandardItemModel,
+    QStandardItem,
+    QPainter,
+    QPalette,
+    QColor,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -27,12 +33,11 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
-    )
+)
 
 from eyetek.common import MainProgram, BadInput
 from eyetek.camera import list_opencv_cameras
-from eyetek.server import (
-    ServerMixin, add_public_argument, warn_if_public)
+from eyetek.server import ServerMixin, add_public_argument, warn_if_public
 from eyetek.plugin import validate_plugins
 
 from .. import __version__
@@ -45,39 +50,38 @@ from .apps import (
     GestureRecordingApp,
     DwellCalibrationApp,
     GestureCalibrationApp,
-    )
+)
 from .assets import get_asset_path
+
 # from .model import Finetuner
 from .signal_bridge import SignalBridgeLoop, SignalBridgeMixin
 from .utils import (
     has_calib_model,
     list_calib_models,
-    )
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 class HomeToolButton(QToolButton):
-
     def __init__(self, *args, dark=False, **kwargs):
         super().__init__(*args, **kwargs)
-        icon_path = 'house-1-white.png' if dark else 'house-1-black.png'
+        icon_path = "house-1-white.png" if dark else "house-1-black.png"
         icon = QIcon(get_asset_path(icon_path))
         self.setIcon(icon)
         self.setFixedSize(40, 40)
         if dark:
-            self.setStyleSheet('background-color: #19191A;')
+            self.setStyleSheet("background-color: #19191A;")
 
 
 class PrimaryButton(QPushButton):
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.setStyleSheet("""
             QPushButton {
                 background-color: qlineargradient(
-                    x1: 0, y1: 0, x2: 0, y2: 1, 
+                    x1: 0, y1: 0, x2: 0, y2: 1,
                     stop: 0 #454554, stop: 1 #0C0C13);
                 border: none;
                 padding-top: 8;
@@ -104,7 +108,6 @@ class PrimaryButton(QPushButton):
 
 
 class ProgramSelectButton(PrimaryButton):
-
     def __init__(self, icon_name, text, parent=None):
         super().__init__(parent)
 
@@ -112,9 +115,11 @@ class ProgramSelectButton(PrimaryButton):
 
         icon_size = QSize(48, 48)
         self.icon_light = QIcon(
-            get_asset_path(icon_name + '-white.png')).pixmap(icon_size)
+            get_asset_path(icon_name + "-white.png")
+        ).pixmap(icon_size)
         self.icon_dark = QIcon(
-            get_asset_path(icon_name + '-black.png')).pixmap(icon_size)
+            get_asset_path(icon_name + "-black.png")
+        ).pixmap(icon_size)
 
         # Create a vertical layout for the button
         layout = QVBoxLayout(self)
@@ -140,16 +145,15 @@ class ProgramSelectButton(PrimaryButton):
         if event.type() == QEvent.HoverEnter:
             if self.isEnabled():
                 self.icon_label.setPixmap(self.icon_dark)
-                self.text_label.setStyleSheet('color: #000000;')
+                self.text_label.setStyleSheet("color: #000000;")
         elif event.type() == QEvent.HoverLeave:
             self.icon_label.setPixmap(self.icon_light)
-            self.text_label.setStyleSheet('')
+            self.text_label.setStyleSheet("")
 
         return super().eventFilter(obj, event)
 
 
 class BaseScreen(QWidget):
-
     def __init__(self, main_window):
         super().__init__(parent=main_window)
         self.main_window = main_window
@@ -165,10 +169,11 @@ class BaseScreen(QWidget):
     def change_screen_func(self, screen_name):
         def func():
             self.main_window.change_screen(screen_name)
+
         return func
 
     def home_screen_func(self):
-        return self.change_screen_func('home')
+        return self.change_screen_func("home")
 
     def get_footer_layout(self):
 
@@ -184,7 +189,6 @@ class BaseScreen(QWidget):
 
 
 class LargeButtonNavMixin(BaseScreen):
-
     def get_buttons_widget_args(self):
         raise NotImplementedError
 
@@ -212,15 +216,14 @@ class LargeButtonNavMixin(BaseScreen):
 
 
 class HomeScreen(LargeButtonNavMixin, BaseScreen):
-
     def __init__(self, main_window):
         super().__init__(main_window)
 
         buttons_widget, self.buttons = self.get_buttons_widget()
 
-        self.alert_text = 'Calibrate to enable all functions'
+        self.alert_text = "Calibrate to enable all functions"
         self.alert_label = QLabel(self.alert_text)
-        self.alert_label.setStyleSheet('font-size: 18px; font-weight: medium;')
+        self.alert_label.setStyleSheet("font-size: 18px; font-weight: medium;")
 
         self.auto_disable_buttons()
 
@@ -229,18 +232,19 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
         main_layout.addWidget(
             self.alert_label,
             stretch=1,
-            alignment=Qt.AlignBottom | Qt.AlignCenter)
+            alignment=Qt.AlignBottom | Qt.AlignCenter,
+        )
         main_layout.addWidget(buttons_widget, alignment=Qt.AlignCenter)
         main_layout.addStretch(stretch=1)
         self.setLayout(main_layout)
 
     def get_buttons_widget_args(self):
         button_args = [
-            (('cursor-move-direction', 'Calibrate'), 'calib_config'),
-            (('alphabet', 'Keyboard'), 'keyboard_config'),
-            (('cursor-double-click-3', 'Test Cursor'), 'cursor_config'),
-            (('grid-artboard', 'Test Grid'), 'grid_config'),
-            (('meeting-camera', 'Record Data'), 'record_config'),
+            (("cursor-move-direction", "Calibrate"), "calib_config"),
+            (("alphabet", "Keyboard"), "keyboard_config"),
+            (("cursor-double-click-3", "Test Cursor"), "cursor_config"),
+            (("grid-artboard", "Test Grid"), "grid_config"),
+            (("meeting-camera", "Record Data"), "record_config"),
         ]
 
         # Exclude buttons if simplified view
@@ -253,16 +257,15 @@ class HomeScreen(LargeButtonNavMixin, BaseScreen):
 
     def auto_disable_buttons(self):
         enable = has_calib_model()
-        for screen in ['keyboard_config', 'grid_config', 'cursor_config']:
+        for screen in ["keyboard_config", "grid_config", "cursor_config"]:
             b = self.buttons.get(screen)
             if b:
                 b.setEnabled(enable)
-        text = '' if enable else self.alert_text
+        text = "" if enable else self.alert_text
         self.alert_label.setText(text)
 
 
 class BaseSecondaryButtonScreen(LargeButtonNavMixin, BaseScreen):
-
     def __init__(self, main_window):
         super().__init__(main_window)
 
@@ -284,13 +287,12 @@ class BaseSecondaryButtonScreen(LargeButtonNavMixin, BaseScreen):
 
 
 class SelectRecordTypeScreen(BaseSecondaryButtonScreen):
-
     def get_buttons_widget_args(self):
 
         button_args = [
-            (('meeting-camera', 'Random'), 'random_record_config'),
-            (('meeting-camera', 'Cycle'), 'cycle_record_config'),
-            (('meeting-camera', 'Gesture'), 'gesture_record_config'),
+            (("meeting-camera", "Random"), "random_record_config"),
+            (("meeting-camera", "Cycle"), "cycle_record_config"),
+            (("meeting-camera", "Gesture"), "gesture_record_config"),
         ]
 
         # Exclude buttons if simplified view
@@ -303,34 +305,33 @@ class SelectRecordTypeScreen(BaseSecondaryButtonScreen):
 
 
 class SelectCalibrationTypeScreen(BaseSecondaryButtonScreen):
-
     def get_buttons_widget_args(self):
 
         button_args = [
-            (('cursor-move-direction', 'Eyes / Head'), 'dwell_calib_config'),
-            (('cursor-move-direction', 'Gestures'), 'gesture_calib_config'),  # noqa: E501
+            (("cursor-move-direction", "Eyes / Head"), "dwell_calib_config"),
+            (("cursor-move-direction", "Gestures"), "gesture_calib_config"),
         ]
 
         return button_args
 
 
 class ConfigDialog(QWidget):
-
     def __init__(self, title, start_app, settings_layout):
         super().__init__()
         self.setMinimumWidth(400)
 
         # Set white background
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet('ConfigDialog { background-color: white; }')
+        self.setStyleSheet("ConfigDialog { background-color: white; }")
 
         # Title text
         header = QLabel(title)
         header.setStyleSheet(
-            'font-size: 18px; font-weight: medium; padding: 0;')
+            "font-size: 18px; font-weight: medium; padding: 0;"
+        )
 
         # Primary button
-        primary_button = PrimaryButton('Start')
+        primary_button = PrimaryButton("Start")
         primary_button.clicked.connect(start_app)
 
         # Layout
@@ -347,14 +348,13 @@ class ConfigDialog(QWidget):
 
 
 class CameraListMixin:
-
     def __init__(
-            self,
-            *args,
-            camera_required=True,
-            multi_camera=False,
-            **kwargs,
-            ):
+        self,
+        *args,
+        camera_required=True,
+        multi_camera=False,
+        **kwargs,
+    ):
         self._camera_required = camera_required
         self._multi_camera = multi_camera
         self.camera_combo = QComboBox()
@@ -365,15 +365,15 @@ class CameraListMixin:
 
         cameras = list_opencv_cameras()
         labels = [
-            '%s [%s]' % (x.name or x.index, x.backend_name)
-            for x in cameras]
+            "%s [%s]" % (x.name or x.index, x.backend_name) for x in cameras
+        ]
 
         if self._multi_camera:
             cameras.insert(0, list(cameras))
-            labels.insert(0, 'All')
+            labels.insert(0, "All")
         if not self._camera_required:
             cameras.append([])
-            labels.append('None')
+            labels.append("None")
 
         self._camera_list = cameras
         self.camera_combo.clear()
@@ -387,7 +387,6 @@ class CameraListMixin:
 
 
 class BaseConfigScreen(CameraListMixin, BaseScreen):
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -429,11 +428,10 @@ class BaseConfigScreen(CameraListMixin, BaseScreen):
         raise NotImplementedError
 
     def _text2bool(self, text):
-        return text.lower() == 'yes'
+        return text.lower() == "yes"
 
 
 class ModelListMixin:
-
     def __init__(self, *args, **kwargs):
         self.model_combo = QComboBox()
         self.refresh_model_list()
@@ -452,7 +450,6 @@ class ModelListMixin:
 
 
 class MultiGestureWidget(QListView):
-
     def __init__(self, available, selected, max_selected=5):
         super().__init__()
 
@@ -471,7 +468,8 @@ class MultiGestureWidget(QListView):
             item = QStandardItem(gest)
             item.setCheckable(True)
             item.setCheckState(
-                Qt.Checked if gest in selected else Qt.Unchecked)
+                Qt.Checked if gest in selected else Qt.Unchecked
+            )
 
             # Disable checkbox auto-toggling by making items non-editable
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
@@ -495,11 +493,15 @@ class MultiGestureWidget(QListView):
         item = self.model().itemFromIndex(index)
         if item:
             item.setCheckState(
-                Qt.Checked if item.checkState() == Qt.Unchecked
-                else Qt.Unchecked)
+                Qt.Checked
+                if item.checkState() == Qt.Unchecked
+                else Qt.Unchecked
+            )
 
-            state = 'Checked' if item.checkState() == Qt.Checked else 'Unchecked'  # noqa: E501
-            print(f'{item.text()} is {state}')
+            state = (
+                "Checked" if item.checkState() == Qt.Checked else "Unchecked"
+            )
+            print(f"{item.text()} is {state}")
 
     def list_selected(self):
         checked_items = []
@@ -513,14 +515,13 @@ class MultiGestureWidget(QListView):
 
 def _get_fullscreen_combobox():
     widget = QComboBox()
-    widget.addItems(['Yes', 'No'])
+    widget.addItems(["Yes", "No"])
     return widget
 
 
 class KeyboardConfigScreen(ModelListMixin, BaseConfigScreen):
-
     def get_header_text(self):
-        return 'Configure Keyboard'
+        return "Configure Keyboard"
 
     def get_app_instance(self):
         kwargs = self.get_settings()
@@ -529,48 +530,49 @@ class KeyboardConfigScreen(ModelListMixin, BaseConfigScreen):
     def get_settings_layout(self):
 
         self.selected_gestures = MultiGestureWidget(
-            KeyboardApp.GESTURES, KeyboardApp.DEFAULT_GESTURES)
+            KeyboardApp.GESTURES, KeyboardApp.DEFAULT_GESTURES
+        )
 
         self.fullscreen = _get_fullscreen_combobox()
 
         self.save_video = QComboBox()
-        self.save_video.addItems(['Yes', 'No'])
-        self.save_video.setCurrentText('No')
+        self.save_video.addItems(["Yes", "No"])
+        self.save_video.setCurrentText("No")
 
         layout = QFormLayout()
 
-        label = QLabel('Gestures:\n(Select 5)')
+        label = QLabel("Gestures:\n(Select 5)")
         label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         layout.addRow(label, self.selected_gestures)
 
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Save video:', self.save_video)
-        layout.addRow('Calibration:', self.model_combo)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Save video:", self.save_video)
+        layout.addRow("Calibration:", self.model_combo)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
     def get_settings(self):
         gestures = [
             KeyboardApp.GESTURE_LABEL_MAP[label]
-            for label in self.selected_gestures.list_selected()]
+            for label in self.selected_gestures.list_selected()
+        ]
         return dict(
             gestures=gestures,
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             model_path=self.get_model_path(),
             cameras=self.get_camera_info(),
             save_video=self._text2bool(self.save_video.currentText()),
-            )
+        )
 
 
 class GridConfigScreen(ModelListMixin, BaseConfigScreen):
-
     def get_header_text(self):
-        return 'Configure Grid Test'
+        return "Configure Grid Test"
 
     def get_app_instance(self):
         kwargs = self.get_settings()
-        locs = kwargs.pop('locs')
+        locs = kwargs.pop("locs")
         return GridApp(self.main_window, rows=locs[1], cols=locs[0], **kwargs)
 
     def get_settings_layout(self):
@@ -587,7 +589,8 @@ class GridConfigScreen(ModelListMixin, BaseConfigScreen):
 
         locations = QComboBox()
         locations.addItems(
-            [f'{x*y} ({x}x{y})' for x, y in GridApp.LOCATION_OPTIONS])
+            [f"{x * y} ({x}x{y})" for x, y in GridApp.LOCATION_OPTIONS]
+        )
         self.locations = locations
 
         fit_mode = QComboBox()
@@ -597,13 +600,13 @@ class GridConfigScreen(ModelListMixin, BaseConfigScreen):
         self.fullscreen = _get_fullscreen_combobox()
 
         layout = QFormLayout()
-        layout.addRow('Tracking mode:', track_mode)
-        layout.addRow('Selection mode:', select_mode)
-        layout.addRow('Locations:', locations)
-        layout.addRow('Location fit:', fit_mode)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Calibration:', self.model_combo)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Tracking mode:", track_mode)
+        layout.addRow("Selection mode:", select_mode)
+        layout.addRow("Locations:", locations)
+        layout.addRow("Location fit:", fit_mode)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Calibration:", self.model_combo)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
@@ -617,13 +620,12 @@ class GridConfigScreen(ModelListMixin, BaseConfigScreen):
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             model_path=self.get_model_path(),
             cameras=self.get_camera_info(),
-            )
+        )
 
 
 class CursorConfigScreen(ModelListMixin, BaseConfigScreen):
-
     def get_header_text(self):
-        return 'Configure Cursor Test'
+        return "Configure Cursor Test"
 
     def get_app_instance(self):
         kwargs = self.get_settings()
@@ -651,12 +653,12 @@ class CursorConfigScreen(ModelListMixin, BaseConfigScreen):
         self.fullscreen = _get_fullscreen_combobox()
 
         layout = QFormLayout()
-        layout.addRow('Tracking mode:', track_mode)
-        layout.addRow('Cursor size:', curs_size)
-        layout.addRow('Dwell time:', dwell_time)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Calibration:', self.model_combo)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Tracking mode:", track_mode)
+        layout.addRow("Cursor size:", curs_size)
+        layout.addRow("Dwell time:", dwell_time)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Calibration:", self.model_combo)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
@@ -668,22 +670,20 @@ class CursorConfigScreen(ModelListMixin, BaseConfigScreen):
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             model_path=self.get_model_path(),
             cameras=self.get_camera_info(),
-            )
+        )
 
 
 class BaseRecordConfigScreen(BaseConfigScreen):
-
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault('camera_required', False)
-        kwargs.setdefault('multi_camera', True)
+        kwargs.setdefault("camera_required", False)
+        kwargs.setdefault("multi_camera", True)
         super().__init__(*args, **kwargs)
 
     def get_header_text(self):
-        return 'Configure Recording'
+        return "Configure Recording"
 
 
 class RecordConfigScreen(BaseRecordConfigScreen):
-
     def get_settings(self):
         loc_id = self.locations.currentIndex()
         return dict(
@@ -694,23 +694,25 @@ class RecordConfigScreen(BaseRecordConfigScreen):
             randomize=self._text2bool(self.randomize.currentText()),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
-            )
+        )
 
     def get_app_instance(self):
         settings = self.get_settings()
-        locs = settings.pop('locs')
+        locs = settings.pop("locs")
         return RecordingApp(
             self.main_window,
             rows=locs[1],
             cols=locs[0],
             auto_save_records=self.should_auto_save_records,
-            **settings)
+            **settings,
+        )
 
     def get_settings_layout(self, **defaults):
 
         locations = QComboBox()
         locations.addItems(
-            [f'{x*y} ({x}x{y})' for x, y in RecordingApp.LOCATION_OPTIONS])
+            [f"{x * y} ({x}x{y})" for x, y in RecordingApp.LOCATION_OPTIONS]
+        )
         self.locations = locations
 
         repeat = QSpinBox()
@@ -732,11 +734,11 @@ class RecordConfigScreen(BaseRecordConfigScreen):
         transit.setValue(RecordingApp.DEFAULT_TRANSIT)
         self.transit = transit
 
-        randomize_options = ['Yes', 'No']
+        randomize_options = ["Yes", "No"]
         randomize = QComboBox()
         randomize.addItems(randomize_options)
-        if 'randomize' in defaults:
-            i = randomize_options.index(defaults['randomize'])
+        if "randomize" in defaults:
+            i = randomize_options.index(defaults["randomize"])
             randomize.setCurrentIndex(i)
         self.randomize = randomize
 
@@ -744,19 +746,18 @@ class RecordConfigScreen(BaseRecordConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        layout.addRow('Locations:', locations)
-        layout.addRow('Repeat:', repeat)
-        layout.addRow('Dwell time (s):', dwell)
-        layout.addRow('Transit time (s):', transit)
-        layout.addRow('Randomize:', randomize)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Locations:", locations)
+        layout.addRow("Repeat:", repeat)
+        layout.addRow("Dwell time (s):", dwell)
+        layout.addRow("Transit time (s):", transit)
+        layout.addRow("Randomize:", randomize)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
 
 class CycleRecordConfigScreen(BaseRecordConfigScreen):
-
     def get_settings(self):
         return dict(
             repeat=self.repeat.value(),
@@ -764,14 +765,15 @@ class CycleRecordConfigScreen(BaseRecordConfigScreen):
             lambda_y=self.lambda_y.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
-            )
+        )
 
     def get_app_instance(self):
         settings = self.get_settings()
         return CycleRecordingApp(
             self.main_window,
             auto_save_records=self.should_auto_save_records,
-            **settings)
+            **settings,
+        )
 
     def get_settings_layout(self, **defaults):
 
@@ -794,17 +796,16 @@ class CycleRecordConfigScreen(BaseRecordConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        layout.addRow('Repeat:', repeat)
-        layout.addRow('λx:', lambda_x)
-        layout.addRow('λy:', lambda_y)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Repeat:", repeat)
+        layout.addRow("λx:", lambda_x)
+        layout.addRow("λy:", lambda_y)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
 
 class GestureRecordConfigScreen(BaseRecordConfigScreen):
-
     def get_settings(self):
         return dict(
             repeat=self.repeat.value(),
@@ -813,14 +814,15 @@ class GestureRecordConfigScreen(BaseRecordConfigScreen):
             gest_dur=self.gest_dur.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
-            )
+        )
 
     def get_app_instance(self):
         settings = self.get_settings()
         return GestureRecordingApp(
             self.main_window,
             auto_save_records=self.should_auto_save_records,
-            **settings)
+            **settings,
+        )
 
     def get_settings_layout(self, **defaults):
 
@@ -831,7 +833,8 @@ class GestureRecordConfigScreen(BaseRecordConfigScreen):
 
         gest_mode = QComboBox()
         gest_mode.addItems(
-            [mode for mode in GestureRecordingApp.GESTURE_MODES])
+            [mode for mode in GestureRecordingApp.GESTURE_MODES]
+        )
         gest_mode.setCurrentText(GestureRecordingApp.DEFAULT_GESTURE_MODE)
         self.gest_mode = gest_mode
 
@@ -853,20 +856,19 @@ class GestureRecordConfigScreen(BaseRecordConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        layout.addRow('Repeat:', repeat)
-        layout.addRow('Mode:', gest_mode)
-        layout.addRow('Transit time (s):', gest_dur)
-        layout.addRow('Pause time (s):', pause_dur)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Repeat:", repeat)
+        layout.addRow("Mode:", gest_mode)
+        layout.addRow("Transit time (s):", gest_dur)
+        layout.addRow("Pause time (s):", pause_dur)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
 
 class DwellCalibrateConfigScreen(BaseConfigScreen):
-
     def get_header_text(self):
-        return 'Configure Calibration'
+        return "Configure Calibration"
 
     def get_settings(self):
         if self.is_advanced_view:
@@ -877,12 +879,12 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
                 vel_scale_0=self.vel_scale_0.value(),
                 vel_scale_1=self.vel_scale_1.value(),
                 ewma_alpha=self.ewma_alpha.value(),
-                )
+            )
             reset_time = self.reset_time.value()
         else:
             preset_id = self.dwell_preset.currentIndex()
             preset = DwellCalibrationApp.DWELL_PRESETS[preset_id]
-            dwell_kwargs = dict(preset['dwell_kwargs'])
+            dwell_kwargs = dict(preset["dwell_kwargs"])
             reset_time = DwellCalibrationApp.DEFAULT_RESET_TIME
         return dict(
             **dwell_kwargs,
@@ -890,7 +892,7 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
             repeat=self.repeat.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
-            )
+        )
 
     def get_app_instance(self):
         settings = self.get_settings()
@@ -908,16 +910,18 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
         if not self.is_advanced_view:
             dwell_preset = QComboBox()
             dwell_preset.addItems(
-                [x['label'] for x in DwellCalibrationApp.DWELL_PRESETS])
+                [x["label"] for x in DwellCalibrationApp.DWELL_PRESETS]
+            )
             dwell_preset.setCurrentIndex(
-                DwellCalibrationApp.DWELL_PRESETS_DEFAULT_INDEX)
+                DwellCalibrationApp.DWELL_PRESETS_DEFAULT_INDEX
+            )
             self.dwell_preset = dwell_preset
 
             layout = QFormLayout()
-            layout.addRow('Repeat:', repeat)
-            layout.addRow('Dwell sensitivity:', dwell_preset)
-            layout.addRow('Full screen:', self.fullscreen)
-            layout.addRow('Camera:', self.camera_combo)
+            layout.addRow("Repeat:", repeat)
+            layout.addRow("Dwell sensitivity:", dwell_preset)
+            layout.addRow("Full screen:", self.fullscreen)
+            layout.addRow("Camera:", self.camera_combo)
 
             return layout
 
@@ -972,22 +976,21 @@ class DwellCalibrateConfigScreen(BaseConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        layout.addRow('Repeat:', repeat)
-        layout.addRow('Dwell time:', dwell_time)
-        layout.addRow('Reset time:', reset_time)
-        layout.addRow('Vel scale 0:', vel_scale_0)
-        layout.addRow('Vel scale 1:', vel_scale_1)
-        layout.addRow('Threshold:', act_thresh)
-        layout.addRow('Window:', window_dur)
-        layout.addRow('EWMA α:', ewma_alpha)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Repeat:", repeat)
+        layout.addRow("Dwell time:", dwell_time)
+        layout.addRow("Reset time:", reset_time)
+        layout.addRow("Vel scale 0:", vel_scale_0)
+        layout.addRow("Vel scale 1:", vel_scale_1)
+        layout.addRow("Threshold:", act_thresh)
+        layout.addRow("Window:", window_dur)
+        layout.addRow("EWMA α:", ewma_alpha)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
 
 class GestureCalibrateConfigScreen(BaseRecordConfigScreen):
-
     def get_settings(self):
         return dict(
             repeat=self.repeat.value(),
@@ -996,7 +999,7 @@ class GestureCalibrateConfigScreen(BaseRecordConfigScreen):
             gest_dur=self.gest_dur.value(),
             fullscreen=self._text2bool(self.fullscreen.currentText()),
             cameras=self.get_camera_info(),
-            )
+        )
 
     def get_app_instance(self):
         settings = self.get_settings()
@@ -1032,18 +1035,17 @@ class GestureCalibrateConfigScreen(BaseRecordConfigScreen):
 
         layout = QFormLayout()
         # layout.setFormAlignment(Qt.AlignCenter)
-        layout.addRow('Repeat:', repeat)
-        layout.addRow('Gesture:', gest_select)
-        layout.addRow('Transit time (s):', gest_dur)
-        layout.addRow('Pause time (s):', pause_dur)
-        layout.addRow('Full screen:', self.fullscreen)
-        layout.addRow('Camera:', self.camera_combo)
+        layout.addRow("Repeat:", repeat)
+        layout.addRow("Gesture:", gest_select)
+        layout.addRow("Transit time (s):", gest_dur)
+        layout.addRow("Pause time (s):", pause_dur)
+        layout.addRow("Full screen:", self.fullscreen)
+        layout.addRow("Camera:", self.camera_combo)
 
         return layout
 
 
 class CalibrateProgressScreen(BaseScreen):
-
     progbar_signal = Signal(int)
 
     def __init__(self, main_window):
@@ -1053,7 +1055,7 @@ class CalibrateProgressScreen(BaseScreen):
 
         self._prog_queue = None  # for mp.Queue during progress updates
 
-        self.label = QLabel('')
+        self.label = QLabel("")
         progbar = QProgressBar()
         progbar.setRange(0, 100)
         progbar.valueChanged.connect(self.on_progress)
@@ -1063,9 +1065,11 @@ class CalibrateProgressScreen(BaseScreen):
         center_layout = QVBoxLayout()
         center_layout.setSpacing(8)
         center_layout.addWidget(
-            self.label, alignment=Qt.AlignBottom | Qt.AlignHCenter)
+            self.label, alignment=Qt.AlignBottom | Qt.AlignHCenter
+        )
         center_layout.addWidget(
-            self.progbar, alignment=Qt.AlignTop | Qt.AlignHCenter)
+            self.progbar, alignment=Qt.AlignTop | Qt.AlignHCenter
+        )
 
         # self.spinner = QCustomSpinner(
         #     lineWidth=4, lineColor='#ea00ff', animationType='Bounce')
@@ -1089,11 +1093,11 @@ class CalibrateProgressScreen(BaseScreen):
 
     def on_progress(self, value):
         if value >= self.progbar.maximum():
-            self.label.setText('Calibration Complete')
+            self.label.setText("Calibration Complete")
 
     def reset_progress(self):
         self.progbar.setValue(0)
-        self.label.setText('Calibrating...')
+        self.label.setText("Calibrating...")
 
     def update_progbar(self, value):
         self.progbar.setValue(value)
@@ -1111,7 +1115,6 @@ class CalibrateProgressScreen(BaseScreen):
         def listen():
 
             while self._prog_queue:
-
                 # Get progress update from worker proc
                 try:
                     item = self._prog_queue.get(timeout=0.05)
@@ -1141,11 +1144,12 @@ class CalibrateProgressScreen(BaseScreen):
 
 
 class AppScreen(BaseScreen):
-
     def __init__(self, main_window):
         super().__init__(main_window)
 
-        self.setAttribute(Qt.WA_OpaquePaintEvent)  # we completely cover the widget  # noqa: E501
+        self.setAttribute(
+            Qt.WA_OpaquePaintEvent
+        )  # we completely cover the widget
         self.setAttribute(Qt.WA_NoSystemBackground)  # avoid double bg fills
         self.setAutoFillBackground(False)
 
@@ -1165,8 +1169,8 @@ class AppScreen(BaseScreen):
 
     def start_app(self, app):
         if self._app:
-            raise RuntimeError('App already set')
-        logger.info('Starting app: %s', type(app).__name__)
+            raise RuntimeError("App already set")
+        logger.info("Starting app: %s", type(app).__name__)
         self._app = app
         self._app.start()
         self._timer.start()
@@ -1174,7 +1178,7 @@ class AppScreen(BaseScreen):
     def stop_app(self):
         self._timer.stop()
         if self._app:
-            logger.info('Stopping app: %s', type(self._app).__name__)
+            logger.info("Stopping app: %s", type(self._app).__name__)
             self._app.stop()
             self._app = None
 
@@ -1194,15 +1198,14 @@ class AppScreen(BaseScreen):
 
 
 class MainWindow(SignalBridgeMixin, QMainWindow):
-
     def __init__(
-            self,
-            zmq_mgr,
-            server_mgr,
-            advanced=True,
-            auto_save_records=False,
-            init_screen=None,
-            ):
+        self,
+        zmq_mgr,
+        server_mgr,
+        advanced=True,
+        auto_save_records=False,
+        init_screen=None,
+    ):
         super().__init__(zmq_mgr, server_mgr)
 
         if init_screen:
@@ -1210,7 +1213,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self.advanced = advanced
         self.auto_save_records = auto_save_records
 
-        self.setWindowTitle(f'Eyetek {__version__} (EXPERIMENTAL)')
+        self.setWindowTitle(f"Eyetek {__version__} (EXPERIMENTAL)")
         min_w, min_h = 800, 600
         # self.setGeometry(0, 0, min_w, min_h)
         self.setMinimumSize(min_w, min_h)
@@ -1230,43 +1233,43 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         screen_nav = []
 
         self.stacked_widget.addWidget(HomeScreen(self))
-        screen_nav.append('home')
+        screen_nav.append("home")
 
         self.stacked_widget.addWidget(SelectCalibrationTypeScreen(self))
-        screen_nav.append('calib_config')
+        screen_nav.append("calib_config")
 
         self.stacked_widget.addWidget(DwellCalibrateConfigScreen(self))
-        screen_nav.append('dwell_calib_config')
+        screen_nav.append("dwell_calib_config")
 
         self.stacked_widget.addWidget(GestureCalibrateConfigScreen(self))
-        screen_nav.append('gesture_calib_config')
+        screen_nav.append("gesture_calib_config")
 
         self.stacked_widget.addWidget(KeyboardConfigScreen(self))
-        screen_nav.append('keyboard_config')
+        screen_nav.append("keyboard_config")
 
         self.stacked_widget.addWidget(GridConfigScreen(self))
-        screen_nav.append('grid_config')
+        screen_nav.append("grid_config")
 
         self.stacked_widget.addWidget(CursorConfigScreen(self))
-        screen_nav.append('cursor_config')
+        screen_nav.append("cursor_config")
 
         self.stacked_widget.addWidget(SelectRecordTypeScreen(self))
-        screen_nav.append('record_config')
+        screen_nav.append("record_config")
 
         self.stacked_widget.addWidget(RecordConfigScreen(self))
-        screen_nav.append('random_record_config')
+        screen_nav.append("random_record_config")
 
         self.stacked_widget.addWidget(CycleRecordConfigScreen(self))
-        screen_nav.append('cycle_record_config')
+        screen_nav.append("cycle_record_config")
 
         self.stacked_widget.addWidget(GestureRecordConfigScreen(self))
-        screen_nav.append('gesture_record_config')
+        screen_nav.append("gesture_record_config")
 
         self.stacked_widget.addWidget(CalibrateProgressScreen(self))
-        screen_nav.append('calib_progress')
+        screen_nav.append("calib_progress")
 
         self.stacked_widget.addWidget(AppScreen(self))
-        screen_nav.append('app')
+        screen_nav.append("app")
 
         self.screen_nav = {name: idx for idx, name in enumerate(screen_nav)}
         self.setCentralWidget(self.stacked_widget)
@@ -1283,11 +1286,11 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
             self._app_on_new_event(*args, **kwargs)
 
     def on_inference_ready(self, *args):
-        print('on_inference_ready')
+        print("on_inference_ready")
 
     def _quick_navigate(self, init_screen):
         assert isinstance(init_screen, str)
-        args = init_screen.split('.', maxsplit=1)
+        args = init_screen.split(".", maxsplit=1)
         name = args[0]
         try:
             index = self.change_screen(name)
@@ -1295,16 +1298,16 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         except KeyError:
             rich.print(f'[red]Invalid screen name: "{name}"[/red]')
         if (
-            len(args) > 1 and
-            args[1].lower() == 'app' and
-            hasattr(screen, 'start_app')
+            len(args) > 1
+            and args[1].lower() == "app"
+            and hasattr(screen, "start_app")
         ):
             # Schedule the app to start almost immediately after
             # the main application has booted up
             QTimer.singleShot(200, screen.start_app)
 
     def closeEvent(self, event):
-        print('Shutting down...')
+        print("Shutting down...")
         self.stop_app()
         super().closeEvent(event)
 
@@ -1326,14 +1329,14 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         super().resizeEvent(event)
 
     def goto_home_screen(self):
-        self.change_screen('home')
+        self.change_screen("home")
 
     def change_screen(self, name, fullscreen=None):
 
         # Force stop app or calibration if moving away from those screens
-        if name != 'app':
+        if name != "app":
             self.stop_app()
-        if name != 'calib_progress':
+        if name != "calib_progress":
             self.stop_calib_progress()
 
         # Find screen object
@@ -1341,7 +1344,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         screen = self.stacked_widget.widget(index)
 
         # Update screen state if necessary
-        if name == 'home':
+        if name == "home":
             screen.auto_disable_buttons()
         if isinstance(screen, ModelListMixin):
             screen.refresh_model_list()
@@ -1356,7 +1359,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         # Set fullscreen mode
         if fullscreen is None:
             # Default behavior is to only show apps in fullscreen
-            fullscreen = name == 'app'
+            fullscreen = name == "app"
         self.toggle_fullscreen(fullscreen)
 
         return index
@@ -1370,7 +1373,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
     def start_app(self, app):
 
         # Change to app screen
-        index = self.change_screen('app', fullscreen=app.fullscreen)
+        index = self.change_screen("app", fullscreen=app.fullscreen)
 
         # Kick off the app
         app_screen = self.stacked_widget.widget(index)
@@ -1385,14 +1388,14 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self._app_on_new_event = None
 
         # Stop the app
-        idx = self.screen_nav['app']
+        idx = self.screen_nav["app"]
         app_screen = self.stacked_widget.widget(idx)
         app_screen.stop_app()
 
     def start_calib_progress(self):
 
         # Change to calibration progress screen
-        index = self.change_screen('calib_progress')
+        index = self.change_screen("calib_progress")
         prog_screen = self.stacked_widget.widget(index)
         prog_screen.reset_progress()
         prog_queue = prog_screen.start_queue_listener()
@@ -1400,7 +1403,7 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         return prog_queue
 
     def stop_calib_progress(self):
-        index = self.screen_nav['calib_progress']
+        index = self.screen_nav["calib_progress"]
         prog_screen = self.stacked_widget.widget(index)
         prog_screen.stop_queue_listener()
         self.bridge.stop_calibrate.emit({}, [])
@@ -1417,28 +1420,28 @@ def set_palette(app):
     #     print(f"{role.name}: {color.name()}")
 
     palette = QPalette()
-    palette.setColor(QPalette.Accent, QColor.fromString('#308cc6'))
-    palette.setColor(QPalette.AlternateBase, QColor.fromString('#ececec'))
-    palette.setColor(QPalette.Base, QColor.fromString('#fcfcfc'))
-    palette.setColor(QPalette.BrightText, QColor.fromString('#ffffff'))
-    palette.setColor(QPalette.Button, QColor.fromString('#fcfcfc'))
-    palette.setColor(QPalette.ButtonText, QColor.fromString('#000000'))
-    palette.setColor(QPalette.Dark, QColor.fromString('#dddddd'))
-    palette.setColor(QPalette.Highlight, QColor.fromString('#e95420'))
-    palette.setColor(QPalette.HighlightedText, QColor.fromString('#ffffff'))
-    palette.setColor(QPalette.Light, QColor.fromString('#ffffff'))
-    palette.setColor(QPalette.Link, QColor.fromString('#0000ff'))
-    palette.setColor(QPalette.LinkVisited, QColor.fromString('#ff00ff'))
-    palette.setColor(QPalette.Mid, QColor.fromString('#ffffff'))
-    palette.setColor(QPalette.Midlight, QColor.fromString('#ffffff'))
-    palette.setColor(QPalette.NoRole, QColor.fromString('#000000'))
-    palette.setColor(QPalette.PlaceholderText, QColor.fromString('#646464'))
-    palette.setColor(QPalette.Shadow, QColor.fromString('#0d0d0d'))
-    palette.setColor(QPalette.Text, QColor.fromString('#000000'))
-    palette.setColor(QPalette.ToolTipBase, QColor.fromString('#ffffdc'))
-    palette.setColor(QPalette.ToolTipText, QColor.fromString('#000000'))
-    palette.setColor(QPalette.Window, QColor.fromString('#fcfcfc'))
-    palette.setColor(QPalette.WindowText, QColor.fromString('#000000'))
+    palette.setColor(QPalette.Accent, QColor.fromString("#308cc6"))
+    palette.setColor(QPalette.AlternateBase, QColor.fromString("#ececec"))
+    palette.setColor(QPalette.Base, QColor.fromString("#fcfcfc"))
+    palette.setColor(QPalette.BrightText, QColor.fromString("#ffffff"))
+    palette.setColor(QPalette.Button, QColor.fromString("#fcfcfc"))
+    palette.setColor(QPalette.ButtonText, QColor.fromString("#000000"))
+    palette.setColor(QPalette.Dark, QColor.fromString("#dddddd"))
+    palette.setColor(QPalette.Highlight, QColor.fromString("#e95420"))
+    palette.setColor(QPalette.HighlightedText, QColor.fromString("#ffffff"))
+    palette.setColor(QPalette.Light, QColor.fromString("#ffffff"))
+    palette.setColor(QPalette.Link, QColor.fromString("#0000ff"))
+    palette.setColor(QPalette.LinkVisited, QColor.fromString("#ff00ff"))
+    palette.setColor(QPalette.Mid, QColor.fromString("#ffffff"))
+    palette.setColor(QPalette.Midlight, QColor.fromString("#ffffff"))
+    palette.setColor(QPalette.NoRole, QColor.fromString("#000000"))
+    palette.setColor(QPalette.PlaceholderText, QColor.fromString("#646464"))
+    palette.setColor(QPalette.Shadow, QColor.fromString("#0d0d0d"))
+    palette.setColor(QPalette.Text, QColor.fromString("#000000"))
+    palette.setColor(QPalette.ToolTipBase, QColor.fromString("#ffffdc"))
+    palette.setColor(QPalette.ToolTipText, QColor.fromString("#000000"))
+    palette.setColor(QPalette.Window, QColor.fromString("#fcfcfc"))
+    palette.setColor(QPalette.WindowText, QColor.fromString("#000000"))
     app.setPalette(palette)
 
 
@@ -1447,28 +1450,34 @@ def sigint_handler(*args):
 
 
 class DemoProgram(ServerMixin, MainProgram):
-
     def get_arg_parser(self):
 
-        parser = argparse.ArgumentParser('eyetek-demo')
+        parser = argparse.ArgumentParser("eyetek-demo")
         parser.add_argument(
-            '-a', '--advanced',
-            action='store_true',
-            help='enable advanced and experimental features')
+            "-a",
+            "--advanced",
+            action="store_true",
+            help="enable advanced and experimental features",
+        )
         parser.add_argument(
-            '--auto-save-records',
-            action='store_true',
-            help='save recorded data to app directory without prompting')
+            "--auto-save-records",
+            action="store_true",
+            help="save recorded data to app directory without prompting",
+        )
         parser.add_argument(
-            '--plugins',
+            "--plugins",
             type=str,
-            help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
+            help="Eyetek server plugins "
+            "(comma-separated list of plugin class paths)",
+        )
         add_public_argument(parser)
         parser.add_argument(
-            '-v', '--verbose',
-            action='store_true',
-            help='enable verbose output')
-        parser.add_argument('--version', action='version', version=__version__)
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="enable verbose output",
+        )
+        parser.add_argument("--version", action="version", version=__version__)
 
         return parser
 
@@ -1494,7 +1503,7 @@ class DemoProgram(ServerMixin, MainProgram):
             # inference_kwargs=
             broadcast_video=True,
             plugins=plugins,
-            )
+        )
 
         signal.signal(signal.SIGINT, sigint_handler)
         app = QApplication([])
@@ -1507,7 +1516,7 @@ class DemoProgram(ServerMixin, MainProgram):
             server_mgr,
             advanced=args.advanced,
             auto_save_records=args.auto_save_records,
-            )
+        )
         win.resize(800, 400)
 
         # Start SignalBridge loop, connecting server to Qt window
@@ -1519,14 +1528,14 @@ class DemoProgram(ServerMixin, MainProgram):
                 raw_gesture=True,
                 position=True,
                 gesture=True,
-                ),
-            )
+            ),
+        )
 
         win.show()
         return app.exec()
 
 
 def main():
-    mp.set_start_method('spawn')
+    mp.set_start_method("spawn")
     prog = DemoProgram()
     sys.exit(prog())

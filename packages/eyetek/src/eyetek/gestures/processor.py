@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "GestureProcessor",
     "RawGestureAggregator",
-    ]
+]
 
 
 class GestureProcessor:
@@ -48,13 +48,18 @@ class GestureProcessor:
             groups = []
             for group in model.trained_groups():
                 outputs = [
-                    g for g in model.output_gestures(group)
-                    if not self._gestures or g in self._gestures]
+                    g
+                    for g in model.output_gestures(group)
+                    if not self._gestures or g in self._gestures
+                ]
                 if not outputs:
                     continue
                 logger.debug(
-                    "Running %s gestures for camera %s: %s", group.name,
-                    cam_uid, ", ".join(g.name for g in outputs))
+                    "Running %s gestures for camera %s: %s",
+                    group.name,
+                    cam_uid,
+                    ", ".join(g.name for g in outputs),
+                )
                 extractor = get_group_extractor(group, cam_uid=cam_uid)
                 groups.append((group, extractor, outputs))
                 reported.update(outputs)
@@ -67,14 +72,14 @@ class GestureProcessor:
         if missing:
             logger.warning(
                 "No trained gesture model for: %s",
-                ", ".join(sorted(g.name for g in missing)))
+                ", ".join(sorted(g.name for g in missing)),
+            )
 
     def _exec_camera_models(self, cam_uid, source, header_arr, **kwargs):
 
         model, device, groups = self._cameras[cam_uid]
         msg_arr = []
         for group, extractor, outputs in groups:
-
             if group.source != source:
                 continue
             signals = extractor.extract_live(**kwargs)
@@ -94,8 +99,9 @@ class GestureProcessor:
                         type=gesture.value,
                         signal=x,
                         variance=0.0,  # model doesn't estimate variance
-                        )
-                    for h, x in zip(header_arr, output)]
+                    )
+                    for h, x in zip(header_arr, output)
+                ]
 
         return msg_arr
 
@@ -109,12 +115,12 @@ class GestureProcessor:
             timestamp = header.timestamp
             _, blendshapes, transforms = result
             camera_data.setdefault(cam_uid, []).append(
-                (header, timestamp, blendshapes, transforms))
+                (header, timestamp, blendshapes, transforms)
+            )
 
         # Extract and process in batches
         msg_arr = []
         for cam_uid, arr in camera_data.items():
-
             # Stack into batches
             header_arr, ts_arr, blendshapes, transforms = zip(*arr)
             ts_arr = np.stack(ts_arr, 0)
@@ -129,7 +135,7 @@ class GestureProcessor:
                 timestamp=ts_arr,
                 face_blendshapes=blendshapes,
                 face_transforms=transforms,
-                )
+            )
 
         return msg_arr
 
@@ -143,12 +149,12 @@ class GestureProcessor:
             timestamp = header.timestamp
             landmarks, _ = result
             camera_data.setdefault(cam_uid, []).append(
-                (header, timestamp, landmarks))
+                (header, timestamp, landmarks)
+            )
 
         # Extract and process in batches
         msg_arr = []
         for cam_uid, arr in camera_data.items():
-
             # Stack into batches
             header_arr, ts_arr, landmarks = zip(*arr)
             ts_arr = np.stack(ts_arr, 0)
@@ -161,7 +167,7 @@ class GestureProcessor:
                 header_arr=header_arr,
                 timestamp=ts_arr,
                 pose_landmarks=landmarks,
-                )
+            )
 
         return msg_arr
 
@@ -198,13 +204,12 @@ DEFAULT_SHADOW = 0.4  # seconds
 
 
 class GestureAccumulator:
-
     def __init__(
-            self,
-            act_time=DEFAULT_ACT_TIME,
-            act_thresh=DEFAULT_ACT_THRESH,
-            ewma_alpha=DEFAULT_EWMA_ALPHA,
-            ):
+        self,
+        act_time=DEFAULT_ACT_TIME,
+        act_thresh=DEFAULT_ACT_THRESH,
+        ewma_alpha=DEFAULT_EWMA_ALPHA,
+    ):
         self._act_time = act_time
         self._act_thresh = act_thresh
         self._ewma = EWMA(ewma_alpha)
@@ -236,7 +241,6 @@ class GestureAccumulator:
 
 
 class RawGestureAggregator:
-
     """
     Very simple gesture aggregator for discretizing and resolving
     gestures from multiple cameras.
@@ -297,7 +301,7 @@ class RawGestureAggregator:
             timestamp=raw_gest.timestamp,
             type=type_,
             state=state,
-            )
+        )
         self._prev_msgs[type_] = msg
 
         return msg

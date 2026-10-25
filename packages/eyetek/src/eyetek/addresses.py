@@ -9,11 +9,11 @@ VIDEO_BROADCAST_PORT = 15577
 WEB_API_PORT = 8080
 
 
-def get_zmq_addr(port, public=False, transport='tcp'):
+def get_zmq_addr(port, public=False, transport="tcp"):
     if public:
-        return f'{transport}://*:{port}'
+        return f"{transport}://*:{port}"
     else:
-        return f'{transport}://127.0.0.1:{port}'
+        return f"{transport}://127.0.0.1:{port}"
 
 
 def get_event_sink_addr(port=None, public=False):
@@ -31,18 +31,18 @@ def get_video_broadcast_addr(port=None, public=False):
 def get_web_api_addr(port=None, public=False):
     port = port or WEB_API_PORT
     if public:
-        return f'0.0.0.0:{port}'
+        return f"0.0.0.0:{port}"
     else:
-        return f'127.0.0.1:{port}'
+        return f"127.0.0.1:{port}"
 
 
 def validate_video_broadcast_addr(addr):
     addr = addr.strip()
     try:
         # See if last part after colon (if any) is an int
-        int(addr.rsplit(':')[-1])
+        int(addr.rsplit(":")[-1])
     except ValueError:
-        addr += f':{VIDEO_BROADCAST_PORT}'
-    if '://' not in addr:
-        addr = 'tcp://' + addr
+        addr += f":{VIDEO_BROADCAST_PORT}"
+    if "://" not in addr:
+        addr = "tcp://" + addr
     return addr

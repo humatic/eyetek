@@ -12,11 +12,10 @@ __all__ = [
     "as_gesture",
     "get_gesture_group",
     "get_combined_gestures",
-    ]
+]
 
 
 class Gesture(Enum):
-
     SHOULDER_UP_LEFT = 1
     SHOULDER_UP_RIGHT = 2
     SHOULDER_UP_BOTH = 3
@@ -40,7 +39,6 @@ class Gesture(Enum):
 
 
 class GestureState(Enum):
-
     INACTIVE = 0
     ACTIVE = 1
 
@@ -59,56 +57,76 @@ class GestureGroup(NamedTuple):
 
 
 GESTURE_GROUPS = (
-    GestureGroup("eyes_brows", "face", (
-        Gesture.BLINK_LEFT,
-        Gesture.BLINK_RIGHT,
-        Gesture.BLINK_BOTH,
-        Gesture.BROWS_UP,
-        Gesture.BROWS_DOWN,
-        )),
-    GestureGroup("mouth", "face", (
-        Gesture.PUCKER,
-        Gesture.SMILE,
-        Gesture.SMIRK_LEFT,
-        Gesture.SMIRK_RIGHT,
-        )),
-    GestureGroup("head", "face", (
-        Gesture.HEAD_TILT_LEFT,
-        Gesture.HEAD_TILT_RIGHT,
-        Gesture.HEAD_TURN_LEFT,
-        Gesture.HEAD_TURN_RIGHT,
-        Gesture.HEAD_NOD_UP,
-        Gesture.HEAD_NOD_DOWN,
-        )),
-    GestureGroup("shoulders", "pose", (
-        Gesture.SHOULDER_UP_LEFT,
-        Gesture.SHOULDER_UP_RIGHT,
-        Gesture.SHOULDER_UP_BOTH,
-        )),
-    )
+    GestureGroup(
+        "eyes_brows",
+        "face",
+        (
+            Gesture.BLINK_LEFT,
+            Gesture.BLINK_RIGHT,
+            Gesture.BLINK_BOTH,
+            Gesture.BROWS_UP,
+            Gesture.BROWS_DOWN,
+        ),
+    ),
+    GestureGroup(
+        "mouth",
+        "face",
+        (
+            Gesture.PUCKER,
+            Gesture.SMILE,
+            Gesture.SMIRK_LEFT,
+            Gesture.SMIRK_RIGHT,
+        ),
+    ),
+    GestureGroup(
+        "head",
+        "face",
+        (
+            Gesture.HEAD_TILT_LEFT,
+            Gesture.HEAD_TILT_RIGHT,
+            Gesture.HEAD_TURN_LEFT,
+            Gesture.HEAD_TURN_RIGHT,
+            Gesture.HEAD_NOD_UP,
+            Gesture.HEAD_NOD_DOWN,
+        ),
+    ),
+    GestureGroup(
+        "shoulders",
+        "pose",
+        (
+            Gesture.SHOULDER_UP_LEFT,
+            Gesture.SHOULDER_UP_RIGHT,
+            Gesture.SHOULDER_UP_BOTH,
+        ),
+    ),
+)
 
 # Combined gestures have no recordings of their own. Their components belong
 # to one group, so the model reports them as the sum of the components'
 # (mutually exclusive) probabilities.
 COMBINED_GESTURES = {
     Gesture.HEAD_TILT_EITHER: (
-        Gesture.HEAD_TILT_LEFT, Gesture.HEAD_TILT_RIGHT),
-    Gesture.BLINK_EITHER: (
-        Gesture.BLINK_LEFT, Gesture.BLINK_RIGHT),
-    }
+        Gesture.HEAD_TILT_LEFT,
+        Gesture.HEAD_TILT_RIGHT,
+    ),
+    Gesture.BLINK_EITHER: (Gesture.BLINK_LEFT, Gesture.BLINK_RIGHT),
+}
 
 RECORDABLE_GESTURES = tuple(
-    g for group in GESTURE_GROUPS for g in group.gestures)
+    g for group in GESTURE_GROUPS for g in group.gestures
+)
 
 _GROUP_BY_GESTURE = {
-    g: group for group in GESTURE_GROUPS for g in group.gestures}
+    g: group for group in GESTURE_GROUPS for g in group.gestures
+}
 
 # Every gesture is either recordable (in exactly one group) or combined
 assert len(_GROUP_BY_GESTURE) == len(RECORDABLE_GESTURES)
 assert set(RECORDABLE_GESTURES) | set(COMBINED_GESTURES) == set(Gesture)
 assert all(
     len({_GROUP_BY_GESTURE[c] for c in components}) == 1
-    for components in COMBINED_GESTURES.values())
+    for components in COMBINED_GESTURES.values()
+)
 
 
 def as_gesture(x):
@@ -143,5 +161,7 @@ def get_combined_gestures(group):
     """Combined gestures whose components belong to the given group."""
     group = get_gesture_group(group)
     return [
-        g for g, components in COMBINED_GESTURES.items()
-        if components[0] in group.gestures]
+        g
+        for g, components in COMBINED_GESTURES.items()
+        if components[0] in group.gestures
+    ]

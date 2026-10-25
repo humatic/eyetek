@@ -1,12 +1,9 @@
-
-
 class EWMA:
-
     """Exponentially weighted moving average."""
 
     def __init__(self, alpha):
         if not (0 < alpha < 1):
-            raise ValueError('alpha must be between 0 and 1')
+            raise ValueError("alpha must be between 0 and 1")
         self.alpha = alpha
         self.value = None
 

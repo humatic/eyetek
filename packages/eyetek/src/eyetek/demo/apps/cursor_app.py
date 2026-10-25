@@ -1,5 +1,4 @@
 import numpy as np
-import os
 import rich  # noqa: F401
 import time
 
@@ -14,16 +13,23 @@ DEFAULT_CURSOR_SIZE = 120
 
 
 class Artist(DwellTargetArtist):
-
     def __init__(self, *args, cursor_size=100, **kwargs):
         super().__init__(*args, **kwargs)
         self.cursor_size = cursor_size
 
         self.curs_grad = QRadialGradient(0, 0, self.cursor_size)
-        self.curs_grad.setColorAt(0.00, QColor.fromHsvF(320/360, 0.6, 0.4, 0.05))  # noqa: E501
-        self.curs_grad.setColorAt(0.90, QColor.fromHsvF(320/360, 0.6, 0.4, 0.10))  # noqa: E501
-        self.curs_grad.setColorAt(0.95, QColor.fromHsvF(320/360, 0.6, 0.4, 0.15))  # noqa: E501
-        self.curs_grad.setColorAt(1.00, QColor.fromHsvF(320/360, 0.6, 0.4, 0.60))  # noqa: E501
+        self.curs_grad.setColorAt(
+            0.00, QColor.fromHsvF(320 / 360, 0.6, 0.4, 0.05)
+        )
+        self.curs_grad.setColorAt(
+            0.90, QColor.fromHsvF(320 / 360, 0.6, 0.4, 0.10)
+        )
+        self.curs_grad.setColorAt(
+            0.95, QColor.fromHsvF(320 / 360, 0.6, 0.4, 0.15)
+        )
+        self.curs_grad.setColorAt(
+            1.00, QColor.fromHsvF(320 / 360, 0.6, 0.4, 0.60)
+        )
 
     def draw(self, painter, targ_pos, targ_scale, curs_pos=None):
         self.draw_bg_grad(painter, targ_pos)
@@ -36,14 +42,14 @@ class Artist(DwellTargetArtist):
         W, H = widget.width(), widget.height()
         x = (W - 1000) / 2
         inc = 250
-        self.draw_bg_grad(painter, (x, H/2))
-        self.draw_target(painter, (x, H/2), 1)
-        self.draw_target(painter, (x+inc*1, H/2), 0.7)
-        self.draw_target(painter, (x+inc*2, H/2), 0.5)
-        self.draw_target(painter, (x+inc*3, H/2), 0.2)
-        self.draw_target(painter, (x+inc*4, H/2), 0)
+        self.draw_bg_grad(painter, (x, H / 2))
+        self.draw_target(painter, (x, H / 2), 1)
+        self.draw_target(painter, (x + inc * 1, H / 2), 0.7)
+        self.draw_target(painter, (x + inc * 2, H / 2), 0.5)
+        self.draw_target(painter, (x + inc * 3, H / 2), 0.2)
+        self.draw_target(painter, (x + inc * 4, H / 2), 0)
 
-        self.draw_cursor(painter, (W/3, H/2))
+        self.draw_cursor(painter, (W / 3, H / 2))
 
     def draw_cursor(self, painter, pos):
         painter.save()
@@ -55,21 +61,20 @@ class Artist(DwellTargetArtist):
 
 
 class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
-
     DEFAULT_CURSOR_SIZE = DEFAULT_CURSOR_SIZE
     DEFAULT_DWELL_TIME = 0.7
 
     def __init__(
-            self,
-            *args,
-            cursor_size=DEFAULT_CURSOR_SIZE,
-            dwell_time=DEFAULT_DWELL_TIME,
-            **kwargs
-            ):
-        kwargs.setdefault('rows', 3)
-        kwargs.setdefault('cols', 3)
-        kwargs.setdefault('repeat', 1)
-        kwargs.setdefault('randomize', True)
+        self,
+        *args,
+        cursor_size=DEFAULT_CURSOR_SIZE,
+        dwell_time=DEFAULT_DWELL_TIME,
+        **kwargs,
+    ):
+        kwargs.setdefault("rows", 3)
+        kwargs.setdefault("cols", 3)
+        kwargs.setdefault("repeat", 1)
+        kwargs.setdefault("randomize", True)
 
         super().__init__(*args, **kwargs)
 
@@ -96,8 +101,8 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
 
     def _test_intersects(self, curs_pos, targ_pos):
         dist = np.sqrt(
-            (curs_pos[0] - targ_pos[0]) ** 2 +
-            (curs_pos[1] - targ_pos[1]) ** 2)
+            (curs_pos[0] - targ_pos[0]) ** 2 + (curs_pos[1] - targ_pos[1]) ** 2
+        )
         return dist <= self.cursor_size
 
     def render(self, widget, painter):
@@ -122,7 +127,8 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
             # print()
             margin = max(W, H) / 2
             curs_pos, curs_ok = self.pred_to_curs.clamp_to_region(
-                curs_pos, (0, 0, W, H), margin=margin)
+                curs_pos, (0, 0, W, H), margin=margin
+            )
 
         # Get target location
         targ_pos = self.get_target()
@@ -145,7 +151,7 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
         if hover and not intersects:
             now = time.perf_counter()
             dt = now - self.prev_time
-            hover = max(0, hover - 2*dt)
+            hover = max(0, hover - 2 * dt)
             if hover <= 0:
                 self.hover_start_time = None
             else:

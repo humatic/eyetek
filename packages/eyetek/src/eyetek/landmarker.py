@@ -1,4 +1,5 @@
 import logging
+
 # import numpy as np
 # import rich
 import time
@@ -14,7 +15,7 @@ from .event_proxy import (
     FACE_RESULT_EVENT,
     POSE_RESULT_EVENT,
     subscribe_events,
-    )
+)
 from .mediapipe import (
     cv_to_mp,
     get_face_landmarker,
@@ -25,35 +26,35 @@ from .mediapipe import (
     bytes_to_pose_result_np,
     FACE_RESULT_SIZE_IN_BYTES,
     POSE_RESULT_SIZE_IN_BYTES,
-    )
+)
 from .messages import (
     CameraFrameHeader,
     LandmarkResultHeader,
-    )
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 DEFAULT_LANDMARK_BUFFER_SIZE = 100 * (
-    16 + FACE_RESULT_SIZE_IN_BYTES + POSE_RESULT_SIZE_IN_BYTES)
+    16 + FACE_RESULT_SIZE_IN_BYTES + POSE_RESULT_SIZE_IN_BYTES
+)
 
 
 class CameraLandmarkers:
-
     def __init__(self, face=True, pose=True, timeout=30):
         self.face = face
         self.pose = pose
         self.timeout = timeout  # seconds
         self._landmarkers = {}  # camera => loaded landmarker models
-        self._last_call = {}    # camera => timestamp
+        self._last_call = {}  # camera => timestamp
         self.queue = Queue()
 
     def __enter__(self):
         return self
 
     def __exit__(self, *args):
-        logger.debug('Closing landmarkers')
+        logger.debug("Closing landmarkers")
         self.cleanup(force=True, exit_args=args)
 
     def _callback(self, *args):
@@ -63,17 +64,21 @@ class CameraLandmarkers:
 
         face_marker = None
         if self.face:
+
             def callback(*args):
                 result_type = LandmarkResultHeader.RESULT_TYPE_FACE
                 self._callback(result_type, cam_uid, *args)
+
             # Note: landmarker.__enter__() returns self
             face_marker = get_face_landmarker(callback).__enter__()
 
         pose_marker = None
         if self.pose:
+
             def callback(*args):
                 result_type = LandmarkResultHeader.RESULT_TYPE_POSE
                 self._callback(result_type, cam_uid, *args)
+
             # Note: landmarker.__enter__() returns self
             pose_marker = get_pose_landmarker(callback).__enter__()
 
@@ -129,9 +134,8 @@ class CameraLandmarkers:
 
 
 class ShmLandmarkBuffer(ShmRotatingBuffer):
-
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault('size', DEFAULT_LANDMARK_BUFFER_SIZE)
+        kwargs.setdefault("size", DEFAULT_LANDMARK_BUFFER_SIZE)
         super().__init__(*args, **kwargs)
 
     def add_result(self, result_type, result, timestamp):
@@ -142,7 +146,7 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
         elif result_type == LandmarkResultHeader.RESULT_TYPE_POSE:
             data = pose_result_to_bytes(result)
         else:
-            raise ValueError('Unexpected result type')
+            raise ValueError("Unexpected result type")
 
         return self.append_data(data, timestamp), len(data)
 
@@ -164,7 +168,7 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
             return None
         if data is None:
             # Return zeros if timestamps don't match
-            logger.warning('Timestamp verification failed')
+            logger.warning("Timestamp verification failed")
             return None
 
         # Get data as numpy arrays
@@ -173,11 +177,10 @@ class ShmLandmarkBuffer(ShmRotatingBuffer):
         elif header.is_pose_result:
             return bytes_to_pose_result_np(data, copy=copy)
         else:
-            raise ValueError('Unexpected result type')
+            raise ValueError("Unexpected result type")
 
 
 class LandmarkDataServer(ShmCacheServer):
-
     SHM_BUFFER_CLASS = ShmLandmarkBuffer
 
     def get_result(self, header, copy=False):
@@ -194,7 +197,6 @@ class LandmarkDataServer(ShmCacheServer):
 
 
 class LandmarkOutputHandler(ZmqProcMethod):
-
     def __init__(self, *args, queue=None, **kwargs):
         super().__init__(*args, **kwargs)
         assert isinstance(queue, Queue)
@@ -203,13 +205,12 @@ class LandmarkOutputHandler(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         sink_addr = get_event_sink_addr()
-        socket = zmq_mgr.connect('PUB', sink_addr)
+        socket = zmq_mgr.connect("PUB", sink_addr)
 
         with ShmLandmarkBuffer(create=True) as shm:
-            logger.debug('Created shared buffer for landmarkers: %s', shm.name)
+            logger.debug("Created shared buffer for landmarkers: %s", shm.name)
 
             while self.keep_running():
-
                 # Pull latest result from queue
                 try:
                     item = self._queue.get(block=True, timeout=0.2)
@@ -230,20 +231,19 @@ class LandmarkOutputHandler(ZmqProcMethod):
                     buf_idx=buf_idx,
                     size=size,
                     result_type=result_type,
-                    )
+                )
 
                 if header.is_face_result:
                     msg_type = FACE_RESULT_EVENT
                 elif header.is_pose_result:
                     msg_type = POSE_RESULT_EVENT
                 else:
-                    raise ValueError('Unexpected result type')
+                    raise ValueError("Unexpected result type")
 
                 socket.send_multipart([msg_type, header.pack()])
 
 
 class LandmarkWorker(ZmqProcMethod):
-
     def __init__(self, *args, face=True, pose=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.face = face
@@ -252,21 +252,19 @@ class LandmarkWorker(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         with self.new_exit_stack():
-
             socket = subscribe_events(zmq_mgr, camera_frame=True)
 
             frame_server = self.enter_context(CameraFrameServer())
 
             landmarkers = self.enter_context(
-                CameraLandmarkers(face=self.face, pose=self.pose))
+                CameraLandmarkers(face=self.face, pose=self.pose)
+            )
 
             # Start thread to handle output queue
             self.start_thread(LandmarkOutputHandler, queue=landmarkers.queue)
 
             while self.keep_running():
-
                 if socket.poll(200):
-
                     # Receive latest camera frame message
                     _, msg = socket.recv_multipart()
                     header = CameraFrameHeader.unpack(msg)

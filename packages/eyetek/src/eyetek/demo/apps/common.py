@@ -11,7 +11,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QRadialGradient,
-    )
+)
 
 
 PRIMARY_COLORS = [
@@ -20,7 +20,7 @@ PRIMARY_COLORS = [
     QColor(205, 51, 230, 51),  # 20% opaque
     QColor(205, 51, 230, 25),  # 10% opaque
     QColor(205, 51, 230, 10),  # 4% opaque
-    ]
+]
 
 
 LOCATION_OPTIONS = [
@@ -35,7 +35,7 @@ LOCATION_OPTIONS = [
     (6, 6),
     (8, 5),
     (8, 6),
-    ]
+]
 
 
 def build_targets(rows, cols, repeat=1, randomize=True, flatten=False):
@@ -63,26 +63,19 @@ def build_targets(rows, cols, repeat=1, randomize=True, flatten=False):
         else:
             # Kind of a hack: force rows locations out to edges of screen
             if cols < 5:
-                ratio = (1 - dx/3) / (1 - dx)
+                ratio = (1 - dx / 3) / (1 - dx)
                 locs[:, 0] = ratio * (locs[:, 0] - 0.5) + 0.5
             if rows < 5:
-                ratio = (1 - dy/2) / (1 - dy)
+                ratio = (1 - dy / 2) / (1 - dy)
                 locs[:, 1] = ratio * (locs[:, 1] - 0.5) + 0.5
 
     return locs
 
 
 class TargetMixin:
-
     def __init__(
-            self,
-            *args,
-            rows=3,
-            cols=3,
-            repeat=1,
-            randomize=True,
-            **kwargs
-            ):
+        self, *args, rows=3, cols=3, repeat=1, randomize=True, **kwargs
+    ):
         super().__init__(*args, **kwargs)
 
         self.target_rows = rows
@@ -102,19 +95,19 @@ class TargetMixin:
             repeat=self.target_repeat,
             randomize=self.target_randomize,
             flatten=True,
-            )
+        )
 
     def draw_target(self, painter, pos, size, hover=False):
         painter.save()
         painter.setPen(self.target_border_pen)
         painter.setBrush(
-            self.target_hover_brush if hover else self.target_fill_brush)
+            self.target_hover_brush if hover else self.target_fill_brush
+        )
         painter.drawEllipse(QPointF(*pos), size, size)
         painter.restore()
 
 
 class Grid:
-
     def __init__(self, rows, cols, square=False):
         self.rows = rows
         self.cols = cols
@@ -125,15 +118,7 @@ class Grid:
 
 
 class GridMixin:
-
-    def __init__(
-            self,
-            *args,
-            rows=3,
-            cols=3,
-            square=True,
-            **kwargs
-            ):
+    def __init__(self, *args, rows=3, cols=3, square=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.grid = Grid(rows, cols, square=square)
 
@@ -141,8 +126,8 @@ class GridMixin:
         self.lines_y = [QLineF(0, y, 1, y) for y in self.grid.edges_y]
 
     def get_grid_index(self, xrel, yrel):
-        i = min(int(max(xrel, 0) / self.grid.dx), self.grid.cols-1)
-        j = min(int(max(yrel, 0) / self.grid.dy), self.grid.rows-1)
+        i = min(int(max(xrel, 0) / self.grid.dx), self.grid.cols - 1)
+        j = min(int(max(yrel, 0) / self.grid.dy), self.grid.rows - 1)
         return i, j
 
     def draw_grid_lines(self, painter, pen):
@@ -167,7 +152,6 @@ class GridMixin:
 
 
 class CenteredTextArtist:
-
     def __init__(self, size=24, bold=False):
 
         self.font = QFont()
@@ -190,26 +174,27 @@ class CenteredTextArtist:
 
 
 class CenteredTextMixin:
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.ct_default_text_artist = CenteredTextArtist(size=24, bold=False)
         self.ct_large_text_artist = CenteredTextArtist(size=48, bold=True)
 
     def render_centered_text(
-            self, widget, painter, text, large=False, color=None):
+        self, widget, painter, text, large=False, color=None
+    ):
 
         pos = (widget.width() / 2, widget.height() / 2)
-        artist = self.ct_large_text_artist if large else self.ct_default_text_artist  # noqa: E501
+        artist = (
+            self.ct_large_text_artist if large else self.ct_default_text_artist
+        )
         artist.draw_text(painter, text, pos=pos, color=color)
 
     def render_acquiring_camera(self, widget, painter, **kwargs):
-        text = 'Acquiring camera…'
+        text = "Acquiring camera…"
         self.render_centered_text(widget, painter, text, **kwargs)
 
 
 class DwellTargetArtist:
-
     def __init__(self):
 
         # General sizes
@@ -219,10 +204,7 @@ class DwellTargetArtist:
         self.center_width = 3
 
         # Array of primary color with varying saturation
-        self.primary = [
-            QColor.fromHsvF(0.82, i*0.1, 1)
-            for i in range(11)
-            ]
+        self.primary = [QColor.fromHsvF(0.82, i * 0.1, 1) for i in range(11)]
         self.center_color = self.primary[9]
         # self.center_color = QColor.fromHsvF(320/360, .2, 0.13)
 
@@ -244,8 +226,8 @@ class DwellTargetArtist:
 
     def _get_pulse(self):
         t = (time.perf_counter() * self.pulse_freq) % 1
-        t *= 2*np.pi
-        pulse = (1 + np.cos(2*t) - np.cos(t)) / 3
+        t *= 2 * np.pi
+        pulse = (1 + np.cos(2 * t) - np.cos(t)) / 3
         pulse = np.clip(pulse, 0, 1)
         return pulse
 
@@ -266,8 +248,8 @@ class DwellTargetArtist:
         painter.translate(*pos)
 
         size = self.inner_r + scale * (self.outer_r - self.inner_r)
-        outer = size + 4*(pulse - 1)
-        inner = size - 4*pulse - (6 + 12*scale)
+        outer = size + 4 * (pulse - 1)
+        inner = size - 4 * pulse - (6 + 12 * scale)
 
         path = QPainterPath()
         path.addEllipse(QPointF(0, 0), outer, outer)
@@ -278,7 +260,7 @@ class DwellTargetArtist:
         painter.drawPath(path)
 
         painter.save()
-        painter.setOpacity(max(0, 1-5*scale))
+        painter.setOpacity(max(0, 1 - 5 * scale))
         painter.setBrush(QBrush(self.primary[5]))
         painter.drawPath(path)
         painter.restore()
@@ -324,9 +306,9 @@ class DwellTargetArtist:
         W, H = widget.width(), widget.height()
         x = (W - 1000) / 2
         inc = 250
-        self.draw_bg_grad(painter, (x, H/2))
-        self.draw_target(painter, (x, H/2), 1)
-        self.draw_target(painter, (x+inc*1, H/2), 0.7)
-        self.draw_target(painter, (x+inc*2, H/2), 0.5)
-        self.draw_target(painter, (x+inc*3, H/2), 0.2)
-        self.draw_target(painter, (x+inc*4, H/2), 0)
+        self.draw_bg_grad(painter, (x, H / 2))
+        self.draw_target(painter, (x, H / 2), 1)
+        self.draw_target(painter, (x + inc * 1, H / 2), 0.7)
+        self.draw_target(painter, (x + inc * 2, H / 2), 0.5)
+        self.draw_target(painter, (x + inc * 3, H / 2), 0.2)
+        self.draw_target(painter, (x + inc * 4, H / 2), 0)

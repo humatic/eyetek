@@ -27,8 +27,8 @@ DWELL_PRESETS = [
             vel_scale_1=round(2.5 * DEFAULT_VEL_SCALE_1, ndigits=2),
             ewma_alpha=round(0.7 * DEFAULT_EWMA_ALPHA, ndigits=2),
             window_dur=DEFAULT_WINDOW_DUR,
-            )
         ),
+    ),
     dict(
         label="Lenient",
         dwell_kwargs=dict(
@@ -38,8 +38,8 @@ DWELL_PRESETS = [
             vel_scale_1=round(1.5 * DEFAULT_VEL_SCALE_1, ndigits=2),
             ewma_alpha=round(0.9 * DEFAULT_EWMA_ALPHA, ndigits=2),
             window_dur=DEFAULT_WINDOW_DUR,
-            )
         ),
+    ),
     dict(
         label="Default",
         dwell_kwargs=dict(
@@ -49,8 +49,8 @@ DWELL_PRESETS = [
             vel_scale_1=DEFAULT_VEL_SCALE_1,
             ewma_alpha=DEFAULT_EWMA_ALPHA,
             window_dur=DEFAULT_WINDOW_DUR,
-            )
         ),
+    ),
     dict(
         label="Strict",
         dwell_kwargs=dict(
@@ -60,8 +60,8 @@ DWELL_PRESETS = [
             vel_scale_1=round(0.9 * DEFAULT_VEL_SCALE_1, ndigits=2),
             ewma_alpha=DEFAULT_EWMA_ALPHA,
             window_dur=DEFAULT_WINDOW_DUR,
-            )
         ),
+    ),
     dict(
         label="Very Strict",
         dwell_kwargs=dict(
@@ -71,18 +71,17 @@ DWELL_PRESETS = [
             vel_scale_1=round(0.8 * DEFAULT_VEL_SCALE_1, ndigits=2),
             ewma_alpha=DEFAULT_EWMA_ALPHA,
             window_dur=DEFAULT_WINDOW_DUR,
-            )
         ),
+    ),
 ]
 
 
 class RollingMedianAlt:
-
     def __init__(self, size, limit=2.0, buf_len=1000):
         self.limit = limit
 
         # Rolling buffer of shape [N, (t, x1, x2, ...)]
-        self._buf = torch.zeros(buf_len, 1+size, dtype=torch.float32)
+        self._buf = torch.zeros(buf_len, 1 + size, dtype=torch.float32)
         self._i = 0
         self._j = 0
 
@@ -91,8 +90,8 @@ class RollingMedianAlt:
         n = self._j - self._i
         assert n >= 0
         if n >= len(buf):
-            raise RuntimeError('Buffer exceeded; try increasing its length')
-        buf[:n] = self._buf[self._i:self._j]
+            raise RuntimeError("Buffer exceeded; try increasing its length")
+        buf[:n] = self._buf[self._i : self._j]
         self._buf = buf
         self._i = 0
         self._j = n
@@ -121,7 +120,7 @@ class RollingMedianAlt:
             self.rotate_buffer()
 
         # Extract values within window time length
-        window = self._buf[self._i:self._j, 1:]
+        window = self._buf[self._i : self._j, 1:]
         n = len(window)
 
         # Find median values and mean L1 error
@@ -132,7 +131,6 @@ class RollingMedianAlt:
 
 
 class RollingMedian:
-
     """
     This version is considerably simpler than RollingMedianAlt, but it is just
     slightly slower. An acceptable tradeoff.
@@ -144,7 +142,7 @@ class RollingMedian:
         # Rolling buffer of shape [N, (t, x1, x2, ...)]
         buf_size = int(limit * 100) if buf_size is None else buf_size
         # Note: 64-bit is very important for float timestamps
-        self._buf = np.zeros((buf_size, 1+size), dtype=np.float64)
+        self._buf = np.zeros((buf_size, 1 + size), dtype=np.float64)
         self._i = 0
 
     def reset(self):
@@ -187,7 +185,6 @@ class RollingMedian:
 
 
 class DwellFilter:
-
     """
     Estimate how stationary a 2D coordinate stream is.
 
@@ -202,24 +199,24 @@ class DwellFilter:
     """
 
     def __init__(
-            self,
-            window_dur=DEFAULT_WINDOW_DUR,
-            vel_scale_0=DEFAULT_VEL_SCALE_0,  # pixels/time
-            vel_scale_1=DEFAULT_VEL_SCALE_1,  # pixels/time
-            ewma_alpha=DEFAULT_EWMA_ALPHA,
-            history_len=None,
-            ):
+        self,
+        window_dur=DEFAULT_WINDOW_DUR,
+        vel_scale_0=DEFAULT_VEL_SCALE_0,  # pixels/time
+        vel_scale_1=DEFAULT_VEL_SCALE_1,  # pixels/time
+        ewma_alpha=DEFAULT_EWMA_ALPHA,
+        history_len=None,
+    ):
 
         if window_dur <= 0:
-            raise ValueError('window_dur must be > 0')
+            raise ValueError("window_dur must be > 0")
         self._window_dur = window_dur
 
         if vel_scale_0 <= 0:
-            raise ValueError('vel_scale_0 must be > 0')
+            raise ValueError("vel_scale_0 must be > 0")
         self._vel_scale_0 = vel_scale_0
 
         if vel_scale_1 <= 0:
-            raise ValueError('vel_scale_1 must be > 0')
+            raise ValueError("vel_scale_1 must be > 0")
         self._vel_scale_1 = vel_scale_1
 
         ewma_alpha = max(min(ewma_alpha, 1), 0)
@@ -239,14 +236,14 @@ class DwellFilter:
         # Compare last two items and resort if needed.
         # This should hopefully happen infrequently.
         if len(q) >= 2 and q[-2][0] > t:
-            print('Resorting history deque')
+            print("Resorting history deque")
             arr = sorted(q, key=itemgetter(0))
             self._history.clear()
             self._history.extend(arr)
 
     def get_last_td(self):
         if len(self._history) < 2:
-            raise RuntimeError('Not enough samples')
+            raise RuntimeError("Not enough samples")
         return self._history[-1][0] - self._history[-2][0]
 
     def update(self, t, xy):
@@ -255,7 +252,7 @@ class DwellFilter:
         t = float(t)
         xy = np.asarray(xy, dtype=float)
         if xy.shape != (2,):
-            raise ValueError('xy must have shape (2,)')
+            raise ValueError("xy must have shape (2,)")
 
         # Apply smoothing to coordinates
         xy = self._ewma(xy)
@@ -287,8 +284,8 @@ class DwellFilter:
         vel_1 = np.linalg.norm(xy_new - xy_first) / (dt + 1e-8)
 
         # Convert measurements into stability scores
-        stability_0 = np.exp(-(vel_0 / self._vel_scale_0) ** 2)
-        stability_1 = np.exp(-(vel_1 / self._vel_scale_1) ** 2)
+        stability_0 = np.exp(-((vel_0 / self._vel_scale_0) ** 2))
+        stability_1 = np.exp(-((vel_1 / self._vel_scale_1) ** 2))
 
         # Combine. Geometric mean means both measurements need to be good.
         stability = np.sqrt(stability_0 * stability_1)
@@ -300,13 +297,12 @@ class DwellFilter:
 
 
 class DwellAccumulator:
-
     def __init__(
-            self,
-            dwell_time=DEFAULT_DWELL_TIME,
-            act_thresh=DEFAULT_ACT_THRESH,
-            **dwell_kwargs,
-            ):
+        self,
+        dwell_time=DEFAULT_DWELL_TIME,
+        act_thresh=DEFAULT_ACT_THRESH,
+        **dwell_kwargs,
+    ):
         self._dwell_time = dwell_time
         self._act_thresh = act_thresh
         self._filter = DwellFilter(**dwell_kwargs)
@@ -341,8 +337,8 @@ def _test():
     f = DwellFilter()
     for t, xy in zip(t_arr, xy_arr):
         s = f(t, xy)
-        print(f'{s:.4f}')
+        print(f"{s:.4f}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     _test()

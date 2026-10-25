@@ -43,7 +43,7 @@ from .types import (
     Gesture,
     get_combined_gestures,
     get_gesture_group,
-    )
+)
 
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ __all__ = [
     "load_gesture_model",
     "load_gesture_models",
     "load_latest_gesture_models",
-    ]
+]
 
 
 # Bumped whenever the model architecture or its inputs (the group
@@ -142,9 +142,11 @@ class GroupHead(nn.Module):
         # recording (see set_input_stats), as a full-batch BatchNorm would
         # when trained on that recording alone
         self.register_buffer(
-            "input_loc", torch.zeros(num_channels, num_gestures))
+            "input_loc", torch.zeros(num_channels, num_gestures)
+        )
         self.register_buffer(
-            "input_scale", torch.ones(num_channels, num_gestures))
+            "input_scale", torch.ones(num_channels, num_gestures)
+        )
 
         # Zero gains start every channel at a flat 0.5, so the sign of each
         # gain (the channel's direction) is chosen by the data, not the init.
@@ -152,16 +154,17 @@ class GroupHead(nn.Module):
         self.bias = nn.Parameter(torch.zeros(num_channels, num_gestures))
 
         self.curves = MonotoneMap(num_channels * num_gestures, bins)
-        self.mix_logits = nn.Parameter(
-            torch.zeros(num_channels, num_gestures))
+        self.mix_logits = nn.Parameter(torch.zeros(num_channels, num_gestures))
 
         # Each gesture's softmax logit: scale * (evidence - threshold)
         self.scale_logits = nn.Parameter(
-            torch.full((num_gestures,), _inv_softplus(scale)))
+            torch.full((num_gestures,), _inv_softplus(scale))
+        )
         self.threshold = nn.Parameter(torch.full((num_gestures,), 0.5))
 
         self.register_buffer(
-            "trained", torch.zeros(num_gestures, dtype=torch.bool))
+            "trained", torch.zeros(num_gestures, dtype=torch.bool)
+        )
 
     @torch.no_grad()
     def set_input_stats(self, k: int, x: Tensor, eps: float = 1e-5):
@@ -177,8 +180,7 @@ class GroupHead(nn.Module):
     def normalized_inputs(self, x: Tensor) -> Tensor:
         """Inputs squashed to (0, 1) per gesture, shape (batch, C, K)."""
         if x.ndim != 2 or x.shape[1] != self.num_channels:
-            raise ValueError(
-                f"x must have shape (batch, {self.num_channels})")
+            raise ValueError(f"x must have shape (batch, {self.num_channels})")
         x = (x.unsqueeze(-1) - self.input_loc) / self.input_scale
         return torch.sigmoid(x * self.gain + self.bias)
 
@@ -214,17 +216,22 @@ class GestureModel(SaveMixin, nn.Module):
         self.model_kwargs = {"groups": dict(groups), "bins": bins}
 
         self.groups = {name: get_gesture_group(name) for name in groups}
-        self.heads = nn.ModuleDict({
-            name: GroupHead(
-                num_channels, len(self.groups[name].gestures), bins)
-            for name, num_channels in groups.items()})
+        self.heads = nn.ModuleDict(
+            {
+                name: GroupHead(
+                    num_channels, len(self.groups[name].gestures), bins
+                )
+                for name, num_channels in groups.items()
+            }
+        )
 
     def save(self, model_path, save_json=False, **data):
         """Save weights, constructor settings, groups, and a format version."""
         data["format_version"] = FORMAT_VERSION
         data["groups"] = {
             name: [g.name for g in group.gestures]
-            for name, group in self.groups.items()}
+            for name, group in self.groups.items()
+        }
         super().save(model_path, save_json=save_json, **data)
 
     def trained_gestures(self, group=None) -> list[Gesture]:
@@ -234,22 +241,28 @@ class GestureModel(SaveMixin, nn.Module):
             g
             for name in names
             for g, trained in zip(
-                self.groups[name].gestures, self.heads[name].trained.tolist())
-            if trained]
+                self.groups[name].gestures, self.heads[name].trained.tolist()
+            )
+            if trained
+        ]
 
     def trained_groups(self) -> list:
         """Groups with at least one trained gesture."""
         return [
-            group for name, group in self.groups.items()
-            if self.heads[name].trained.any()]
+            group
+            for name, group in self.groups.items()
+            if self.heads[name].trained.any()
+        ]
 
     def output_gestures(self, group) -> list[Gesture]:
         """What :meth:`gesture_probs` reports for a group: its trained
         gestures and the combined gestures with a trained component."""
         trained = self.trained_gestures(group)
         combined = [
-            g for g in get_combined_gestures(group)
-            if any(c in trained for c in COMBINED_GESTURES[g])]
+            g
+            for g in get_combined_gestures(group)
+            if any(c in trained for c in COMBINED_GESTURES[g])
+        ]
         return trained + combined
 
     def gesture_probs(self, group, x: Tensor) -> dict[Gesture, Tensor]:
@@ -260,7 +273,8 @@ class GestureModel(SaveMixin, nn.Module):
         out = {
             g: probs[:, 1 + i]
             for i, g in enumerate(group.gestures)
-            if head.trained[i]}
+            if head.trained[i]
+        }
         for g in get_combined_gestures(group):
             parts = [out[c] for c in COMBINED_GESTURES[g] if c in out]
             if parts:
@@ -271,9 +285,9 @@ class GestureModel(SaveMixin, nn.Module):
 def _get_device(device=None):
     # Use GPU if available
     if not device:
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        device = "cuda" if torch.cuda.is_available() else "cpu"
     if isinstance(device, str):
-        assert device in ('cpu', 'cuda')
+        assert device in ("cpu", "cuda")
         device = torch.device(device)
     return device
 
@@ -284,7 +298,8 @@ def _check_model_data(data):
         return "outdated gesture model"
     registry = {
         group.name: [g.name for g in group.gestures]
-        for group in GESTURE_GROUPS}
+        for group in GESTURE_GROUPS
+    }
     for name, gestures in data.get("groups", {}).items():
         if registry.get(name) != gestures:
             return f"gesture group {name} has changed"
@@ -323,12 +338,16 @@ def load_gesture_models(model_paths, device=None):
             logger.warning("Skipping gesture model: %s", e)
             continue
         cam_uid = data["cam_uid"]
-        if cam_uid not in newest or data["time_ms"] > newest[cam_uid][1]["time_ms"]:  # noqa: E501
+        if (
+            cam_uid not in newest
+            or data["time_ms"] > newest[cam_uid][1]["time_ms"]
+        ):
             newest[cam_uid] = (model, data)
 
     for cam_uid, (_, data) in newest.items():
         logger.info(
-            "Loaded gesture model for camera %s: %s", cam_uid, data["path"])
+            "Loaded gesture model for camera %s: %s", cam_uid, data["path"]
+        )
     return newest
 
 

@@ -11,7 +11,12 @@ from .data_manager import prep_input_data
 from .model import Model, AccLoss, load_model
 from .run_data import RunData
 from .torch import (
-    OneCycleLearner, freeze_params, unfreeze_params, generic_epoch, quick_eval)
+    OneCycleLearner,
+    freeze_params,
+    unfreeze_params,
+    generic_epoch,
+    quick_eval,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -26,13 +31,13 @@ def mask_run_data(run_data, mask):
         target_coord=run_data.target_coord[mask],
         target_vel=run_data.target_vel[mask],
         target_moving=run_data.target_moving[mask],
-        )
+    )
     if run_data.face_landmarks is not None:
         kwargs.update(
             face_landmarks=run_data.face_landmarks[mask],
             face_blendshapes=run_data.face_blendshapes[mask],
             face_transforms=run_data.face_transforms[mask],
-            )
+        )
 
     run_data = RunData(**kwargs)
     assert isinstance(run_data.timestamps, np.ndarray)
@@ -41,13 +46,11 @@ def mask_run_data(run_data, mask):
 
 
 class BaseDataFilter:
-
     def __call__(self, run_data: RunData):
         raise NotImplementedError
 
 
 class ModelErrorThresholdFilter(BaseDataFilter):
-
     """
     Data filter that first runs the input data through the given model
     to produce predictions for each target. Then it removes outliers by
@@ -83,29 +86,29 @@ class ModelErrorThresholdFilter(BaseDataFilter):
 
         # Extract targets and model inferences
         targets = data[0]
-        screen = results['screen']  # [batch, (left, right, head), (x, y)]
+        screen = results["screen"]  # [batch, (left, right, head), (x, y)]
         assert len(targets) == len(screen)
         assert targets.shape[1] == 2
         assert screen.shape[1:] == (3, 2)
 
         # Combine left and right eye coords; discard head coord
-        coords = torch.stack([
-            (screen[:, 0, 0] + screen[:, 1, 0]) / 2,  # x
-            (screen[:, 0, 1] + screen[:, 1, 1]) / 2,  # y
-            ], 1)
+        coords = torch.stack(
+            [
+                (screen[:, 0, 0] + screen[:, 1, 0]) / 2,  # x
+                (screen[:, 0, 1] + screen[:, 1, 1]) / 2,  # y
+            ],
+            1,
+        )
 
         # Build list of unique target coords
         uniq, idx = torch.unique(
-            targets.round(decimals=6),
-            return_inverse=True,
-            sorted=False,
-            dim=0)
+            targets.round(decimals=6), return_inverse=True, sorted=False, dim=0
+        )
 
         # For each target, identify outliers with highest L1 error and
         # drop a portion of them
         keep = torch.zeros_like(idx, dtype=bool)
         for i, targ in enumerate(uniq):
-
             # Isolate coords for current target
             mask = idx == i
             assert torch.allclose(targ, targets[mask])
@@ -116,7 +119,7 @@ class ModelErrorThresholdFilter(BaseDataFilter):
             err = (_coords - med).abs().mean(1)
 
             # Drop all outlier rows (errors above some threshold)
-            thresh = torch.quantile(err, 1-self._drop, dim=0)
+            thresh = torch.quantile(err, 1 - self._drop, dim=0)
             keep[mask] = err < thresh
 
         run_data = mask_run_data(run_data, keep)
@@ -125,7 +128,6 @@ class ModelErrorThresholdFilter(BaseDataFilter):
 
 
 class DwellDataFilter(BaseDataFilter):
-
     """
     Data filter intended for use on data that was captured using the dwell
     calibration routine. In this scenario, each target is displayed until
@@ -160,11 +162,11 @@ class DwellDataFilter(BaseDataFilter):
         if isinstance(window_dur, (float, int)):
             window_dur = (float(window_dur), float(window_dur + 2))
         if not (
-            isinstance(window_dur, (tuple, list)) and
-            len(window_dur) == 2 and
-            window_dur[1] >= window_dur[0]
+            isinstance(window_dur, (tuple, list))
+            and len(window_dur) == 2
+            and window_dur[1] >= window_dur[0]
         ):
-            raise TypeError('Invalid window duration range')
+            raise TypeError("Invalid window duration range")
         return window_dur
 
     def _extract_segments_per_target(self, run_data):
@@ -186,7 +188,7 @@ class DwellDataFilter(BaseDataFilter):
             if i == 0:
                 continue
             if np.any(targ != prev_targ):
-                segments.append((prev_ts, timestamps[i-1]))
+                segments.append((prev_ts, timestamps[i - 1]))
                 prev_ts = timestamps[i]
                 prev_targ = targets[i]
         segments.append((prev_ts, timestamps[-1]))
@@ -194,11 +196,11 @@ class DwellDataFilter(BaseDataFilter):
         return segments
 
     def _extract_fpos(self, run_data):
-        fpos_data = run_data.raw.data['positions']
-        fpos_ts = fpos_data.get('pos_ts', None)
-        fpos_pos = fpos_data.get('mixed_pos', None)
+        fpos_data = run_data.raw.data["positions"]
+        fpos_ts = fpos_data.get("pos_ts", None)
+        fpos_pos = fpos_data.get("mixed_pos", None)
         if fpos_ts is None or fpos_pos is None:
-            raise ValueError('Filtered position data missing')
+            raise ValueError("Filtered position data missing")
         assert len(fpos_ts) == len(fpos_pos)
         idx = np.argsort(fpos_ts)
         return fpos_ts[idx], fpos_pos[idx]
@@ -223,7 +225,7 @@ class DwellDataFilter(BaseDataFilter):
         pos_arr = pos_arr[::-1]
 
         # Range or window durations in ms
-        win_min, win_max = [x*1000 for x in self._window_dur]
+        win_min, win_max = [x * 1000 for x in self._window_dur]
 
         # Iterate over increasing window sizes
         best = None
@@ -233,10 +235,9 @@ class DwellDataFilter(BaseDataFilter):
             td = last_ts - ts
             assert td >= 0
             if win_min <= td <= win_max:
-
                 # Get all positions within window
-                X = pos_arr[:i+1]
-                T = ts_arr[:i+1]
+                X = pos_arr[: i + 1]
+                T = ts_arr[: i + 1]
 
                 # Compute distances to median
                 dist = self._distance_to_median(X)
@@ -302,7 +303,6 @@ class DwellDataFilter(BaseDataFilter):
         # Further refine each segment into parts containing best dwell data
         final_segments = []
         for t0, t1 in segments:
-
             # Extract filtered positions that occur within segment
             idx = (t0 <= fpos_ts) & (fpos_ts <= t1)
             ts_arr = fpos_ts[idx]
@@ -356,8 +356,8 @@ def finetune_model(
 ):
     # Load eyetek model
     base_model_path = base_model_path or get_base_model_path()
-    logger.info('Finetuning model: %s', base_model_path)
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    logger.info("Finetuning model: %s", base_model_path)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, _ = Model.load(base_model_path, device=device)
     model.to(device)
     model.eval()
@@ -374,11 +374,11 @@ def finetune_model(
         camera_uids=camera_uids,
         batch_size=batch_size,
         split_ratio=1.0,
-        )
+    )
     learner = OneCycleLearner(
         max_epochs=epochs,
         max_lr=max_lr,
-        )
+    )
     criterion = AccLoss()
 
     # Selectively freeze model layers
@@ -391,24 +391,26 @@ def finetune_model(
         train_loader=loader,
         criterion=criterion,
         callback=callback,
-        )
+    )
 
     # Quick eval run to get final loss
-    results = list(generic_epoch(
-        model=model,
-        criterion=criterion,
-        loader=loader,
-        train=False,
-        device=device,
-        ))
+    results = list(
+        generic_epoch(
+            model=model,
+            criterion=criterion,
+            loader=loader,
+            train=False,
+            device=device,
+        )
+    )
     loss = float(torch.tensor([x.loss for x in results]).mean())
-    logger.info('Final loss: %0.3f', loss)
+    logger.info("Final loss: %0.3f", loss)
 
     # Save model
     if os.path.isdir(out_model_path):
         # Auto-name the output model
-        loss_str = str(int(100*loss)).zfill(4)
-        model_name = f'model_{int(time.time())}_{loss_str}.pt'
+        loss_str = str(int(100 * loss)).zfill(4)
+        model_name = f"model_{int(time.time())}_{loss_str}.pt"
         out_model_path = os.path.join(out_model_path, model_name)
     model.save(out_model_path, loss=loss)
 
@@ -420,16 +422,15 @@ class StopException(Exception):
 
 
 class Finetuner(threading.Thread):
-
     def __init__(
         self,
         data_paths,
         out_model_path,
         **finetune_kwargs,
     ):
-        super().__init__(name='finetuner', daemon=True)
+        super().__init__(name="finetuner", daemon=True)
         self._stopping = False
-        self._user_callback = finetune_kwargs.pop('callback', None)
+        self._user_callback = finetune_kwargs.pop("callback", None)
         self._data_paths = data_paths
         self._out_model_path = out_model_path
         self._finetune_kwargs = finetune_kwargs
@@ -449,15 +450,15 @@ class Finetuner(threading.Thread):
                 self._data_paths,
                 self._out_model_path,
                 callback=self.callback,
-                **self._finetune_kwargs)
+                **self._finetune_kwargs,
+            )
         except StopException:
             pass
 
 
 class DwellFinetuner(Finetuner):
-
     def __init__(self, *args, filter_kwargs=None, **kwargs):
-        kwargs['data_filter'] = DwellDataFilter(**(filter_kwargs or {}))
+        kwargs["data_filter"] = DwellDataFilter(**(filter_kwargs or {}))
         super().__init__(*args, **kwargs)
 
 
@@ -465,35 +466,35 @@ def _test():
 
     from pathlib import Path
 
-    data_paths = '~/.local/share/eyetek/calib/record_1790020352162'
+    data_paths = "~/.local/share/eyetek/calib/record_1790020352162"
     # data_paths = '~/.local/share/eyetek/record/record_1790087930345'
     data_paths = str(Path(data_paths).expanduser())
 
-    out_model_path = '~/Desktop/finetune.pt'
+    out_model_path = "~/Desktop/finetune.pt"
     out_model_path = str(Path(out_model_path).expanduser())
 
     def callback(result, **kwargs):
         step = result.epoch
         value = round(100 * (step + 1) / result.max_epochs)
         loss = result.train_results[-1].loss.item()
-        rich.print(f'{value}% done; {loss:0.3f} loss')
+        rich.print(f"{value}% done; {loss:0.3f} loss")
 
     finetuner = DwellFinetuner(
         data_paths,
         out_model_path,
         # camera_uids=['a6dc3f27e6072bad'],
         callback=callback,
-        )
+    )
     finetuner.start()
 
     try:
         while finetuner.is_alive():
             time.sleep(0.1)
     except KeyboardInterrupt:
-        print('Stopping and joining')
+        print("Stopping and joining")
         finetuner.stop()
         finetuner.join()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     _test()

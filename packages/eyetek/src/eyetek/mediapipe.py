@@ -16,62 +16,62 @@ PoseLandmarkerResult = mp.tasks.vision.PoseLandmarkerResult
 
 
 FACE_RESULT_SIZE_IN_BYTES = 5736 + 208 + 64
-POSE_RESULT_SIZE_IN_BYTES = 2*396
+POSE_RESULT_SIZE_IN_BYTES = 2 * 396
 
 FACE_BLENDSHAPE_CATEGORIES = [
-    '_neutral',
-    'browDownLeft',
-    'browDownRight',
-    'browInnerUp',
-    'browOuterUpLeft',
-    'browOuterUpRight',
-    'cheekPuff',
-    'cheekSquintLeft',
-    'cheekSquintRight',
-    'eyeBlinkLeft',
-    'eyeBlinkRight',
-    'eyeLookDownLeft',
-    'eyeLookDownRight',
-    'eyeLookInLeft',
-    'eyeLookInRight',
-    'eyeLookOutLeft',
-    'eyeLookOutRight',
-    'eyeLookUpLeft',
-    'eyeLookUpRight',
-    'eyeSquintLeft',
-    'eyeSquintRight',
-    'eyeWideLeft',
-    'eyeWideRight',
-    'jawForward',
-    'jawLeft',
-    'jawOpen',
-    'jawRight',
-    'mouthClose',
-    'mouthDimpleLeft',
-    'mouthDimpleRight',
-    'mouthFrownLeft',
-    'mouthFrownRight',
-    'mouthFunnel',
-    'mouthLeft',
-    'mouthLowerDownLeft',
-    'mouthLowerDownRight',
-    'mouthPressLeft',
-    'mouthPressRight',
-    'mouthPucker',
-    'mouthRight',
-    'mouthRollLower',
-    'mouthRollUpper',
-    'mouthShrugLower',
-    'mouthShrugUpper',
-    'mouthSmileLeft',
-    'mouthSmileRight',
-    'mouthStretchLeft',
-    'mouthStretchRight',
-    'mouthUpperUpLeft',
-    'mouthUpperUpRight',
-    'noseSneerLeft',
-    'noseSneerRight',
-    ]
+    "_neutral",
+    "browDownLeft",
+    "browDownRight",
+    "browInnerUp",
+    "browOuterUpLeft",
+    "browOuterUpRight",
+    "cheekPuff",
+    "cheekSquintLeft",
+    "cheekSquintRight",
+    "eyeBlinkLeft",
+    "eyeBlinkRight",
+    "eyeLookDownLeft",
+    "eyeLookDownRight",
+    "eyeLookInLeft",
+    "eyeLookInRight",
+    "eyeLookOutLeft",
+    "eyeLookOutRight",
+    "eyeLookUpLeft",
+    "eyeLookUpRight",
+    "eyeSquintLeft",
+    "eyeSquintRight",
+    "eyeWideLeft",
+    "eyeWideRight",
+    "jawForward",
+    "jawLeft",
+    "jawOpen",
+    "jawRight",
+    "mouthClose",
+    "mouthDimpleLeft",
+    "mouthDimpleRight",
+    "mouthFrownLeft",
+    "mouthFrownRight",
+    "mouthFunnel",
+    "mouthLeft",
+    "mouthLowerDownLeft",
+    "mouthLowerDownRight",
+    "mouthPressLeft",
+    "mouthPressRight",
+    "mouthPucker",
+    "mouthRight",
+    "mouthRollLower",
+    "mouthRollUpper",
+    "mouthShrugLower",
+    "mouthShrugUpper",
+    "mouthSmileLeft",
+    "mouthSmileRight",
+    "mouthStretchLeft",
+    "mouthStretchRight",
+    "mouthUpperUpLeft",
+    "mouthUpperUpRight",
+    "noseSneerLeft",
+    "noseSneerRight",
+]
 assert len(FACE_BLENDSHAPE_CATEGORIES) == 52
 
 
@@ -95,13 +95,14 @@ def get_face_landmarker(result_callback):
     https://ai.google.dev/edge/api/mediapipe/python/mp/tasks/vision/FaceLandmarker
     """
 
-    model_path = get_mediapipe_model_path('face_landmarker.task')
+    model_path = get_mediapipe_model_path("face_landmarker.task")
     options = FaceLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
         running_mode=VisionRunningMode.LIVE_STREAM,
         output_face_blendshapes=True,
         output_facial_transformation_matrixes=True,
-        result_callback=result_callback)
+        result_callback=result_callback,
+    )
 
     return FaceLandmarker.create_from_options(options)
 
@@ -112,12 +113,13 @@ def get_pose_landmarker(result_callback):
     https://ai.google.dev/edge/api/mediapipe/python/mp/tasks/vision/PoseLandmarker
     """
 
-    model_path = get_mediapipe_model_path('pose_landmarker_lite.task')
+    model_path = get_mediapipe_model_path("pose_landmarker_lite.task")
     options = PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
         running_mode=VisionRunningMode.LIVE_STREAM,
         output_segmentation_masks=True,
-        result_callback=result_callback)
+        result_callback=result_callback,
+    )
 
     return PoseLandmarker.create_from_options(options)
 
@@ -170,7 +172,8 @@ def pose_result_to_np(result, index=0):
 
     world_landmarks = result.pose_world_landmarks[index]
     world_landmarks = np.array(
-        [[p.x, p.y, p.z] for p in world_landmarks], dtype=dtype)
+        [[p.x, p.y, p.z] for p in world_landmarks], dtype=dtype
+    )
     assert world_landmarks.shape[:] == (33, 3)
 
     return landmarks, world_landmarks
@@ -181,7 +184,7 @@ def face_result_to_bytes(result):
     try:
         landmarks, blendshapes, transforms = face_result_to_np(result)
     except IndexError:
-        return b''
+        return b""
 
     landmarks = landmarks.data.tobytes()
     assert len(landmarks) == 5736
@@ -203,7 +206,7 @@ def pose_result_to_bytes(result):
     try:
         landmarks, world_landmarks = pose_result_to_np(result)
     except IndexError:
-        return b''
+        return b""
 
     landmarks = landmarks.data.tobytes()
     assert len(landmarks) == 396
@@ -244,7 +247,9 @@ def bytes_to_pose_result_np(data, copy=False):
     landmarks, world_landmarks = data[:396], data[396:]
 
     landmarks = np.ndarray((33, 3), dtype=np.float32, buffer=landmarks)
-    world_landmarks = np.ndarray((33, 3), dtype=np.float32, buffer=world_landmarks)  # noqa: E501
+    world_landmarks = np.ndarray(
+        (33, 3), dtype=np.float32, buffer=world_landmarks
+    )
 
     if copy:
         landmarks = landmarks.copy()

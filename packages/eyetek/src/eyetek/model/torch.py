@@ -11,7 +11,6 @@ from typing import NamedTuple
 
 
 class StepResult(NamedTuple):
-
     step: int
     max_steps: int
     loss: float | int
@@ -20,7 +19,6 @@ class StepResult(NamedTuple):
 
 
 class EpochResult(NamedTuple):
-
     epoch: int
     max_epochs: int
     train_results: list[StepResult] | None
@@ -28,7 +26,6 @@ class EpochResult(NamedTuple):
 
 
 class SaveMixin:
-
     """
     For saving and loading PyTorch models to/from file.
     """
@@ -42,8 +39,8 @@ class SaveMixin:
 
         # Load torch file
         data = torch.load(model_path, map_location=device, weights_only=True)
-        model_data = data.pop('model', {})
-        model_kwargs = data.pop('kwargs', {})
+        model_data = data.pop("model", {})
+        model_kwargs = data.pop("kwargs", {})
 
         # Update kwargs with in-code overrides
         model_kwargs.update(kwargs)
@@ -63,47 +60,47 @@ class SaveMixin:
         Save state dict to file.
         """
         model_path = os.path.expanduser(model_path)
-        data['model'] = self.state_dict()
-        if hasattr(self, 'model_kwargs'):
-            data['kwargs'] = self.model_kwargs
+        data["model"] = self.state_dict()
+        if hasattr(self, "model_kwargs"):
+            data["kwargs"] = self.model_kwargs
 
             # Also save to JSON file for readability
             if save_json:
                 kwargs_path = model_path
-                if kwargs_path.endswith('.pt'):
+                if kwargs_path.endswith(".pt"):
                     kwargs_path = kwargs_path[:-3]
-                kwargs_path += '.kwargs.json'
-                with open(kwargs_path, 'w') as f:
+                kwargs_path += ".kwargs.json"
+                with open(kwargs_path, "w") as f:
                     json.dump(self.model_kwargs, f, indent=2)
 
         torch.save(data, model_path)
 
 
 def generic_epoch(
-        model=None,
-        optimizer=None,
-        criterion=None,
-        loader=None,
-        train=False,
-        max_steps=None,
-        scheduler=None,
-        metrics=None,
-        device=None,
-        **kwargs
-        ):
+    model=None,
+    optimizer=None,
+    criterion=None,
+    loader=None,
+    train=False,
+    max_steps=None,
+    scheduler=None,
+    metrics=None,
+    device=None,
+    **kwargs,
+):
     if not model:
-        raise RuntimeError('model required')
+        raise RuntimeError("model required")
     if train and not optimizer:
-        raise RuntimeError('optimizer required')
+        raise RuntimeError("optimizer required")
     if not criterion:
-        raise RuntimeError('criterion required')
+        raise RuntimeError("criterion required")
     if not loader:
-        raise RuntimeError('loader required')
+        raise RuntimeError("loader required")
 
     # Optionally limit the number of steps, otherwise exhaust the loader
     max_steps = len(loader) if max_steps is None else max_steps
     if len(loader) < max_steps:
-        raise ValueError('Insufficient data')
+        raise ValueError("Insufficient data")
 
     # Put model into appropriate mode
     if train:
@@ -116,14 +113,12 @@ def generic_epoch(
 
     # Enter different contexts dynamically with ExitStack
     with ExitStack() as stack:
-
         # Disable gradient tracking if not training
         if not train:
             stack.enter_context(torch.no_grad())
 
         # Iterate through mini-batches
         for step, data in zip(range(max_steps), loader):
-
             # Send batch data to device if provided
             assert isinstance(data, dict)
             if device:
@@ -139,7 +134,8 @@ def generic_epoch(
             # Forward pass
             outputs = model(**data)
             loss = criterion(
-                outputs, data=data, model=model, train=train, cache=cache)
+                outputs, data=data, model=model, train=train, cache=cache
+            )
 
             # Backward pass
             if train:
@@ -158,10 +154,11 @@ def generic_epoch(
             metrics_result = {}
             if metrics:
                 metrics_result = metrics(
-                    outputs, data=data, model=model, train=train, cache=cache)
+                    outputs, data=data, model=model, train=train, cache=cache
+                )
                 assert isinstance(metrics_result, dict)
             if current_lr is not None:
-                metrics_result['lr'] = current_lr
+                metrics_result["lr"] = current_lr
 
             # Yield loss
             yield StepResult(
@@ -170,7 +167,7 @@ def generic_epoch(
                 loss=loss,
                 outputs=outputs,
                 metrics=metrics_result,
-                )
+            )
 
 
 def quick_eval(model, loader):
@@ -205,30 +202,29 @@ def quick_eval(model, loader):
 
 
 def generic_learn(
-        model=None,
-        max_epochs=None,
-        optimizer=None,
-        criterion=None,
-        train_loader=None,
-        test_loader=None,
-        scheduler=None,
-        metrics=None,
-        callback=None,
-        **kwargs
-        ):
+    model=None,
+    max_epochs=None,
+    optimizer=None,
+    criterion=None,
+    train_loader=None,
+    test_loader=None,
+    scheduler=None,
+    metrics=None,
+    callback=None,
+    **kwargs,
+):
     if not model:
-        raise RuntimeError('model required')
+        raise RuntimeError("model required")
     if max_epochs is None:
-        raise RuntimeError('max_epochs required')
+        raise RuntimeError("max_epochs required")
 
     # Prepare model
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
     model.train()
 
     # Iterate epochs
     for epoch in range(max_epochs):
-
         # Training
         train_results = None
         if train_loader:
@@ -242,7 +238,8 @@ def generic_learn(
                     train=True,
                     scheduler=scheduler,
                     device=device,
-                    ))
+                )
+            )
 
         # Validation
         test_results = None
@@ -257,7 +254,8 @@ def generic_learn(
                     train=False,
                     scheduler=None,
                     device=device,
-                    ))
+                )
+            )
 
         # Final results for epoch
         epoch_result = EpochResult(
@@ -265,7 +263,7 @@ def generic_learn(
             max_epochs=max_epochs,
             train_results=train_results,
             test_results=test_results,
-            )
+        )
 
         # Print progress
         if callback:
@@ -275,7 +273,6 @@ def generic_learn(
 
 
 class BaseCallback:
-
     def __init__(self, save_hook=None, **kwargs):
         self.save_hook = save_hook
 
@@ -286,7 +283,6 @@ class BaseCallback:
 
 
 class DefaultCallback(BaseCallback):
-
     def __init__(self, step=None, **kwargs):
         super().__init__(**kwargs)
         self.step = step or 1
@@ -298,18 +294,18 @@ class DefaultCallback(BaseCallback):
 
     def print_epoch_result(self, result, **kwargs):
         parts = self.format_epoch_result(result, **kwargs)
-        rich.print(', '.join(parts), flush=True)
+        rich.print(", ".join(parts), flush=True)
 
     def get_mean_loss(self, results):
         return torch.tensor([x.loss for x in results]).mean()
 
     def wrap_bold(self, s):
-        return f'[bold]{s}[/bold]'
+        return f"[bold]{s}[/bold]"
 
     def wrap_red_green(self, x, fmt, red=None):
         if red is None:
             red = x < 0
-        s = f'[red]{fmt}[/red]' if red else f'[green]{fmt}[/green]'
+        s = f"[red]{fmt}[/red]" if red else f"[green]{fmt}[/green]"
         return s % x
 
     def format_epoch_result(self, result, **kwargs):
@@ -321,33 +317,32 @@ class DefaultCallback(BaseCallback):
         b = self.wrap_bold
         z = self.wrap_red_green
         parts = [
-            f'{b("Epoch")}: {result.epoch + 1}/{result.max_epochs}',
-            f'{b("Loss")}: T={z(train_loss, "%.3f")} V={z(test_loss, "%.3f")}',
-            ]
+            f"{b('Epoch')}: {result.epoch + 1}/{result.max_epochs}",
+            f"{b('Loss')}: T={z(train_loss, '%.3f')} V={z(test_loss, '%.3f')}",
+        ]
         return parts
 
 
 class BaseLearner:
-
     def __init__(
-            self,
-            max_epochs=None,
-            criterion=None,
-            ):
+        self,
+        max_epochs=None,
+        criterion=None,
+    ):
         super().__init__()
         self.max_epochs = max_epochs or 100
         self.criterion = criterion
 
     def __call__(self, **kwargs):
 
-        callback = kwargs.get('callback', None)
+        callback = kwargs.get("callback", None)
         if callback is False:
             pass
         elif not callback:
-            kwargs['callback'] = DefaultCallback()
+            kwargs["callback"] = DefaultCallback()
 
-        kwargs.setdefault('max_epochs', self.max_epochs)
-        kwargs.setdefault('criterion', self.criterion)
+        kwargs.setdefault("max_epochs", self.max_epochs)
+        kwargs.setdefault("criterion", self.criterion)
 
         # Iterate over epochs. Note that each result object may include large
         # matrices, either in memory or on the GPU. By default we discard
@@ -357,18 +352,13 @@ class BaseLearner:
 
 
 class OneCycleLearner(BaseLearner):
-
     """
     OneCycleLR + Adam
     """
 
     def __init__(
-            self,
-            max_lr=0.01,
-            div_factor=10,
-            final_div_factor=1000,
-            **kwargs
-            ):
+        self, max_lr=0.01, div_factor=10, final_div_factor=1000, **kwargs
+    ):
         super().__init__(**kwargs)
         self.max_lr = max_lr
         self.div_factor = div_factor
@@ -376,22 +366,25 @@ class OneCycleLearner(BaseLearner):
 
     def __call__(self, **kwargs):
 
-        model = kwargs['model']
-        train_loader = kwargs['train_loader']
+        model = kwargs["model"]
+        train_loader = kwargs["train_loader"]
 
         optimizer = kwargs.setdefault(
-            'optimizer', optim.Adam(model.parameters(), lr=self.max_lr))
+            "optimizer", optim.Adam(model.parameters(), lr=self.max_lr)
+        )
 
-        max_epochs = kwargs.setdefault('max_epochs', self.max_epochs)
+        max_epochs = kwargs.setdefault("max_epochs", self.max_epochs)
         kwargs.setdefault(
-            'scheduler', optim.lr_scheduler.OneCycleLR(
+            "scheduler",
+            optim.lr_scheduler.OneCycleLR(
                 optimizer,
                 max_lr=self.max_lr,
                 steps_per_epoch=len(train_loader),
                 epochs=max_epochs,
                 div_factor=self.div_factor,
                 final_div_factor=self.final_div_factor,
-                ))
+            ),
+        )
 
         super().__call__(**kwargs)
 
@@ -418,7 +411,7 @@ def change_model_class(model_path, model_cls, target_cls):
     """
 
     # Load base model onto CPU
-    base_model = model_cls.load(model_path, device=torch.device('cpu'))
+    base_model = model_cls.load(model_path, device=torch.device("cpu"))
     base_kwargs = base_model.model_kwargs
 
     # Instantiate target model and transfer weights
@@ -429,7 +422,6 @@ def change_model_class(model_path, model_cls, target_cls):
 
 
 class TensorMap:
-
     """
     Wrapper around a uint8 (bytes) tensor to facilitate easier index mapping.
     """
@@ -450,7 +442,7 @@ class TensorMap:
             assert row.dtype == np.uint8
             if row.tobytes() == value:
                 return i
-        raise ValueError('Item not found')
+        raise ValueError("Item not found")
 
     def find_empty(self):
         """
@@ -461,7 +453,7 @@ class TensorMap:
         for i, x in enumerate(empty):
             if x:
                 return i
-        raise ValueError('No empty rows found')
+        raise ValueError("No empty rows found")
 
     def set(self, i, value):
         """
@@ -488,17 +480,16 @@ class TensorMap:
 
 
 class SoftClamp(nn.Module):
-
     def __init__(self, min_, max_, temp=1):
         super().__init__()
         assert min_ <= max_
-        self.register_buffer('a', max_ - min_)
-        self.register_buffer('b', min_)
+        self.register_buffer("a", max_ - min_)
+        self.register_buffer("b", min_)
 
         # Optional temperature to facilitate slower or faster learning.
         # Larger temps will flatten the sigmoid, slowing down learning.
         assert temp > 0
-        self.register_buffer('temp', temp)
+        self.register_buffer("temp", temp)
 
     def forward(self, x):
         return torch.sigmoid(x / self.temp) * self.a + self.b

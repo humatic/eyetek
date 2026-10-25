@@ -13,14 +13,14 @@ INCH_TO_CM = 1 / 2.54
 def _calib_model_path_to_label(path):
     name, ext = os.path.splitext(os.path.basename(path))
     try:
-        _, timestamp, loss = name.split('_')
+        _, timestamp, loss = name.split("_")
         date = datetime.fromtimestamp(int(timestamp))
         loss = int(loss) / 100
     except Exception:
         pass
     else:
-        date = date.strftime('%Y-%m-%d %H:%M')
-        name = f'{date} (loss={loss:0.2f})'
+        date = date.strftime("%Y-%m-%d %H:%M")
+        name = f"{date} (loss={loss:0.2f})"
     return name
 
 
@@ -55,38 +55,38 @@ def get_abs_origin(main_window, app_widget):
     return (
         window_geo.x() + widget_geo.x(),
         window_geo.y() + widget_geo.y(),
-        )
+    )
 
 
 def get_screen_params():
     screen = QApplication.instance().primaryScreen()
     properties = [
-        'availableGeometry',
-        'availableSize',
-        'availableVirtualGeometry',
-        'availableVirtualSize',
-        'depth',
-        'devicePixelRatio',
-        'geometry',
-        'logicalDotsPerInch',
-        'logicalDotsPerInchX',
-        'logicalDotsPerInchY',
-        'manufacturer',
-        'model',
-        'name',
-        'nativeOrientation',
-        'orientation',
-        'physicalDotsPerInch',
-        'physicalDotsPerInchX',
-        'physicalDotsPerInchY',
-        'physicalSize',
-        'primaryOrientation',
-        'refreshRate',
-        'serialNumber',
-        'size',
-        'virtualGeometry',
-        'virtualSize',
-        ]
+        "availableGeometry",
+        "availableSize",
+        "availableVirtualGeometry",
+        "availableVirtualSize",
+        "depth",
+        "devicePixelRatio",
+        "geometry",
+        "logicalDotsPerInch",
+        "logicalDotsPerInchX",
+        "logicalDotsPerInchY",
+        "manufacturer",
+        "model",
+        "name",
+        "nativeOrientation",
+        "orientation",
+        "physicalDotsPerInch",
+        "physicalDotsPerInchX",
+        "physicalDotsPerInchY",
+        "physicalSize",
+        "primaryOrientation",
+        "refreshRate",
+        "serialNumber",
+        "size",
+        "virtualGeometry",
+        "virtualSize",
+    ]
 
     params = {}
     for prop in properties:

@@ -7,7 +7,7 @@ from .multiproc import (
     MainProgram,
     MultiprocMixin,
     ZmqProcMethod,
-    )
+)
 from .shared_mem import ShmBuffer, ShmRotatingBuffer, ShmCacheServer
 from .system import *
 from .utils import (
@@ -18,5 +18,5 @@ from .utils import (
     is_hex,
     np_load,
     np_save,
-    )
+)
 from .zmq import ZmqManager, zmq_socket

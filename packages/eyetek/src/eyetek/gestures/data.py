@@ -17,7 +17,7 @@ from .types import (
     RECORDABLE_GESTURES,
     as_gesture,
     get_gesture_group,
-    )
+)
 
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ __all__ = [
     "get_recording_gesture",
     "load_gesture_recording",
     "resolve_cam_uid",
-    ]
+]
 
 
 # Target values above this mark a repetition of the gesture
@@ -44,52 +44,52 @@ REP_EPS = 1e-3
 
 
 def get_settings(info: dict):
-    return (info.get('extra') or {}).get('settings') or {}
+    return (info.get("extra") or {}).get("settings") or {}
 
 
 def get_period(info: dict):
     settings = get_settings(info)
-    period = settings['gest_dur'] + settings['pause_dur']
+    period = settings["gest_dur"] + settings["pause_dur"]
     return period
 
 
 def get_min_pause(info: dict):
     """Shortest pause between repetitions (pauses may be randomized)."""
     settings = get_settings(info)
-    return settings['pause_dur'] * (1 - settings.get('pause_jitter', 0))
+    return settings["pause_dur"] * (1 - settings.get("pause_jitter", 0))
 
 
 def get_direction(info: dict):
-    return get_settings(info)['mode']
+    return get_settings(info)["mode"]
 
 
 def get_recording_gesture(info: dict):
     """Name of the gesture a calibration recording was made for (or None)."""
-    return get_settings(info).get('gesture_type')
+    return get_settings(info).get("gesture_type")
 
 
 def isolate_direction_axis(target, direction):
-    if direction in ('up', 'down'):
+    if direction in ("up", "down"):
         target = target[:, [1]]  # keep ndim
-    elif direction in ('left', 'right'):
+    elif direction in ("left", "right"):
         target = target[:, [0]]  # keep ndim
     else:
-        raise ValueError(f'Unexpected direction: {direction}')
+        raise ValueError(f"Unexpected direction: {direction}")
     return target
 
 
 def get_activation_target(raw_data: RawData):
 
     # Activation derived from target position
-    targ = raw_data.data['targets']['target_coord']
+    targ = raw_data.data["targets"]["target_coord"]
 
     # Use "direction" info to pull out relevant axis
-    info = raw_data.data['meta']
+    info = raw_data.data["meta"]
     direction = get_direction(info)
     targ = isolate_direction_axis(targ, direction)
 
     # Flip movement sign
-    if direction in ('up', 'left'):
+    if direction in ("up", "left"):
         targ = -targ
 
     # Scale to [0, 1]
@@ -101,10 +101,10 @@ def get_activation_target(raw_data: RawData):
 def get_velocity_target(raw_data: RawData):
 
     # Target velocity arr
-    targ = raw_data.data['targets']['target_vel']
+    targ = raw_data.data["targets"]["target_vel"]
 
     # Use "direction" info to pull out relevant axis
-    info = raw_data.data['meta']
+    info = raw_data.data["meta"]
     direction = get_direction(info)
     targ = isolate_direction_axis(targ, direction)
 
@@ -135,19 +135,18 @@ def normalize_L1(x, eps=1e-8):
 def find_phase_shift(arr1, arr2, limit):
 
     best_i = None  # index
-    best_e = 0     # energy
+    best_e = 0  # energy
     for i in range(limit):
-
         # +i
         x = arr1[i:]
-        y = arr2[:len(arr2)-i]
+        y = arr2[: len(arr2) - i]
         e = (x * y).sum()
         if e > best_e:
             best_i = i
             best_e = e
 
         # -i
-        x = arr1[:len(arr1)-i]
+        x = arr1[: len(arr1) - i]
         y = arr2[i:]
         e = (x * y).sum()
         if e > best_e:
@@ -169,14 +168,14 @@ def get_frames_per_period(ts: np.ndarray, info: dict):
 
 def get_energy(x):
     assert x.ndim == 2
-    energy = np.sqrt(np.mean(x ** 2, axis=1))  # RMS over channels
+    energy = np.sqrt(np.mean(x**2, axis=1))  # RMS over channels
     return energy
 
 
 def apply_phase_shift(X, k):
     Y = np.zeros_like(X)
     n = len(Y)
-    Y[max(0, k):n+k] = X[max(0, -k):n-k]
+    Y[max(0, k) : n + k] = X[max(0, -k) : n - k]
     return Y
 
 
@@ -195,9 +194,10 @@ def hampel_filter(x, half_window, n_sigmas=3.0):
         return x, np.zeros(x.shape, dtype=bool)
 
     # Rolling windows along time, with edge padding to keep the length
-    padded = np.pad(x, ((half_window, half_window), (0, 0)), mode='edge')
+    padded = np.pad(x, ((half_window, half_window), (0, 0)), mode="edge")
     windows = np.lib.stride_tricks.sliding_window_view(
-        padded, 2 * half_window + 1, axis=0)  # (time, channels, window)
+        padded, 2 * half_window + 1, axis=0
+    )  # (time, channels, window)
     median = np.median(windows, axis=-1)
     mad = 1.4826 * np.median(np.abs(windows - median[..., None]), axis=-1)
 
@@ -248,7 +248,7 @@ def align_reps(sig_energy, target, limit):
         for k in range(-limit, limit + 1):
             if start + k < 0 or stop + k > n:
                 continue
-            e = float((sig_energy[start+k:stop+k] * pulse).sum())
+            e = float((sig_energy[start + k : stop + k] * pulse).sum())
             # Ties (e.g. a flat signal) prefer the smallest shift
             if e > best_e or (e == best_e and abs(k) < abs(best_k)):
                 best_k, best_e = k, e
@@ -262,23 +262,24 @@ def dilate(mask, n):
     if n < 1:
         return mask
     kernel = np.ones(2 * n + 1)
-    return np.convolve(mask.astype(float), kernel, mode='same') > 0
+    return np.convolve(mask.astype(float), kernel, mode="same") > 0
 
 
 def get_camera_data(raw_data: RawData, cam_uid=None):
-    cameras = raw_data.data['cameras']
+    cameras = raw_data.data["cameras"]
     if len(cameras) == 0:
-        raise ValueError('No camera data available')
+        raise ValueError("No camera data available")
     if cam_uid:
         try:
             cam_data = cameras[cam_uid]
         except KeyError:
-            raise KeyError(f'Camera UID not found: {cam_uid}')
+            raise KeyError(f"Camera UID not found: {cam_uid}")
     else:
         if len(cameras) > 1:
             raise ValueError(
-                'Data from more than one camera available; '
-                'must provide camera UID')
+                "Data from more than one camera available; "
+                "must provide camera UID"
+            )
         cam_uid, cam_data = next(iter(cameras.items()))
     return cam_uid, cam_data
 
@@ -352,7 +353,7 @@ class BaseExtractInput:
         return int(round(self.despike_seconds * estimate_fps(ts)))
 
     def despike(self, ts, sig):
-        """Remove short outlier spikes from a recorded signal (training only)."""
+        """Remove short spikes from a recorded signal (training only)."""
         half_window = self.despike_half_window(ts)
         return hampel_filter(sig, half_window, self.despike_sigmas)[0]
 
@@ -371,25 +372,23 @@ class BaseExtractInput:
 
 
 class BaseExtractFaceInput(BaseExtractInput):
-
     def extract_from_cam_data(self, cam_data):
         ts_arr = cam_data["face_ts"]
         signals = self.extract_live(
             face_blendshapes=cam_data["face_blendshapes"],
             face_transforms=cam_data["face_transforms"],
             timestamp=ts_arr,
-            )
+        )
         return ts_arr, signals
 
 
 class BaseExtractPoseInput(BaseExtractInput):
-
     def extract_from_cam_data(self, cam_data):
         ts_arr = cam_data["pose_ts"]
         signals = self.extract_live(
             pose_landmarks=cam_data["pose_landmarks"],
             timestamp=ts_arr,
-            )
+        )
         return ts_arr, signals
 
 
@@ -415,7 +414,6 @@ class ExtractShoulderInput(BaseExtractPoseInput):
 
 
 class ExtractHeadTiltInput(BaseExtractFaceInput):
-
     def extract_live(self, face_transforms=None, **kwargs):
         if face_transforms is None:
             return None
@@ -429,7 +427,6 @@ class ExtractHeadTiltInput(BaseExtractFaceInput):
 
 
 class ExtractHeadTurnInput(BaseExtractFaceInput):
-
     def extract_live(self, face_transforms=None, **kwargs):
         if face_transforms is None:
             return None
@@ -437,15 +434,14 @@ class ExtractHeadTurnInput(BaseExtractFaceInput):
 
         # Turn left/right
         yaw = np.arctan2(
-            -T[:, 2, 0],
-            np.sqrt(T[:, 2, 1]**2 + T[:, 2, 2]**2))
+            -T[:, 2, 0], np.sqrt(T[:, 2, 1] ** 2 + T[:, 2, 2] ** 2)
+        )
         signals = yaw[:, None]
 
         return signals
 
 
 class ExtractHeadNodInput(BaseExtractFaceInput):
-
     def extract_live(self, face_transforms=None, **kwargs):
         if face_transforms is None:
             return None
@@ -459,7 +455,6 @@ class ExtractHeadNodInput(BaseExtractFaceInput):
 
 
 class ExtractPuckerInput(BaseExtractFaceInput):
-
     def extract_live(self, face_blendshapes=None, **kwargs):
         if face_blendshapes is None:
             return None
@@ -471,13 +466,11 @@ class ExtractPuckerInput(BaseExtractFaceInput):
 
 
 class ExtractBrowsInput(ExtractPuckerInput):
-
     def get_blendshapes_signals(self, blendshapes):
         return blendshapes[:, [1, 2, 3, 4, 5]]
 
 
 class ExtractBlinkInput(ExtractPuckerInput):
-
     def get_blendshapes_signals(self, blendshapes):
         signals = blendshapes[:, [9, 10]]
         diff = signals[:, [0]] - signals[:, [1]]
@@ -486,7 +479,6 @@ class ExtractBlinkInput(ExtractPuckerInput):
 
 
 class ExtractSmileInput(ExtractPuckerInput):
-
     def get_blendshapes_signals(self, blendshapes):
         return blendshapes[:, [44, 45]]
 
@@ -522,7 +514,7 @@ EXTRACTOR_CLASSES = {
     Gesture.SMILE: ExtractSmileInput,
     Gesture.SMIRK_LEFT: ExtractSmileInput,
     Gesture.SMIRK_RIGHT: ExtractSmileInput,
-    }
+}
 
 assert set(EXTRACTOR_CLASSES) == set(RECORDABLE_GESTURES)
 
@@ -533,7 +525,7 @@ GROUP_EXTRACTOR_PARTS = {
     "mouth": (ExtractPuckerInput, ExtractSmirkInput),
     "head": (ExtractHeadTiltInput, ExtractHeadTurnInput, ExtractHeadNodInput),
     "shoulders": (ExtractShoulderInput,),
-    }
+}
 
 assert set(GROUP_EXTRACTOR_PARTS) == {g.name for g in GESTURE_GROUPS}
 
@@ -546,7 +538,8 @@ class GroupExtractInput(BaseExtractInput):
         self.group = get_gesture_group(group)
         self.parts = [
             cls(cam_uid=cam_uid)
-            for cls in GROUP_EXTRACTOR_PARTS[self.group.name]]
+            for cls in GROUP_EXTRACTOR_PARTS[self.group.name]
+        ]
 
     @property
     def source(self):
@@ -558,7 +551,7 @@ class GroupExtractInput(BaseExtractInput):
             kwargs = dict(
                 face_blendshapes=cam_data["face_blendshapes"],
                 face_transforms=cam_data["face_transforms"],
-                )
+            )
         else:
             ts_arr = cam_data["pose_ts"]
             kwargs = dict(pose_landmarks=cam_data["pose_landmarks"])
@@ -623,7 +616,7 @@ class GestureRecording:
             signals=self.signals[index],
             raw_signals=self.raw_signals[index],
             target=self.target[index],
-            )
+        )
 
 
 class RecordingSettings:
@@ -701,7 +694,8 @@ def load_gesture_recording(raw_data, cam_uid=None, gesture=None):
     fps = estimate_fps(ts)
     limit_seconds = min(
         RecordingSettings.rep_shift_seconds,
-        RecordingSettings.rep_shift_pause_ratio * get_min_pause(info))
+        RecordingSettings.rep_shift_pause_ratio * get_min_pause(info),
+    )
     targ = align_reps(get_energy(align_sig), targ, int(limit_seconds * fps))
 
     # Remove initial "silence" in target stream
@@ -726,14 +720,14 @@ def load_gesture_recording(raw_data, cam_uid=None, gesture=None):
         raw_signals=raw_sig.astype(np.float32),
         target=targ.astype(np.float32),
         cam_data=cam_data,
-        )
+    )
 
 
 def _recording_time(path, meta):
-    time_ms = meta.get('time_ms')
+    time_ms = meta.get("time_ms")
     if time_ms is None:
         try:
-            time_ms = int(os.path.basename(path).split('_')[-1])
+            time_ms = int(os.path.basename(path).split("_")[-1])
         except ValueError:
             time_ms = 0
     return time_ms
@@ -750,12 +744,12 @@ def resolve_cam_uid(prefix, gesture_dir=None):
             continue
         with open(meta_path) as f:
             meta = json.load(f)
-        for cam in meta.get('cameras') or []:
-            uid = cam.get('camera_uid') or ''
+        for cam in meta.get("cameras") or []:
+            uid = cam.get("camera_uid") or ""
             if uid.startswith(prefix):
                 found.add(uid)
     if len(found) != 1:
-        raise ValueError(f'Camera UID prefix {prefix!r} matches {found}')
+        raise ValueError(f"Camera UID prefix {prefix!r} matches {found}")
     return found.pop()
 
 
@@ -787,8 +781,8 @@ def find_gesture_recordings(cam_uid, gesture_dir=None):
             continue
 
         # The recording must hold this camera's data
-        cam_uids = {c.get('camera_uid') for c in meta.get('cameras') or []}
-        cam_path = os.path.join(path, f'camera_{cam_uid[:6]}.npz')
+        cam_uids = {c.get("camera_uid") for c in meta.get("cameras") or []}
+        cam_path = os.path.join(path, f"camera_{cam_uid[:6]}.npz")
         if cam_uid not in cam_uids or not os.path.isfile(cam_path):
             continue
 
@@ -796,6 +790,4 @@ def find_gesture_recordings(cam_uid, gesture_dir=None):
         if gesture not in newest or time_ms > newest[gesture][0]:
             newest[gesture] = (time_ms, path)
 
-    return {
-        g: newest[g][1]
-        for g in sorted(newest, key=lambda g: g.value)}
+    return {g: newest[g][1] for g in sorted(newest, key=lambda g: g.value)}

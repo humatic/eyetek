@@ -1,6 +1,7 @@
 import logging
 import numpy as np
-import rich  # noqa: F401
+import rich
+
 # import time
 import torch
 # import typing
@@ -15,7 +16,7 @@ from .event_proxy import (
     send_event,
     subscribe_events,
     unpack_event_message,
-    )
+)
 from .gestures import GestureProcessor, RawGestureAggregator
 from .landmarker import LandmarkDataServer
 from .messages import (
@@ -25,7 +26,7 @@ from .messages import (
     RawGesture,
     RawPosition,
     RawPositionPart,
-    )
+)
 from .model import load_model, extract_blendshapes
 from .utils import EWMA
 
@@ -35,18 +36,17 @@ logger = logging.getLogger(__name__)
 
 def _validate_weights(weights):
     if not (isinstance(weights, (list, tuple)) and len(weights) == 3):
-        raise ValueError('Weights must be a 3-tuple')
+        raise ValueError("Weights must be a 3-tuple")
     if any(w < 0 for w in weights):
-        raise ValueError('Weight values must be zero or greater')
+        raise ValueError("Weight values must be zero or greater")
     w_sum = sum(weights)
     if w_sum == 0:
-        raise ValueError('Weights cannot sum to zero')
+        raise ValueError("Weights cannot sum to zero")
     weights = tuple(w / w_sum for w in weights)
     return weights
 
 
 class ResidualVarianceEstimator:
-
     def __init__(self, alpha=0.4, beta=0.1):
         self._est_ma = EWMA(alpha)
         self._var_ma = EWMA(beta)
@@ -73,7 +73,6 @@ class ResidualVarianceEstimator:
 
 
 class FuseCoordinateStreams:
-
     """
     Fuse raw position data coming in from different camera streams.
     Intended be used individually for each of the different body components
@@ -145,7 +144,6 @@ class FuseCoordinateStreams:
 
 
 class AdaptiveXYFilter:
-
     """
     Spatially adaptive filter. It's a nonlinear adaptive exponential
     filter that uses the distance between the incoming point and the
@@ -177,7 +175,7 @@ class AdaptiveXYFilter:
 
         delta = point - self._y
         dist2 = np.dot(delta, delta)
-        t2 = self.threshold ** 2
+        t2 = self.threshold**2
 
         # Normalized distance squared.
         r2 = min(dist2 / t2, 1.0)
@@ -203,7 +201,6 @@ def _normalize_weights(w_arr):
 
 
 class ComponentMixer:
-
     """
     Mix together the three already-fused coordinates from eyes and head into
     a single "mixed" coordinate. Optionally perform additional filtering.
@@ -218,14 +215,14 @@ class ComponentMixer:
         # Mixture weights
         weights = [1, 1, 1] if weights is None else weights
         self._weights = _normalize_weights(weights)
-        logger.debug('ComponentMixer weights: %s', self._weights)
+        logger.debug("ComponentMixer weights: %s", self._weights)
 
         # Final optional filter applied to mixture
         xy_filter = None
         if adaptive_thresh is None:
             adaptive_thresh = 2.5  # default value
         if adaptive_thresh:
-            logger.debug('AdaptiveXYFilter threshold: %s', adaptive_thresh)
+            logger.debug("AdaptiveXYFilter threshold: %s", adaptive_thresh)
             xy_filter = AdaptiveXYFilter(adaptive_thresh)
         self._xy_filter = xy_filter
 
@@ -256,7 +253,6 @@ class ComponentMixer:
 
 
 class RawPositionAggregator:
-
     def __init__(self, fuse_kwargs=None, mixer_kwargs=None):
         fuse_kwargs = fuse_kwargs or {}
         self._eye_l_fuser = FuseCoordinateStreams(**fuse_kwargs)
@@ -271,21 +267,18 @@ class RawPositionAggregator:
 
         # Left eye screen position
         eye_l_pos, eye_l_var = self._eye_l_fuser(
-            raw_pos.camera,
-            raw_pos.timestamp,
-            raw_pos.eye_l.screen)
+            raw_pos.camera, raw_pos.timestamp, raw_pos.eye_l.screen
+        )
 
         # Right eye screen position
         eye_r_pos, eye_r_var = self._eye_r_fuser(
-            raw_pos.camera,
-            raw_pos.timestamp,
-            raw_pos.eye_r.screen)
+            raw_pos.camera, raw_pos.timestamp, raw_pos.eye_r.screen
+        )
 
         # Head screen position
         head_pos, head_var = self._head_fuser(
-            raw_pos.camera,
-            raw_pos.timestamp,
-            raw_pos.head.screen)
+            raw_pos.camera, raw_pos.timestamp, raw_pos.head.screen
+        )
 
         # Concat all 3 components into single numpy arrays
         pos_arr = np.array([eye_l_pos, eye_r_pos, head_pos], dtype=float)
@@ -313,17 +306,16 @@ class RawPositionAggregator:
             head_var=head_var,
             mixed_pos=mixed_pos,
             mixed_var=mixed_var,
-            )
+        )
 
 
 class FilterWorker(ZmqProcMethod):
-
     def __init__(self, *args, fuse_kwargs=None, mixer_kwargs=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._raw_pos_agg = RawPositionAggregator(
             fuse_kwargs=fuse_kwargs,
             mixer_kwargs=mixer_kwargs,
-            )
+        )
         self._raw_gest_agg = RawGestureAggregator()
 
     def _handle_raw_pos(self, raw_pos, out_socket):
@@ -338,15 +330,14 @@ class FilterWorker(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         inference_in = subscribe_events(
-            zmq_mgr, raw_position=True, raw_gesture=True)
+            zmq_mgr, raw_position=True, raw_gesture=True
+        )
 
         sink_addr = get_event_sink_addr()
-        inference_out = zmq_mgr.connect('PUB', sink_addr)
+        inference_out = zmq_mgr.connect("PUB", sink_addr)
 
         with self.new_exit_stack():
-
             while self.keep_running():
-
                 if inference_in.poll(200):
                     msg_type, msg = inference_in.recv_multipart()
                     msg = unpack_event_message(msg_type, msg)
@@ -359,7 +350,6 @@ class FilterWorker(ZmqProcMethod):
 
 
 class InferenceProcessor:
-
     def __init__(self, model_path):
         self._model_path = model_path
         self._model = None  # lazy load
@@ -417,7 +407,7 @@ class InferenceProcessor:
             blendshapes=blendshapes,
             transforms=transforms,
             run_ids=run_ids,
-            )
+        )
 
         # Return to CPU if needed
         assert isinstance(output, dict)
@@ -430,23 +420,23 @@ class InferenceProcessor:
     def _output_to_raw_position_arr(self, output, header_arr):
 
         # Extract batched outputs
-        screen = output['screen'].tolist()
-        eyes_pos = output['eyes_pos'].tolist()
-        eyes_ori = output['eyes_ori'].tolist()
-        head_pos = output['head_pos'].tolist()
-        head_ori = output['head_ori'].tolist()
-        canon_eyes_ori = output['canon_eyes_ori'].tolist()
-        canon_head_ori = output['canon_head_ori'].tolist()
+        screen = output["screen"].tolist()
+        eyes_pos = output["eyes_pos"].tolist()
+        eyes_ori = output["eyes_ori"].tolist()
+        head_pos = output["head_pos"].tolist()
+        head_ori = output["head_ori"].tolist()
+        canon_eyes_ori = output["canon_eyes_ori"].tolist()
+        canon_head_ori = output["canon_head_ori"].tolist()
 
         # Create a raw position message for each result
         msg_arr = []
         assert len(screen) == len(header_arr)
         for i, header in enumerate(header_arr):
-            _screen = screen[i]                  # [3, 2]
-            _eyes_pos = eyes_pos[i]              # [2, 3]
-            _eyes_ori = eyes_ori[i]              # [2, 3]
-            _head_pos = head_pos[i]              # [3]
-            _head_ori = head_ori[i]              # [3]
+            _screen = screen[i]  # [3, 2]
+            _eyes_pos = eyes_pos[i]  # [2, 3]
+            _eyes_ori = eyes_ori[i]  # [2, 3]
+            _head_pos = head_pos[i]  # [3]
+            _head_ori = head_ori[i]  # [3]
             _canon_eyes_ori = canon_eyes_ori[i]  # [2, 3]
             _canon_head_ori = canon_head_ori[i]  # [3]
             msg = RawPosition(
@@ -457,20 +447,20 @@ class InferenceProcessor:
                     pos=_eyes_pos[0],
                     ori=_eyes_ori[0],
                     rel_ori=_canon_eyes_ori[0],
-                    ),
+                ),
                 RawPositionPart(  # right eye
                     screen=_screen[1],
                     pos=_eyes_pos[1],
                     ori=_eyes_ori[1],
                     rel_ori=_canon_eyes_ori[1],
-                    ),
+                ),
                 RawPositionPart(  # head
                     screen=_screen[2],
                     pos=_head_pos,
                     ori=_head_ori,
                     rel_ori=_canon_head_ori,
-                    ),
-                )
+                ),
+            )
             msg_arr.append(msg)
 
         return msg_arr
@@ -481,7 +471,7 @@ class InferenceProcessor:
         try:
             output = self._exec_model(face_results)
         except Exception:
-            logger.exception('Inference model execution failed')
+            logger.exception("Inference model execution failed")
             return []
 
         # Extract output into an array of RawPosition messages
@@ -496,7 +486,7 @@ class InferenceProcessor:
         Process the given face/pose results and return raw positions.
         """
         if not self._model:
-            raise RuntimeError('Model not loaded')
+            raise RuntimeError("Model not loaded")
         assert isinstance(input_arr, (list, tuple))
 
         # Extract and process face results
@@ -562,7 +552,6 @@ def _sort_holding(input_arr, output_arr):
 
 
 class InferenceWorker(ZmqProcMethod):
-
     """
     Reads incoming landmark data and infers raw position and gesture signals.
     The input is batched before passing to the positioning model.
@@ -570,18 +559,19 @@ class InferenceWorker(ZmqProcMethod):
     """
 
     def __init__(
-            self,
-            *args,
-            model_path=None,
-            filter_kwargs=None,
-            gesture_kwargs=None,
-            **kwargs
-            ):
+        self,
+        *args,
+        model_path=None,
+        filter_kwargs=None,
+        gesture_kwargs=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
 
         if not model_path:
             logger.warning(
-                'Model path not configured; using base model as fallback')
+                "Model path not configured; using base model as fallback"
+            )
             model_path = get_base_model_path()
 
         self._inf_proc = InferenceProcessor(model_path)
@@ -595,18 +585,20 @@ class InferenceWorker(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         event_socket = subscribe_events(
-            zmq_mgr, face_result=True, pose_result=True)
+            zmq_mgr, face_result=True, pose_result=True
+        )
 
         sink_addr = get_event_sink_addr()
-        inference_socket = zmq_mgr.connect('PUB', sink_addr)
+        inference_socket = zmq_mgr.connect("PUB", sink_addr)
 
         with self.new_exit_stack():
-
             landmark_server = self.enter_context(LandmarkDataServer())
 
             def get_input():
                 landmark_arr = []
-                for msg_type, msg in zmq_mgr.recv_all(event_socket, max_count=50):  # noqa: E501
+                for msg_type, msg in zmq_mgr.recv_all(
+                    event_socket, max_count=50
+                ):
                     header = LandmarkResultHeader.unpack(msg)
                     result = landmark_server.get_result(header, copy=True)
                     if result:
@@ -634,9 +626,7 @@ class InferenceWorker(ZmqProcMethod):
             holding_arr = []
 
             while self.keep_running():
-
                 if input_arr or event_socket.poll(200):
-
                     # Receive and unpack as many landmark messages as available
                     input_arr += get_input()
 
@@ -661,7 +651,9 @@ class InferenceWorker(ZmqProcMethod):
                     # additional delay becomes a problem in the future, then
                     # this method may need revisited.
                     output_arr += holding_arr
-                    output_arr, holding_arr = _sort_holding(input_arr, output_arr)  # noqa: E501
+                    output_arr, holding_arr = _sort_holding(
+                        input_arr, output_arr
+                    )
 
                     # Send sorted output messages over socket
                     output_arr = sorted(output_arr, key=lambda x: x.timestamp)
@@ -676,35 +668,33 @@ def _test():
     agg = RawPositionAggregator()
 
     for i in range(3):
-
-        for cam in ('1234', '3456', '3456e'):
-
+        for cam in ("1234", "3456", "3456e"):
             msg = RawPosition(
                 cam,
-                int(time.time()*1000 + i),
+                int(time.time() * 1000 + i),
                 RawPositionPart(  # left eye
-                    screen=(6+i, 5+i),
+                    screen=(6 + i, 5 + i),
                     pos=(1, 2, 3),
                     ori=(2, 3, 4),
                     rel_ori=(3, 4, 5),
-                    ),
+                ),
                 RawPositionPart(  # right eye
-                    screen=(6+i, 5-2*i),
+                    screen=(6 + i, 5 - 2 * i),
                     pos=(1, 2, 3),
                     ori=(2, 3, 4),
                     rel_ori=(3, 4, 5),
-                    ),
+                ),
                 RawPositionPart(  # head
                     screen=(6, 5),
                     pos=(1, 2, 3),
                     ori=(2, 3, 4),
                     rel_ori=(3, 4, 5),
-                    ),
-                )
+                ),
+            )
 
             msg2 = agg(msg)
             rich.print(msg2)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     _test()

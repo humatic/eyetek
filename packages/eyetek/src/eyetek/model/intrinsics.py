@@ -21,8 +21,8 @@ MAX_FOV = np.deg2rad(160)
 DEFAULT_FOV = np.deg2rad(60)
 
 
-DEFAULT_RUN_UID_BYTES = bytes([255]*16)  # all bits up
-DEFAULT_CAM_UID_BYTES = bytes([255]*32)  # all bits up
+DEFAULT_RUN_UID_BYTES = bytes([255] * 16)  # all bits up
+DEFAULT_CAM_UID_BYTES = bytes([255] * 32)  # all bits up
 
 
 def fov_to_embed(fov):
@@ -68,8 +68,8 @@ def fix_orientation(transform_mat):
     x = transform_mat[:, 0, 3]
     y = transform_mat[:, 1, 3]
     z = transform_mat[:, 2, 3]
-    theta = torch.atan(x/z)
-    phi = -torch.atan(y/z)
+    theta = torch.atan(x / z)
+    phi = -torch.atan(y / z)
 
     # Precompute sine and cosine values
     sin_t = torch.sin(theta)
@@ -114,11 +114,10 @@ def fix_orientation(transform_mat):
 
 # TODO: remove this
 class _OldBetterSoftPlus(nn.Softplus):
-
     def __init__(self, yint=0.5, beta=1.0, threshold=20.0):
         super().__init__(beta=beta, threshold=threshold)
-        scale = torch.log(torch.tensor(2.)) / beta / yint
-        self.register_buffer('scale', scale)
+        scale = torch.log(torch.tensor(2.0)) / beta / yint
+        self.register_buffer("scale", scale)
 
     def forward(self, x):
         return super().forward(x * self.scale) / self.scale
@@ -132,7 +131,6 @@ def _validate_cam_uid(cam_uid):
 
 
 class SystemIntrinsics(nn.Module):
-
     """
     Module for managing all fixed and learnable intrinsic properties for the
     entire physical system, such as camera FOV and screen plane equation w.r.t.
@@ -140,11 +138,11 @@ class SystemIntrinsics(nn.Module):
     """
 
     def __init__(
-            self,
-            max_runs=100,
-            max_cams=100,
-            clamp_temp=100,
-            ):
+        self,
+        max_runs=100,
+        max_cams=100,
+        clamp_temp=100,
+    ):
         super().__init__()
 
         # Init all parameters and other buffers
@@ -161,12 +159,12 @@ class SystemIntrinsics(nn.Module):
             torch.tan(torch.deg2rad(torch.tensor(-30))),
             torch.tan(torch.deg2rad(torch.tensor(30))),
             temp=torch.tensor(clamp_temp),
-            )
+        )
         self.screen_origin_range = SoftClamp(
             torch.tensor(-5),
             torch.tensor(5),
             temp=torch.tensor(clamp_temp),
-            )
+        )
 
         # Helper for projecting pos/ori vectors onto a screen
         self.screen_projector = ScreenProjector()
@@ -180,26 +178,26 @@ class SystemIntrinsics(nn.Module):
         """
 
         # Infer buffer sizes during a reset if they aren't provided
-        if max_runs is None and hasattr(self, '_run_registry'):
+        if max_runs is None and hasattr(self, "_run_registry"):
             max_runs = len(self._run_registry)
-        if max_cams is None and hasattr(self, '_cam_registry'):
+        if max_cams is None and hasattr(self, "_cam_registry"):
             max_cams = len(self._cam_registry)
         if not (max_runs and max_cams):
-            raise ValueError('Valid max_runs and max_cams values required')
+            raise ValueError("Valid max_runs and max_cams values required")
 
         # Byte buffer for storing how unique run identifiers (strings) map
         # to integer IDs (run_id). This is populated during data loading
         # prior to training.
         _run_registry = torch.zeros((max_runs, 16), dtype=torch.uint8)
-        self.register_buffer('_run_registry', _run_registry)
-        self.register_buffer('_run_registry', _run_registry)
-        self.register_buffer('_run_registry', _run_registry)
+        self.register_buffer("_run_registry", _run_registry)
+        self.register_buffer("_run_registry", _run_registry)
+        self.register_buffer("_run_registry", _run_registry)
 
         # Byte buffer for storing how unique camera identifiers (strings)
         # map to integer IDs (cam_id). This is populated during data loading
         # prior to training by taking the sha256 hash of the camera's ID.
         _cam_registry = torch.zeros((max_cams, 32), dtype=torch.uint8)
-        self.register_buffer('_cam_registry', _cam_registry)
+        self.register_buffer("_cam_registry", _cam_registry)
 
         # The default run_id to use when no run_ids are provided. This is
         # useful during inferencing on a calibrated model for which the system
@@ -207,12 +205,12 @@ class SystemIntrinsics(nn.Module):
         # In such a case, just set the default to a representative run from
         # the cumulative training.
         default_run_id = torch.zeros(1, dtype=torch.int32)
-        self.register_buffer('default_run_id', default_run_id)
+        self.register_buffer("default_run_id", default_run_id)
 
         # Mapping from each run to its camera (as a unique index)
         run_to_cam = torch.empty(max_runs, dtype=torch.int32)
         run_to_cam[:] = torch.iinfo(run_to_cam.dtype).max
-        self.register_buffer('run_to_cam', run_to_cam)
+        self.register_buffer("run_to_cam", run_to_cam)
 
         # We should be able to safely assume that a camera's field of view
         # (FOV) will always be the same, regardless of with which run the
@@ -224,10 +222,10 @@ class SystemIntrinsics(nn.Module):
         # Boolean masks indicate which entries are known a priori and should
         # remain fixed (True) and which entries must be learned (False)
         cam_fov_fixed = torch.zeros_like(cam_fov, dtype=bool)
-        self.register_buffer('cam_fov_fixed', cam_fov_fixed)
+        self.register_buffer("cam_fov_fixed", cam_fov_fixed)
 
         # Register masked embeddings
-        self.cam_fov = self._init_embedding(cam_fov, 'cam_fov_fixed')
+        self.cam_fov = self._init_embedding(cam_fov, "cam_fov_fixed")
 
         # We define how the screen is positioned w.r.t. the camera with a
         # simple 3 parameter plane equation: z=ax+by+d. It is a simplification
@@ -241,7 +239,7 @@ class SystemIntrinsics(nn.Module):
         # the coords into true screen space. The affine transform requires
         # 6 additional parameters.
         #
-        screen_eqn = torch.zeros((max_runs, 3+6), dtype=torch.float32)
+        screen_eqn = torch.zeros((max_runs, 3 + 6), dtype=torch.float32)
         screen_eqn[:, [3, 6]] = 1  # set affine mat to identity
         self.screen_eqn = nn.Embedding(*screen_eqn.shape, _weight=screen_eqn)
 
@@ -252,7 +250,7 @@ class SystemIntrinsics(nn.Module):
         # fixed-position camera).
         run_to_screen = torch.empty(max_runs, dtype=torch.int32)
         run_to_screen[:] = torch.iinfo(run_to_screen.dtype).max
-        self.register_buffer('run_to_screen', run_to_screen)
+        self.register_buffer("run_to_screen", run_to_screen)
 
         # Reserve the parameters at index zero (run and cam) to default values
         self._register_default_uids()
@@ -280,13 +278,13 @@ class SystemIntrinsics(nn.Module):
         try:
             run_id = np.argwhere(self.run_to_cam == cam_id)[-1]
         except IndexError:
-            raise IndexError('No matching runs found for camera')
+            raise IndexError("No matching runs found for camera")
 
         return run_id
 
     def get_cam_id_from_uid(self, camera_uid):
         if not is_hex(camera_uid):
-            raise TypeError('hex string expected')
+            raise TypeError("hex string expected")
         cam_uid_hex = _validate_cam_uid(camera_uid)
         cam_uid_bytes = bytes.fromhex(cam_uid_hex)
         return self.cam_registry.find(cam_uid_bytes)
@@ -309,19 +307,19 @@ class SystemIntrinsics(nn.Module):
 
         # Expects data dict loaded from raw run file
         if not isinstance(run, RunData):
-            raise TypeError('RunData object expected')
+            raise TypeError("RunData object expected")
 
         # Run UID should be a 32 character hex string (uuid4)
         run_uid_hex = run.run_uid
         if not (is_hex(run_uid_hex) and len(run_uid_hex) == 32):
-            raise TypeError('32-char hex string expected')
+            raise TypeError("32-char hex string expected")
         run_uid_bytes = bytes.fromhex(run_uid_hex)
 
         # The platform ID produced by the camera thread is the closest
         # thing we currently have for uniquely identifying the camera
         cam_uid_hex = run.camera_uid
         if not is_hex(cam_uid_hex):
-            raise TypeError('hex string expected')
+            raise TypeError("hex string expected")
         cam_uid_hex = _validate_cam_uid(cam_uid_hex)
 
         # The camera UID may be aliased, so resolve that now. We don't want
@@ -356,14 +354,15 @@ class SystemIntrinsics(nn.Module):
 
     def _register_default_uids(self):
         run_id, cam_id = self._register_uids(
-            DEFAULT_RUN_UID_BYTES, DEFAULT_CAM_UID_BYTES)
+            DEFAULT_RUN_UID_BYTES, DEFAULT_CAM_UID_BYTES
+        )
         with torch.no_grad():
             self.cam_fov_fixed[cam_id, 0] = True
         return run_id, cam_id
 
     def _config_cam_fov(self, cam_id, spec):
         # Set camera field of view value (assuming 640x480 image dims)
-        fov = spec.get('fov', {}).get('640x480', None)
+        fov = spec.get("fov", {}).get("640x480", None)
         with torch.no_grad():
             if fov:
                 _, fov_y = fov
@@ -374,13 +373,15 @@ class SystemIntrinsics(nn.Module):
     def _config_screen_eqn(self, cam_id, spec):
         # Make sure all runs sharing a *fixed* camera point to the same
         # learnable screen parameters
-        fixed = spec.get('fixed', False)
+        fixed = spec.get("fixed", False)
         if fixed:
             # Find all runs with matching camera ID
             run_ids = torch.argwhere(self.run_to_cam == cam_id).squeeze(1)
             # Reassign the runs to point to the "first occurance" run ID,
-            # serving as a suitable proxy for screen ID 
-            self.run_to_screen[run_ids] = run_ids[0].to(self.run_to_screen.dtype)  # noqa: E501
+            # serving as a suitable proxy for screen ID
+            self.run_to_screen[run_ids] = run_ids[0].to(
+                self.run_to_screen.dtype
+            )
 
     def configure(self, run_arr, camera_specs=None):
         """
@@ -396,7 +397,7 @@ class SystemIntrinsics(nn.Module):
         aliases = dict()
         for cam_uid, spec in camera_specs.items():
             cam_uid_hex = _validate_cam_uid(cam_uid)
-            for uid in (spec.get('aliases') or []):
+            for uid in spec.get("aliases") or []:
                 uid = _validate_cam_uid(uid)
                 aliases[uid] = cam_uid_hex
 
@@ -408,7 +409,6 @@ class SystemIntrinsics(nn.Module):
 
         # Save known camera parameters into the embeddings
         for cam_uid, spec in camera_specs.items():
-
             # Find corresponding cam_id
             cam_uid_hex = _validate_cam_uid(cam_uid)
             cam_uid_bytes = bytes.fromhex(cam_uid_hex)

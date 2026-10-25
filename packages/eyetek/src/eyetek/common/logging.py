@@ -13,16 +13,16 @@ from queue import Empty as QueueEmpty
 
 
 DEFAULT_THROTTLED = [
-    'botocore',
-    'urllib3',
-    'asyncio',
-    'httpcore',
-    'httpx',
-    'numba',
-    'matplotlib',
-    'zmq.auth',
-    'pydub',
-    ]
+    "botocore",
+    "urllib3",
+    "asyncio",
+    "httpcore",
+    "httpx",
+    "numba",
+    "matplotlib",
+    "zmq.auth",
+    "pydub",
+]
 
 
 def config_logging(verbose=False, file_name=None, app_dir=None):
@@ -39,8 +39,9 @@ def config_logging(verbose=False, file_name=None, app_dir=None):
     formatter = logging.Formatter(
         # '%(asctime)s %(levelname)s: %(message)s',
         # '%(name)s %(asctime)s %(levelname)s: (%(processName)s) %(message)s',
-        '%(levelname)s %(asctime)s %(name)s %(processName)s: %(message)s',
-        datefmt='%H:%M:%S')
+        "%(levelname)s %(asctime)s %(name)s %(processName)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
 
     # Log to stderr
     stream_handler = logging.StreamHandler()
@@ -50,15 +51,13 @@ def config_logging(verbose=False, file_name=None, app_dir=None):
 
     # Optionally log to file
     if app_dir:
-        log_dir = os.path.join(app_dir, 'log')
+        log_dir = os.path.join(app_dir, "log")
         os.makedirs(log_dir, exist_ok=True)
         log_file_path = os.path.join(log_dir, file_name)
 
         file_handler = logging.handlers.RotatingFileHandler(
-            log_file_path,
-            maxBytes=5e6,
-            backupCount=5,
-            encoding='utf-8')
+            log_file_path, maxBytes=5e6, backupCount=5, encoding="utf-8"
+        )
         file_handler.setFormatter(formatter)
         file_handler.setLevel(logging.DEBUG)
         root_logger.addHandler(file_handler)
@@ -82,11 +81,11 @@ def serialize_record(record):
     # available on the receiving end. So we convert the msg % args
     # to a string, save it as msg and zap the args.
     d = dict(record.__dict__)
-    d['msg'] = record.getMessage()
-    d['args'] = None
-    d['exc_info'] = None
+    d["msg"] = record.getMessage()
+    d["args"] = None
+    d["exc_info"] = None
     # Issue #25685: delete 'message' if present: redundant with 'msg'
-    d.pop('message', None)
+    d.pop("message", None)
     return pickle.dumps(d)
 
 
@@ -136,7 +135,7 @@ def handle_queued_log_records(log_queue, timeout=0.1):
         except KeyboardInterrupt:
             break
         except Exception:
-            print('Exception while handling log record:', file=sys.stderr)
+            print("Exception while handling log record:", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
 
 
@@ -149,7 +148,7 @@ def multiproc_logging(*args, **kwargs):
     # Main process logging configuration
     config_logging(*args, **kwargs)
     _logger = logging.getLogger(__name__)
-    _logger.debug('Starting log queue')
+    _logger.debug("Starting log queue")
 
     # Multiprocess queue for logging records
     log_queue = mp.Queue()
@@ -159,15 +158,14 @@ def multiproc_logging(*args, **kwargs):
         target=handle_queued_log_records,
         args=[log_queue],
         daemon=True,
-        )
+    )
     thread.start()
 
     # Yield control to calling process
     try:
         yield log_queue
     finally:
-
         # Shutdown logging stuff
-        _logger.debug('Stopping log queue')
+        _logger.debug("Stopping log queue")
         log_queue.put_nowait(None)  # signal to exit
         thread.join()

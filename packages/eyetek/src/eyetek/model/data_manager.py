@@ -41,13 +41,13 @@ def validate_raw_data_paths(paths):
     data_paths = []
     for _path in paths:
         if not os.path.exists(_path):
-            raise OSError(f'Path does not exist: {_path}')
+            raise OSError(f"Path does not exist: {_path}")
         elif os.path.isfile(_path):
             data_paths.append(_path)
         elif os.path.isdir(_path):
             for root, dirs, files in os.walk(_path):
                 for p in files:
-                    if not p.endswith('.npz'):
+                    if not p.endswith(".npz"):
                         continue
                     p = os.path.join(root, p)
                     data_paths.append(p)
@@ -55,7 +55,6 @@ def validate_raw_data_paths(paths):
 
 
 class IdxLookup:
-
     def __init__(self):
         self._map = dict()
         self._idx = 0
@@ -77,27 +76,39 @@ def prep_input_data(run_arr, run_ids=None, target_bins=None):
     if isinstance(run_arr, RunData):
         run_arr = [run_arr]
     if not all(isinstance(run, RunData) for run in run_arr):
-        raise TypeError('List of RunData objects expected')
+        raise TypeError("List of RunData objects expected")
     if run_ids is None:
         # Generate dummy run_id list on the fly
         run_ids = list(range(len(run_arr)))
     elif isinstance(run_ids, int):
         run_ids = [run_ids]
     if len(run_arr) != len(run_ids):
-        raise ValueError('Run array and ID array not same length')
+        raise ValueError("Run array and ID array not same length")
 
     full_data = []
     dtype = np.float32
     for run_id, data in zip(run_ids, run_arr):
-
         # Extract arrays and ensure correct dtype
         targets = torch.tensor(data.target_coord.astype(dtype))
         landmarks = torch.tensor(data.face_landmarks.astype(dtype))
         blendshapes = torch.tensor(data.face_blendshapes.astype(dtype))
         transforms = torch.tensor(data.face_transforms.astype(dtype))
         origins = torch.tensor(data.target_origin.astype(dtype))
-        assert len({x.shape[0] for x in (
-            targets, landmarks, blendshapes, transforms, origins)}) == 1
+        assert (
+            len(
+                {
+                    x.shape[0]
+                    for x in (
+                        targets,
+                        landmarks,
+                        blendshapes,
+                        transforms,
+                        origins,
+                    )
+                }
+            )
+            == 1
+        )
         assert targets.min() >= 0
 
         # Repeat run_id for all rows
@@ -130,7 +141,7 @@ def prep_input_data(run_arr, run_ids=None, target_bins=None):
             transforms,
             run_id_vec,
             bin_id_vec,
-            )
+        )
         assert len({x.shape[0] for x in data}) == 1
         full_data.append(data)
 
@@ -175,26 +186,25 @@ def exclude_moving_targets(data: RunData):
             target_origin=data.target_origin[~moving],
             target_coord=data.target_coord[~moving],
             target_vel=data.target_vel[~moving],
-            )
+        )
         if data.face_landmarks is not None:
             kwargs.update(
                 face_landmarks=data.face_landmarks[~moving],
                 face_blendshapes=data.face_blendshapes[~moving],
                 face_transforms=data.face_transforms[~moving],
-                )
+            )
         data = RunData(**kwargs)
 
     return data
 
 
 class DictDataLoader(torch.utils.data.DataLoader):
-
     def __init__(self, dataset, **kwargs):
         super().__init__(dataset, **kwargs)
         _dataset = self.dataset
         if isinstance(_dataset, torch.utils.data.dataset.Subset):
             _dataset = _dataset.dataset
-        assert hasattr(_dataset, 'KEYS')
+        assert hasattr(_dataset, "KEYS")
         self._keys = _dataset.KEYS
 
     def __iter__(self):
@@ -203,7 +213,6 @@ class DictDataLoader(torch.utils.data.DataLoader):
 
 
 class DataSplitter:
-
     def __init__(self, split_ratio=0.75, random_split=True):
         self.split_ratio = split_ratio
         self.random_split = random_split
@@ -225,15 +234,14 @@ class DataSplitter:
 
 
 class ModelDataset(torch.utils.data.TensorDataset):
-
     KEYS = (
-        'targets',
-        'landmarks',
-        'blendshapes',
-        'transforms',
-        'run_id_vec',
-        'bin_id_vec',
-        )
+        "targets",
+        "landmarks",
+        "blendshapes",
+        "transforms",
+        "run_id_vec",
+        "bin_id_vec",
+    )
 
     def __init__(self, tensors):
         super().__init__(*tensors)
@@ -250,7 +258,6 @@ class ModelDataset(torch.utils.data.TensorDataset):
 
 
 class BaseDataManager:
-
     def __init__(self, model):
 
         # Parent model
@@ -275,16 +282,15 @@ class BaseDataManager:
 
 
 class ModelDataManager(BaseDataManager):
-
     ModelDataset = ModelDataset
 
     def load_data(self, data_paths=None, data_filter=None, camera_uids=None):
 
         if not data_paths:
-            raise ValueError('Data paths required')
+            raise ValueError("Data paths required")
 
-        rich.print('Data paths:', data_paths)
-        rich.print('Data filter:', bool(data_filter))
+        rich.print("Data paths:", data_paths)
+        rich.print("Data filter:", bool(data_filter))
 
         # Load data
         run_arr = load_runs(
@@ -293,7 +299,7 @@ class ModelDataManager(BaseDataManager):
             require_landmarks=True,
             exclude_moving=True,
             camera_uids=camera_uids,
-            )
+        )
 
         # Register runs and cameras with intrinsics module
         system = self._model.system
@@ -307,18 +313,13 @@ class ModelDataManager(BaseDataManager):
 
         return full_data
 
-    def get_data_loaders(
-            self,
-            batch_size=5000,
-            split_ratio=0.75,
-            **kwargs
-            ):
+    def get_data_loaders(self, batch_size=5000, split_ratio=0.75, **kwargs):
 
         # Load data
         data = self.load_data(**kwargs)
         dataset = self.ModelDataset(data)
         nrows = len(dataset)
-        rich.print(f'Loaded {nrows} rows of data')
+        rich.print(f"Loaded {nrows} rows of data")
 
         # Determine training-validation split
         train_mask = self.get_train_mask(nrows, split_ratio=split_ratio)
@@ -329,16 +330,18 @@ class ModelDataManager(BaseDataManager):
         test_ds = torch.utils.data.Subset(dataset, indices[~train_mask])
         assert len(train_ds) == train_mask.sum()
         assert len(test_ds) == (~train_mask).sum()
-        rich.print('Train size: %i' % len(train_ds))
-        rich.print('Test size: %i' % len(test_ds))
+        rich.print("Train size: %i" % len(train_ds))
+        rich.print("Test size: %i" % len(test_ds))
 
         # Instantiate data loaders
         train_loader = test_loader = None
         if len(train_ds) > 0:
             train_loader = self.init_data_loader(
-                train_ds, batch_size=batch_size, shuffle=True)
+                train_ds, batch_size=batch_size, shuffle=True
+            )
         if len(test_ds) > 0:
             test_loader = self.init_data_loader(
-                test_ds, batch_size=batch_size, shuffle=True)
+                test_ds, batch_size=batch_size, shuffle=True
+            )
 
         return train_loader, test_loader

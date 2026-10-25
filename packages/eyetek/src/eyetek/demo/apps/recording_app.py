@@ -17,7 +17,8 @@ from .common import (
     CenteredTextArtist,
     CenteredTextMixin,
     TargetMixin,
-    LOCATION_OPTIONS)
+    LOCATION_OPTIONS,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -36,12 +37,12 @@ def bezier(t):
     For ease-in-ease-out transition animations.
     Takes t in [0, 1] and returns x in [0, 1].
     """
-    return t * t * (3 - 2*t)
+    return t * t * (3 - 2 * t)
 
 
 def lcm(a, b):
     """Least common multiple."""
-    return abs(a*b) // math.gcd(a, b)
+    return abs(a * b) // math.gcd(a, b)
 
 
 def countdown_text(t):
@@ -50,14 +51,13 @@ def countdown_text(t):
 
 
 class BaseRecordingApp(CenteredTextMixin, BaseApp):
-
     def __init__(
-            self,
-            *args,
-            countdown=DEFAULT_COUNTDOWN,
-            auto_save_records=False,
-            **kwargs
-            ):
+        self,
+        *args,
+        countdown=DEFAULT_COUNTDOWN,
+        auto_save_records=False,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.auto_save_records = auto_save_records
 
@@ -65,8 +65,8 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
 
         # For inclusion with meta info
         self.settings_dict = {
-            'fullscreen': self.fullscreen,
-            }
+            "fullscreen": self.fullscreen,
+        }
 
         self.start_time = None
         self.stop_time = None
@@ -91,11 +91,12 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
         extra = dict(
             screen=get_screen_params(),
             settings=dict(self.settings_dict),
-            )
+        )
 
         # Kick off recording
         self.bridge.start_record.emit(
-            dict(extra=extra), self._start_record_results)
+            dict(extra=extra), self._start_record_results
+        )
 
     def wait_until_recorder_done(self):
         """Wait for recorder to finish."""
@@ -105,7 +106,7 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
     def get_record_path(self):
         results = self._start_record_results
         if not results:
-            raise RuntimeError('Empty result')
+            raise RuntimeError("Empty result")
         assert isinstance(results, list) and len(results) == 1
         return results[0]
 
@@ -120,7 +121,8 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
             init_name = os.path.basename(out_path)
             init_path = str(pathlib.Path.home() / init_name)
             new_path, _ = QFileDialog.getSaveFileName(
-                self.main_window, 'Save File', init_path)
+                self.main_window, "Save File", init_path
+            )
 
             # Move output results
             if new_path:
@@ -189,25 +191,20 @@ class BaseRecordingApp(CenteredTextMixin, BaseApp):
             vel = (
                 (loc[0] - loc0[0]) / td,
                 (loc[1] - loc0[1]) / td,
-                )
+            )
         self._targ_vel_vars = loc, t
 
         return vel
 
 
 class RecordingApp(TargetMixin, BaseRecordingApp):
-
     DEFAULT_DWELL = DEFAULT_DWELL
     DEFAULT_TRANSIT = DEFAULT_TRANSIT
     LOCATION_OPTIONS = LOCATION_OPTIONS
 
     def __init__(
-            self,
-            *args,
-            dwell=DEFAULT_DWELL,
-            transit=DEFAULT_TRANSIT,
-            **kwargs
-            ):
+        self, *args, dwell=DEFAULT_DWELL, transit=DEFAULT_TRANSIT, **kwargs
+    ):
         super().__init__(*args, **kwargs)
 
         self.dwell = dwell
@@ -220,7 +217,7 @@ class RecordingApp(TargetMixin, BaseRecordingApp):
             repeat=self.target_repeat,
             dwell=self.dwell,
             transit=self.transit,
-            )
+        )
 
     def render(self, widget, painter):
 
@@ -231,7 +228,7 @@ class RecordingApp(TargetMixin, BaseRecordingApp):
         t = (get_now_ms() - self.start_time) / 1000
         td = self.dwell + self.transit
         k = int(t / td)
-        kmod = t - (k*td)  # note: don't use modulus (rounding errors)
+        kmod = t - (k * td)  # note: don't use modulus (rounding errors)
         n_targs = len(self.targets)
 
         # Get current dwell location
@@ -250,11 +247,11 @@ class RecordingApp(TargetMixin, BaseRecordingApp):
             ratio = kmod / self.dwell
             size = (1 - ratio) * max_size + ratio * min_size
         else:
-            if k+1 < n_targs:
-                loc2 = self.targets[k+1]
+            if k + 1 < n_targs:
+                loc2 = self.targets[k + 1]
                 u = (kmod - self.dwell) / self.transit
                 v = bezier(u)
-                loc = (1-v)*loc + v*loc2
+                loc = (1 - v) * loc + v * loc2
                 ratio = min(1, 1.8 * u)
                 size = ratio * max_size + (1 - ratio) * min_size
             else:
@@ -273,17 +270,16 @@ class RecordingApp(TargetMixin, BaseRecordingApp):
 
 
 class CycleRecordingApp(TargetMixin, BaseRecordingApp):
-
     DEFAULT_LAMBDA_X = DEFAULT_LAMBDA_X
     DEFAULT_LAMBDA_Y = DEFAULT_LAMBDA_Y
 
     def __init__(
-            self,
-            *args,
-            lambda_x=DEFAULT_LAMBDA_X,
-            lambda_y=DEFAULT_LAMBDA_Y,
-            **kwargs
-            ):
+        self,
+        *args,
+        lambda_x=DEFAULT_LAMBDA_X,
+        lambda_y=DEFAULT_LAMBDA_Y,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
 
         self.lambda_x = int(lambda_x)
@@ -294,7 +290,7 @@ class CycleRecordingApp(TargetMixin, BaseRecordingApp):
             lambda_x=self.lambda_x,
             lambda_y=self.lambda_y,
             duration=self.duration,
-            )
+        )
 
     def render(self, widget, painter):
 
@@ -310,13 +306,13 @@ class CycleRecordingApp(TargetMixin, BaseRecordingApp):
             self.stop_animation()
             return
 
-        ang = 2*np.pi*t
+        ang = 2 * np.pi * t
         x = (1 + np.cos(ang / self.lambda_x)) / 2
         y = (1 + np.sin(ang / self.lambda_y)) / 2
         loc = (
-            x * (widget.width() - size) + size/2,
-            y * (widget.height() - size) + size/2,
-            )
+            x * (widget.width() - size) + size / 2,
+            y * (widget.height() - size) + size / 2,
+        )
 
         # Draw target
         self.draw_target(painter, loc, size)
@@ -328,9 +324,8 @@ class CycleRecordingApp(TargetMixin, BaseRecordingApp):
 
 
 class GestureRecordingApp(TargetMixin, BaseRecordingApp):
-
-    GESTURE_MODES = ['right', 'left', 'up', 'down']
-    DEFAULT_GESTURE_MODE = 'right'
+    GESTURE_MODES = ["right", "left", "up", "down"]
+    DEFAULT_GESTURE_MODE = "right"
     DEFAULT_PAUSE_DUR = 2
     DEFAULT_GEST_DUR = 1.5
 
@@ -339,14 +334,14 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
     DEFAULT_PAUSE_JITTER = 0.2
 
     def __init__(
-            self,
-            *args,
-            gesture_mode=DEFAULT_GESTURE_MODE,
-            pause_dur=DEFAULT_PAUSE_DUR,
-            gest_dur=DEFAULT_GEST_DUR,
-            pause_jitter=DEFAULT_PAUSE_JITTER,
-            **kwargs
-            ):
+        self,
+        *args,
+        gesture_mode=DEFAULT_GESTURE_MODE,
+        pause_dur=DEFAULT_PAUSE_DUR,
+        gest_dur=DEFAULT_GEST_DUR,
+        pause_jitter=DEFAULT_PAUSE_JITTER,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
 
         self.color1 = QColor.fromHsvF(1, 1, 0.1)  # very dark red
@@ -367,10 +362,12 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
         # (including its pause)
         rng = np.random.default_rng()
         scales = rng.uniform(
-            1 - self.pause_jitter, 1 + self.pause_jitter, self.target_repeat)
+            1 - self.pause_jitter, 1 + self.pause_jitter, self.target_repeat
+        )
         self._pauses = self.pause_dur * scales
         self._rep_starts = np.concatenate(
-            [[0], np.cumsum(self._pauses + self.gest_dur)])
+            [[0], np.cumsum(self._pauses + self.gest_dur)]
+        )
 
         self.settings_dict.update(
             repeat=self.target_repeat,
@@ -379,13 +376,14 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
             gest_dur=self.gest_dur,
             pause_jitter=self.pause_jitter,
             pauses=[round(float(p), 3) for p in self._pauses],
-            )
+        )
 
         self._period_start = None
 
     def draw_target_text(self, painter, pos, text):
         self._target_text_artist.draw_text(
-            painter, text, pos=pos, color=self.color1)
+            painter, text, pos=pos, color=self.color1
+        )
 
     def render(self, widget, painter):
 
@@ -403,7 +401,7 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
 
         gest_dur = self.gest_dur
 
-        targ_text = ''
+        targ_text = ""
         x = 0
 
         if not self.countdown_done:
@@ -412,10 +410,10 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
                 self.countdown_done = True
             else:
                 targ_text = countdown_text(
-                    self._pauses[0] + self.countdown - td)
+                    self._pauses[0] + self.countdown - td
+                )
 
         if self.countdown_done:
-
             if self._period_start is None:
                 self._period_start = time.perf_counter()
                 t = 0
@@ -428,7 +426,7 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
                 return
 
             # Time within the current repetition (pause, then gesture)
-            k = np.searchsorted(self._rep_starts, t, side='right') - 1
+            k = np.searchsorted(self._rep_starts, t, side="right") - 1
             t = t - self._rep_starts[k]
             pause_dur = self._pauses[k]
             if t < pause_dur:
@@ -439,21 +437,21 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
                 x = x**2
 
         mode = self.gesture_mode
-        if mode == 'right':
+        if mode == "right":
             x, y = x, 0.5
-        elif mode == 'left':
-            x, y = 1-x, 0.5
-        elif mode == 'up':
-            x, y = 0.5, 1-x
-        elif mode == 'down':
+        elif mode == "left":
+            x, y = 1 - x, 0.5
+        elif mode == "up":
+            x, y = 0.5, 1 - x
+        elif mode == "down":
             x, y = 0.5, x
 
         size = self._target_size
         pad = 1.66 * size
         loc = (
-            x * (widget.width() - 2*pad) + pad,
-            y * (widget.height() - 2*pad) + pad,
-            )
+            x * (widget.width() - 2 * pad) + pad,
+            y * (widget.height() - 2 * pad) + pad,
+        )
 
         # Draw target
         self.draw_target(painter, loc, size)

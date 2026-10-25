@@ -36,7 +36,7 @@ from .data import (
     find_gesture_recordings,
     get_group_extractor,
     resolve_cam_uid,
-    )
+)
 from .model import GestureModel
 from .processor import RawGestureAggregator
 from .train import (
@@ -46,7 +46,7 @@ from .train import (
     load_recordings,
     new_camera_model,
     print_metrics,
-    )
+)
 from .types import COMBINED_GESTURES, GestureState
 
 
@@ -60,7 +60,7 @@ __all__ = [
     "evaluate_events",
     "model_predictor",
     "split_recording",
-    ]
+]
 
 
 @dataclass
@@ -97,7 +97,7 @@ def split_recording(rec: GestureRecording, test_ratio: float):
         start_ms=float(ts[split]),
         stop_ms=float(ts[-1]),
         reps=[(float(ts[a]), float(ts[b - 1])) for a, b in reps[first:]],
-        )
+    )
     return rec.take(slice(0, split)), held_out
 
 
@@ -129,9 +129,15 @@ def count_activations(gesture, ts, probs, start_ms, stop_ms):
     onsets = []
     keep = (ts >= start_ms) & (ts <= stop_ms)
     for t, p in zip(ts[keep], probs[keep]):
-        msg = agg(RawGesture(
-            camera="00", timestamp=int(t), type=gesture.value,
-            signal=float(p), variance=0.0))
+        msg = agg(
+            RawGesture(
+                camera="00",
+                timestamp=int(t),
+                type=gesture.value,
+                signal=float(p),
+                variance=0.0,
+            )
+        )
         if msg is not None and msg.state == active:
             onsets.append(float(t))
     return onsets
@@ -153,7 +159,8 @@ def evaluate_events(predict, held_out, margin_ms=500):
         hits, extra, false = set(), 0, {}
         for output, (ts, probs) in predict(h.cam_data).items():
             onsets = count_activations(
-                output, ts, probs, h.start_ms, h.stop_ms)
+                output, ts, probs, h.start_ms, h.stop_ms
+            )
             if not _includes(output, h.gesture):
                 if onsets:
                     false[output.name] = len(onsets)
@@ -166,14 +173,16 @@ def evaluate_events(predict, held_out, margin_ms=500):
                     hits.update(inside)
                 else:
                     extra += 1
-        rows.append(dict(
-            name=h.name,
-            gesture=h.gesture.name,
-            reps=len(h.reps),
-            hits=len(hits),
-            extra=extra,
-            false=dict(sorted(false.items(), key=lambda kv: -kv[1])),
-            ))
+        rows.append(
+            dict(
+                name=h.name,
+                gesture=h.gesture.name,
+                reps=len(h.reps),
+                hits=len(hits),
+                extra=extra,
+                false=dict(sorted(false.items(), key=lambda kv: -kv[1])),
+            )
+        )
     return rows
 
 
@@ -188,15 +197,24 @@ def print_event_report(rows, title="Held-out activations"):
         num_false = sum(r["false"].values())
         detail = ", ".join(f"{k} x{v}" for k, v in r["false"].items())
         table.add_row(
-            r["gesture"], f"{r['hits']}/{r['reps']}", str(r["extra"]),
-            str(num_false), detail)
+            r["gesture"],
+            f"{r['hits']}/{r['reps']}",
+            str(r["extra"]),
+            str(num_false),
+            detail,
+        )
         totals["reps"] += r["reps"]
         totals["hits"] += r["hits"]
         totals["extra"] += r["extra"]
         totals["false"] += num_false
     table.add_row(
-        "TOTAL", f"{totals['hits']}/{totals['reps']}", str(totals["extra"]),
-        str(totals["false"]), "", style="bold")
+        "TOTAL",
+        f"{totals['hits']}/{totals['reps']}",
+        str(totals["extra"]),
+        str(totals["false"]),
+        "",
+        style="bold",
+    )
     rich.print(table)
     return totals
 
@@ -213,7 +231,11 @@ def load_split_recordings(cam_uid, gesture_dir=None, test_ratio=0.3):
 
 
 def cross_validate(
-    cam_uid, gesture_dir=None, test_ratio=0.3, verbose=True, **fit_kwargs,
+    cam_uid,
+    gesture_dir=None,
+    test_ratio=0.3,
+    verbose=True,
+    **fit_kwargs,
 ):
     """Train on each recording's head; evaluate events on the held-out tails.
 
@@ -236,24 +258,28 @@ def plot_held_out(predict, held_out, out_path):
     """Plot each held-out tail: repetitions and the probabilities of the
     gestures in the recorded gesture's group."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(
-        len(held_out), 1, figsize=(14, 2.2 * len(held_out)), squeeze=False)
+        len(held_out), 1, figsize=(14, 2.2 * len(held_out)), squeeze=False
+    )
     for ax, h in zip(axes[:, 0], held_out):
         for a, b in h.reps:
             ax.axvspan(
-                (a - h.start_ms) / 1000, (b - h.start_ms) / 1000,
-                color="0.85")
+                (a - h.start_ms) / 1000, (b - h.start_ms) / 1000, color="0.85"
+            )
         for output, (ts, probs) in predict(h.cam_data).items():
             if output.name.split("_")[0] != h.gesture.name.split("_")[0]:
                 continue  # same family only (e.g. BLINK_*), for legibility
             keep = (ts >= h.start_ms) & (ts <= h.stop_ms)
             ax.plot(
-                (ts[keep] - h.start_ms) / 1000, probs[keep],
+                (ts[keep] - h.start_ms) / 1000,
+                probs[keep],
                 lw=1.5 if output == h.gesture else 0.8,
-                label=output.name)
+                label=output.name,
+            )
         ax.axhline(0.5, color="k", lw=0.5, ls=":")
         ax.set_ylim(-0.05, 1.05)
         ax.set_title(f"{h.gesture.name} ({h.name})", fontsize=9)
@@ -275,7 +301,8 @@ def main():
     gesture_dir = os.path.expanduser(args.gesture_dir or get_gesture_dir())
     cam_uid = resolve_cam_uid(args.camera, gesture_dir)
     model, _, _, held_out = cross_validate(
-        cam_uid, gesture_dir, args.test_ratio, steps=args.steps)
+        cam_uid, gesture_dir, args.test_ratio, steps=args.steps
+    )
     if args.plot:
         plot_held_out(model_predictor(model, cam_uid), held_out, args.plot)
         rich.print(f"Saved plot: {args.plot}")

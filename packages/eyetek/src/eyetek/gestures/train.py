@@ -47,7 +47,7 @@ from .data import (
     get_group_extractor,
     load_gesture_recording,
     resolve_cam_uid,
-    )
+)
 from .model import GestureModel, default_model_path
 from .types import GESTURE_GROUPS, as_gesture, get_gesture_group
 
@@ -59,17 +59,17 @@ __all__ = [
     "Augmentation",
     "train_camera_model",
     "train_on_demand",
-    ]
+]
 
 
 @dataclass
 class GroupData:
     """One group's training rows, channel-last tensors."""
 
-    x: Tensor            # (N, C) signals
-    y: Tensor            # (N, 1 + K) soft labels: none, then each gesture
-    weight: Tensor       # (N,) each recording's rows sum to N / recordings
-    rec: Tensor          # (N,) recording index of each row
+    x: Tensor  # (N, C) signals
+    y: Tensor  # (N, 1 + K) soft labels: none, then each gesture
+    weight: Tensor  # (N,) each recording's rows sum to N / recordings
+    rec: Tensor  # (N,) recording index of each row
     rec_gesture: Tensor  # (R,) gesture index (within the group) of each
     names: list[str] = field(default_factory=list)  # recording names
 
@@ -91,12 +91,19 @@ class GroupData:
 
     def to(self, device):
         return GroupData(
-            self.x.to(device), self.y.to(device), self.weight.to(device),
-            self.rec.to(device), self.rec_gesture.to(device), self.names)
+            self.x.to(device),
+            self.y.to(device),
+            self.weight.to(device),
+            self.rec.to(device),
+            self.rec_gesture.to(device),
+            self.names,
+        )
 
 
 def build_group_data(
-    group, recordings: list[GestureRecording], dtype=torch.float32,
+    group,
+    recordings: list[GestureRecording],
+    dtype=torch.float32,
 ) -> GroupData:
     """Stack a group's recordings into labeled training rows."""
     group = get_gesture_group(group)
@@ -129,7 +136,7 @@ def build_group_data(
         rec=torch.cat(recs),
         rec_gesture=torch.tensor(rec_gesture, dtype=torch.long),
         names=[rec.name for rec in recordings],
-        )
+    )
 
 
 def build_training_data(recordings) -> dict[str, GroupData]:
@@ -139,14 +146,17 @@ def build_training_data(recordings) -> dict[str, GroupData]:
         by_group.setdefault(rec.group.name, []).append(rec)
     return {
         group.name: build_group_data(group, by_group[group.name])
-        for group in GESTURE_GROUPS if group.name in by_group}
+        for group in GESTURE_GROUPS
+        if group.name in by_group
+    }
 
 
 def new_camera_model(cam_uid=None, bins=32) -> GestureModel:
     """An untrained model with every group (channel counts from the group
     extractors)."""
     groups = {
-        group.name: _num_channels(group, cam_uid) for group in GESTURE_GROUPS}
+        group.name: _num_channels(group, cam_uid) for group in GESTURE_GROUPS
+    }
     return GestureModel(groups, bins=bins)
 
 
@@ -159,7 +169,7 @@ def _num_channels(group, cam_uid):
         face_transforms=np.eye(4, dtype=np.float32)[None],
         pose_ts=np.zeros(1),
         pose_landmarks=np.zeros((1, 33, 3), np.float32),
-        )
+    )
     return extractor.extract_from_cam_data(dummy)[1].shape[1]
 
 
@@ -248,21 +258,23 @@ class Augmentation:
     of each channel's spread (its standard deviation over the group's rows).
     """
 
-    offset: float = 0.2   # baseline shift, per recording and channel
-    gain: float = 0.1     # log-scale gain about the recording's median
-    noise: float = 0.02   # independent noise per sample
+    offset: float = 0.2  # baseline shift, per recording and channel
+    gain: float = 0.1  # log-scale gain about the recording's median
+    noise: float = 0.02  # independent noise per sample
 
 
 class _Augmenter:
-
     def __init__(self, data: GroupData, aug: Augmentation, generator):
         self._data = data
         self._aug = aug
         self._gen = generator
         self._spread = data.x.std(0).clamp_min(1e-8)
-        self._center = torch.stack([
-            data.x[data.rec == r].median(0).values
-            for r in range(len(data.rec_gesture))])
+        self._center = torch.stack(
+            [
+                data.x[data.rec == r].median(0).values
+                for r in range(len(data.rec_gesture))
+            ]
+        )
 
     def __call__(self) -> Tensor:
         data, aug, gen = self._data, self._aug, self._gen
@@ -333,22 +345,29 @@ def fit(
             head.set_input_stats(k, data.x[own])
 
     generator = torch.Generator().manual_seed(seed)
-    augmenters = {
-        name: _Augmenter(data, augmentation, generator)
-        for name, data in groups.items()} if augmentation else {}
+    augmenters = (
+        {
+            name: _Augmenter(data, augmentation, generator)
+            for name, data in groups.items()
+        }
+        if augmentation
+        else {}
+    )
 
     params = [
-        p for name in groups for p in model.heads[name].parameters()
-        if p.requires_grad]
+        p
+        for name in groups
+        for p in model.heads[name].parameters()
+        if p.requires_grad
+    ]
     optimizer = torch.optim.Adam(params, lr=learning_rate, foreach=True)
-    scheduler = OneCycleLR(
-        optimizer, max_lr=learning_rate, total_steps=steps)
+    scheduler = OneCycleLR(optimizer, max_lr=learning_rate, total_steps=steps)
     loss_kwargs = dict(
         evidence_weight=evidence_weight,
         range_weight=range_weight,
         tail_fraction=tail_fraction,
         smoothness_weight=smoothness_weight,
-        )
+    )
 
     # The model's tensors are small, so training is bound by per-op
     # overhead, which intra-op threading only adds to
@@ -356,15 +375,32 @@ def fit(
     torch.set_num_threads(1)
     try:
         return _fit_loop(
-            model, groups, optimizer, scheduler, augmenters, loss_kwargs,
-            steps, warmup, progress, verbose)
+            model,
+            groups,
+            optimizer,
+            scheduler,
+            augmenters,
+            loss_kwargs,
+            steps,
+            warmup,
+            progress,
+            verbose,
+        )
     finally:
         torch.set_num_threads(prev_threads)
 
 
 def _fit_loop(
-    model, groups, optimizer, scheduler, augmenters, loss_kwargs,
-    steps, warmup, progress, verbose,
+    model,
+    groups,
+    optimizer,
+    scheduler,
+    augmenters,
+    loss_kwargs,
+    steps,
+    warmup,
+    progress,
+    verbose,
 ):
     history = []
     report_every = max(1, steps // 10)
@@ -376,9 +412,12 @@ def _fit_loop(
         for name, data in groups.items():
             x = augmenters[name]() if augmenters else data.x
             loss = loss + group_loss(
-                model.heads[name], data, x,
+                model.heads[name],
+                data,
+                x,
                 probability_weight=float(step >= warmup_steps),
-                **loss_kwargs)
+                **loss_kwargs,
+            )
         loss.backward()
         optimizer.step()
         scheduler.step()
@@ -416,8 +455,7 @@ def evaluate(model: GestureModel, groups: dict[str, GroupData]) -> dict:
         group = model.groups[name]
         probs = model.heads[name](data.x)
         active = data.y[:, 1:] >= 0.5
-        true = torch.where(
-            active.any(1), active.float().argmax(1) + 1, 0)
+        true = torch.where(active.any(1), active.float().argmax(1) + 1, 0)
         pred = probs.argmax(1)
 
         size = 1 + len(group.gestures)
@@ -427,7 +465,7 @@ def evaluate(model: GestureModel, groups: dict[str, GroupData]) -> dict:
         result["groups"][name] = {
             "labels": ["NONE"] + [g.name for g in group.gestures],
             "confusion": confusion.tolist(),
-            }
+        }
 
         for k in model.heads[name].trained.nonzero()[:, 0].tolist():
             is_true = true == 1 + k
@@ -438,7 +476,7 @@ def evaluate(model: GestureModel, groups: dict[str, GroupData]) -> dict:
                 "hit_rate": _weighted_mean(is_pred, is_true, data.weight),
                 "false_rate": _weighted_mean(is_pred, ~is_true, data.weight),
                 "peak": float(peak),
-                }
+            }
     model.train(was_training)
     return result
 
@@ -460,12 +498,14 @@ def load_recordings(cam_uid, paths, required=()):
     for gesture, path in paths.items():
         try:
             rec = load_gesture_recording(
-                path, cam_uid=cam_uid, gesture=gesture)
+                path, cam_uid=cam_uid, gesture=gesture
+            )
         except Exception as e:
             if gesture in required:
                 raise
             logger.warning(
-                "Skipping %s recording %s: %s", gesture.name, path, e)
+                "Skipping %s recording %s: %s", gesture.name, path, e
+            )
             continue
         recordings.append(rec)
     return recordings
@@ -492,7 +532,8 @@ def train_camera_model(
     paths = find_gesture_recordings(cam_uid, gesture_dir)
     required = {
         as_gesture(g): os.path.expanduser(os.fspath(p))
-        for g, p in (recordings or {}).items()}
+        for g, p in (recordings or {}).items()
+    }
     paths.update(required)
 
     recs = load_recordings(cam_uid, paths, required)
@@ -514,19 +555,19 @@ def train_camera_model(
         time_ms=int(now * 1000),
         recordings={rec.gesture.name: rec.path for rec in recs},
         metrics=metrics,
-        )
+    )
     logger.info("Saved gesture model: %s", out_path)
     return out_path
 
 
 def train_on_demand(
-        data_paths,
-        out_model_path,
-        cam_uid,
-        gesture,
-        progress=None,
-        verbose=True,
-        ):
+    data_paths,
+    out_model_path,
+    cam_uid,
+    gesture,
+    progress=None,
+    verbose=True,
+):
     """Retrain a camera's gesture model after recording one gesture.
 
     Kept for callers of the former per-gesture training. ``data_paths`` is
@@ -534,8 +575,10 @@ def train_on_demand(
     in the same directory. Returns the path of the camera's model.
     """
     paths = (
-        [data_paths] if isinstance(data_paths, (str, PathLike))
-        else list(data_paths))
+        [data_paths]
+        if isinstance(data_paths, (str, PathLike))
+        else list(data_paths)
+    )
     if len(paths) != 1:
         raise ValueError("Exactly one recording expected")
     path = os.path.normpath(os.path.expanduser(os.fspath(paths[0])))
@@ -546,14 +589,15 @@ def train_on_demand(
         gesture_dir=os.path.dirname(path),
         progress=progress,
         verbose=verbose,
-        )
+    )
 
 
 def print_metrics(metrics):
     for name, m in metrics["gestures"].items():
         rich.print(
             f"{name:>18}: hit {m['hit_rate']:.3f}  "
-            f"false {m['false_rate']:.4f}  peak {m['peak']:.3f}")
+            f"false {m['false_rate']:.4f}  peak {m['peak']:.3f}"
+        )
 
 
 def main():
@@ -573,7 +617,8 @@ def main():
     gesture_dir = os.path.expanduser(args.gesture_dir or get_gesture_dir())
     cam_uid = resolve_cam_uid(args.camera, gesture_dir)
     path = train_camera_model(
-        cam_uid, out_path=args.out, gesture_dir=gesture_dir, verbose=False)
+        cam_uid, out_path=args.out, gesture_dir=gesture_dir, verbose=False
+    )
     data = torch.load(path, map_location="cpu", weights_only=True)
     print_metrics(data["metrics"])
     rich.print(f"Saved gesture model: {path}")

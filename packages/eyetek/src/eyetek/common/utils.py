@@ -36,7 +36,6 @@ def is_hex(s):
 
 
 class ExitStackServer:
-
     """
     Wraps an ExitStack into a simple server.
     """
@@ -60,7 +59,7 @@ class ExitStackServer:
 
     def start_exit_stack(self):
         if self._stack:
-            raise RuntimeError('Exit stack server already started')
+            raise RuntimeError("Exit stack server already started")
         self._stack = ExitStack().__enter__()  # returns self
 
     def stop_exit_stack(self, exit_args=None):
@@ -80,20 +79,20 @@ class ExitStackServer:
 
     def enter_context(self, obj):
         if not self._stack:
-            raise RuntimeError('Exit stack server not yet started')
+            raise RuntimeError("Exit stack server not yet started")
         return self._stack.enter_context(obj)
 
     def add_finalizer(self, callback, *args, **kwargs):
         if not self._stack:
-            raise RuntimeError('Exit stack server not yet started')
+            raise RuntimeError("Exit stack server not yet started")
         return self._stack.callback(callback, *args, **kwargs)
 
 
 def np_save(path, extra=None, compress=False, **kwargs):
     if extra is not None:
-        kwargs['extra'] = json.dumps(extra)
+        kwargs["extra"] = json.dumps(extra)
     # Open file manually to preserve file extension
-    with open(path, 'wb') as f:
+    with open(path, "wb") as f:
         if compress:
             np.savez_compressed(f, **kwargs)
         else:
@@ -102,7 +101,7 @@ def np_save(path, extra=None, compress=False, **kwargs):
 
 def np_load(path, as_dict=True, allow_pickle=False):
     data = np.load(path, allow_pickle=allow_pickle)
-    k = 'extra'
+    k = "extra"
     extra = data.get(k, None)
     if as_dict:
         data = dict(data)

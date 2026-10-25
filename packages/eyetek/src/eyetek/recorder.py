@@ -6,7 +6,13 @@ import rich  # noqa: F401
 import uuid
 
 from eyetek.common import (
-    ExitStackServer, ZmqProcMethod, abspath, np_save, get_now_ms, get_now_str)
+    ExitStackServer,
+    ZmqProcMethod,
+    abspath,
+    np_save,
+    get_now_ms,
+    get_now_str,
+)
 from .camera import CameraFrameServer, list_opencv_cameras
 from .data_loader import META_FILE_NAME
 from .event_proxy import (
@@ -18,7 +24,7 @@ from .event_proxy import (
     RAW_POSITION_EVENT,
     POSITION_EVENT,
     TARGET_EVENT,
-    )
+)
 from .landmarker import LandmarkDataServer
 from .messages import (
     CameraFrameHeader,
@@ -26,7 +32,7 @@ from .messages import (
     RawPosition,
     FilteredPosition,
     TargetEvent,
-    )
+)
 from .video_writer import StreamingVideoWriter
 
 
@@ -41,14 +47,14 @@ def validate_out_path(out_path, exist_ok=False):
     # If out path exists, it must be an empty directory
     if os.path.exists(path):
         if not os.path.isdir(path):
-            raise OSError(f'Output path must be a directory: {out_path}')
+            raise OSError(f"Output path must be a directory: {out_path}")
         if os.listdir(path) and not exist_ok:
-            raise OSError(f'Output directory must be empty: {out_path}')
+            raise OSError(f"Output directory must be empty: {out_path}")
     else:
         # Otherwise, parent directory must exist
         parent = os.path.dirname(path)
         if not os.path.isdir(parent):
-            raise OSError(f'Parent directory must exist: {parent}')
+            raise OSError(f"Parent directory must exist: {parent}")
 
     return path
 
@@ -57,16 +63,15 @@ def validate_handlers(handlers):
 
     # TODO: handle case where type->class mapping given explicitly
     if not (
-        isinstance(handlers, (list, tuple)) and
-        all(issubclass(x, BaseRecordHandler) for x in handlers)
+        isinstance(handlers, (list, tuple))
+        and all(issubclass(x, BaseRecordHandler) for x in handlers)
     ):
-        raise TypeError('List of BaseRecordHandler subclasses expected')
+        raise TypeError("List of BaseRecordHandler subclasses expected")
 
     return list(handlers)
 
 
 class NumpyWriter:
-
     def __init__(self, path, compress=True, auto_float32=True):
         self._path = path
         self._compress = compress
@@ -80,8 +85,8 @@ class NumpyWriter:
         # Use asarray or stack to join list of data into single ndarray
         kwargs = {k: np.asarray(arr) for k, arr in self._named_arrs.items()}
         kwargs = self._auto_cast(**kwargs)
-        keys = ','.join(sorted(kwargs.keys()))
-        logger.debug('Saving numpy data to %s (keys=%s)', self._path, keys)
+        keys = ",".join(sorted(kwargs.keys()))
+        logger.debug("Saving numpy data to %s (keys=%s)", self._path, keys)
         np_save(self._path, compress=self._compress, **kwargs)
 
     def _auto_cast(self, **kwargs):
@@ -99,7 +104,6 @@ class NumpyWriter:
 
 
 class BaseRecordHandler(ExitStackServer):
-
     EVENT_TYPES = []
 
     @classmethod
@@ -118,20 +122,19 @@ class BaseRecordHandler(ExitStackServer):
         assert isinstance(name, str)
         writer = self._np_writers.get(name)
         if not writer:
-            path = os.path.join(self.out_path, f'{name}.npz')
+            path = os.path.join(self.out_path, f"{name}.npz")
             writer = self.enter_context(NumpyWriter(path))
             self._np_writers[name] = writer
         return writer
 
 
 class CameraRecordHandler(BaseRecordHandler):
-
     EVENT_TYPES = [
         CAMERA_FRAME_EVENT,
         FACE_RESULT_EVENT,
         POSE_RESULT_EVENT,
         RAW_POSITION_EVENT,
-        ]
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -152,7 +155,7 @@ class CameraRecordHandler(BaseRecordHandler):
         return self._landmark_server
 
     def get_cam_name(self, cam_uid):
-        name = f'camera_{cam_uid[:6]}'
+        name = f"camera_{cam_uid[:6]}"
         return name
 
     def get_cam_writer(self, cam_uid):
@@ -160,11 +163,12 @@ class CameraRecordHandler(BaseRecordHandler):
         writer = self._cam_writers.get(cam_uid)
         if not writer:
             name = self.get_cam_name(cam_uid)
-            fourcc, ext = ('mp4v', 'mp4')  # smaller files, good quality
-            cam_path = os.path.join(self.out_path, f'{name}.{ext}')
-            logger.debug('Starting new video writer to %s', cam_path)
+            fourcc, ext = ("mp4v", "mp4")  # smaller files, good quality
+            cam_path = os.path.join(self.out_path, f"{name}.{ext}")
+            logger.debug("Starting new video writer to %s", cam_path)
             writer = self.enter_context(
-                StreamingVideoWriter(cam_path, fourcc=fourcc))
+                StreamingVideoWriter(cam_path, fourcc=fourcc)
+            )
             self._cam_writers[cam_uid] = writer
         return writer
 
@@ -182,7 +186,7 @@ class CameraRecordHandler(BaseRecordHandler):
             cam_writer.write(frame, msg)
             cam_name = self.get_cam_name(msg.camera)
             np_writer = self.get_np_writer(cam_name)
-            np_writer.append('frame_ts', msg.timestamp)
+            np_writer.append("frame_ts", msg.timestamp)
 
         elif isinstance(msg, LandmarkResultHeader):
             result = self.landmark_server.get_result(msg, copy=True)
@@ -192,29 +196,28 @@ class CameraRecordHandler(BaseRecordHandler):
                 cam_name = self.get_cam_name(msg.camera)
                 np_writer = self.get_np_writer(cam_name)
                 prefix = msg.result_type_label
-                np_writer.append(f'{prefix}_ts', msg.timestamp)
+                np_writer.append(f"{prefix}_ts", msg.timestamp)
                 for arr, name in zip(result, arr_names):
-                    np_writer.append(f'{prefix}_{name}', arr)
+                    np_writer.append(f"{prefix}_{name}", arr)
 
         elif isinstance(msg, RawPosition):
             cam_name = self.get_cam_name(msg.camera)
             np_writer = self.get_np_writer(cam_name)
-            prefix = 'raw'
-            np_writer.append(f'{prefix}_ts', msg.timestamp)
-            for part_str in ('eye_l', 'eye_r', 'head'):
+            prefix = "raw"
+            np_writer.append(f"{prefix}_ts", msg.timestamp)
+            for part_str in ("eye_l", "eye_r", "head"):
                 part = getattr(msg, part_str)
-                part_prefix = f'{prefix}_{part_str}'
-                np_writer.append(f'{part_prefix}_screen', part.screen)
-                np_writer.append(f'{part_prefix}_pos', part.pos)
-                np_writer.append(f'{part_prefix}_ori', part.ori)
-                np_writer.append(f'{part_prefix}_rel_ori', part.rel_ori)
+                part_prefix = f"{prefix}_{part_str}"
+                np_writer.append(f"{part_prefix}_screen", part.screen)
+                np_writer.append(f"{part_prefix}_pos", part.pos)
+                np_writer.append(f"{part_prefix}_ori", part.ori)
+                np_writer.append(f"{part_prefix}_rel_ori", part.rel_ori)
 
         else:
-            raise TypeError(f'Unexpected message type: {msg_type}')
+            raise TypeError(f"Unexpected message type: {msg_type}")
 
 
 class TargetRecordHandler(BaseRecordHandler):
-
     EVENT_TYPES = [TARGET_EVENT]
 
     def __call__(self, msg_type, msg):
@@ -222,22 +225,21 @@ class TargetRecordHandler(BaseRecordHandler):
         # Unpack target message
         msg = unpack_event_message(msg_type, msg)
         if not isinstance(msg, TargetEvent):
-            raise TypeError(f'Unexpected message type: {msg_type}')
+            raise TypeError(f"Unexpected message type: {msg_type}")
 
         # Target data could be coming from another device on the
         # network, potentially with an unsynchronized timestamp.
         # Include a local timestamp for later sync-ing.
         ts_recv = get_now_ms()
-        np_writer = self.get_np_writer('targets')
-        np_writer.append('target_ts', msg.timestamp)
-        np_writer.append('target_origin', msg.origin)
-        np_writer.append('target_coord', msg.coord)
-        np_writer.append('target_vel', msg.vel)
-        np_writer.append('target_ts_recv', ts_recv)
+        np_writer = self.get_np_writer("targets")
+        np_writer.append("target_ts", msg.timestamp)
+        np_writer.append("target_origin", msg.origin)
+        np_writer.append("target_coord", msg.coord)
+        np_writer.append("target_vel", msg.vel)
+        np_writer.append("target_ts_recv", ts_recv)
 
 
 class FilteredPositionRecordHandler(BaseRecordHandler):
-
     EVENT_TYPES = [POSITION_EVENT]
 
     def __call__(self, msg_type, msg):
@@ -245,30 +247,33 @@ class FilteredPositionRecordHandler(BaseRecordHandler):
         # Unpack target message
         msg = unpack_event_message(msg_type, msg)
         if not isinstance(msg, FilteredPosition):
-            raise TypeError(f'Unexpected message type: {msg_type}')
+            raise TypeError(f"Unexpected message type: {msg_type}")
 
-        np_writer = self.get_np_writer('filtered_positions')
-        np_writer.append('pos_ts', msg.timestamp)
-        np_writer.append('eye_l_pos', msg.eye_l_pos)
-        np_writer.append('eye_l_var', msg.eye_l_var)
-        np_writer.append('eye_r_pos', msg.eye_r_pos)
-        np_writer.append('eye_r_var', msg.eye_r_var)
-        np_writer.append('head_pos', msg.head_pos)
-        np_writer.append('head_var', msg.head_var)
-        np_writer.append('mixed_pos', msg.mixed_pos)
-        np_writer.append('mixed_var', msg.mixed_var)
+        np_writer = self.get_np_writer("filtered_positions")
+        np_writer.append("pos_ts", msg.timestamp)
+        np_writer.append("eye_l_pos", msg.eye_l_pos)
+        np_writer.append("eye_l_var", msg.eye_l_var)
+        np_writer.append("eye_r_pos", msg.eye_r_pos)
+        np_writer.append("eye_r_var", msg.eye_r_var)
+        np_writer.append("head_pos", msg.head_pos)
+        np_writer.append("head_var", msg.head_var)
+        np_writer.append("mixed_pos", msg.mixed_pos)
+        np_writer.append("mixed_var", msg.mixed_var)
 
 
 class OutputRecorder(ZmqProcMethod):
-
-    def __init__(self, *args, out_path=None, handlers=None, extra=None, **kwargs):  # noqa: E501
+    def __init__(
+        self, *args, out_path=None, handlers=None, extra=None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         self._out_path = validate_out_path(out_path, exist_ok=True)
-        self._handlers = validate_handlers([
-            CameraRecordHandler,
-            TargetRecordHandler,
-            FilteredPositionRecordHandler,
-            ])
+        self._handlers = validate_handlers(
+            [
+                CameraRecordHandler,
+                TargetRecordHandler,
+                FilteredPositionRecordHandler,
+            ]
+        )
         self._handlers += validate_handlers(handlers or [])
         self._extra = extra
 
@@ -277,10 +282,12 @@ class OutputRecorder(ZmqProcMethod):
             uid=record_uid,
             time=get_now_str(),
             time_ms=get_now_ms(),
-            cameras=[info._asdict() for info in list_opencv_cameras()],  # TODO: only include cameras that are present in stream  # noqa: E501
+            cameras=[
+                info._asdict() for info in list_opencv_cameras()
+            ],  # TODO: only include cameras that are present in stream
             extra=self._extra or None,
-            )
-        with open(path, 'w') as f:
+        )
+        with open(path, "w") as f:
             json.dump(data, f, indent=2)
 
     def _get_handler_event_types(self):
@@ -305,10 +312,11 @@ class OutputRecorder(ZmqProcMethod):
         event_types = self._get_handler_event_types()
         socket = subscribe_events(zmq_mgr, filters=event_types)
         logger.debug(
-            'Record handlers: %s',
-            ', '.join(c.__name__ for c in self._handlers))
+            "Record handlers: %s",
+            ", ".join(c.__name__ for c in self._handlers),
+        )
 
-        logger.info('Recording output to: %s', self._out_path)
+        logger.info("Recording output to: %s", self._out_path)
         os.makedirs(self._out_path, exist_ok=True)
 
         # Save record information as JSON file
@@ -317,14 +325,12 @@ class OutputRecorder(ZmqProcMethod):
         self._save_record_info(info_path, record_uid)
 
         with self.new_exit_stack():
-
             # Init all handlers (core and plugins)
             handlers = self._init_handlers(self._out_path)
 
             # Enter event loop
             ready_triggered = False
             while self.keep_running():
-
                 if not socket.poll(200):
                     continue
 

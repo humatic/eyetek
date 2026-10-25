@@ -3,6 +3,7 @@ import cv2
 import logging
 import math
 import multiprocessing as mp
+
 # import numpy as np
 # import rich
 import signal
@@ -19,7 +20,7 @@ from PySide6.QtGui import (
     QPainter,
     QPen,
     QPixmap,
-    )
+)
 
 from eyetek.common import BadInput, MainProgram
 
@@ -29,8 +30,7 @@ from eyetek.landmarker import LandmarkDataServer
 from eyetek.messages import CameraFrameHeader, LandmarkResultHeader
 from eyetek.plugin import validate_plugins
 from eyetek.recorder import validate_out_path
-from eyetek.server import (
-    ServerMixin, add_public_argument, warn_if_public)
+from eyetek.server import ServerMixin, add_public_argument, warn_if_public
 
 from .. import __version__
 from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop
@@ -54,7 +54,6 @@ def _iter_common_3(arr1, arr2, arr3):
 
 
 class CameraLabel(QLabel):
-
     pen_face_1 = QPen(QBrush(Qt.GlobalColor.black), 3.5, c=Qt.RoundCap)
     pen_face_2 = QPen(QBrush(Qt.GlobalColor.red), 2, c=Qt.RoundCap)
     pen_pose_1 = QPen(QBrush(Qt.GlobalColor.black), 7, c=Qt.RoundCap)
@@ -73,7 +72,7 @@ class CameraLabel(QLabel):
         self._face_results = deque(maxlen=15)  # (result, header)
         self._pose_results = deque(maxlen=15)  # (result, header)
         self._t = 0
-        self._td = 1/30  # 30Hz
+        self._td = 1 / 30  # 30Hz
 
     def set_broadcast_frame(self, frame):
         self._remote_broadcast = True
@@ -108,8 +107,11 @@ class CameraLabel(QLabel):
         h, w = frame.shape
         img = QImage(frame.data, w, h, w, QImage.Format_Grayscale8)
 
-        self.setPixmap(QPixmap.fromImage(img).scaled(
-            self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.setPixmap(
+            QPixmap.fromImage(img).scaled(
+                self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        )
 
     def _draw_face_landmarks(self, painter, face_result, w, h):
 
@@ -121,10 +123,10 @@ class CameraLabel(QLabel):
         painter.save()
 
         painter.setPen(self.pen_face_1)
-        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+        painter.drawPointsNp(w * landmarks[:, 0], h * landmarks[:, 1])
 
         painter.setPen(self.pen_face_2)
-        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+        painter.drawPointsNp(w * landmarks[:, 0], h * landmarks[:, 1])
 
         painter.restore()
 
@@ -138,10 +140,10 @@ class CameraLabel(QLabel):
         painter.save()
 
         painter.setPen(self.pen_pose_1)
-        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+        painter.drawPointsNp(w * landmarks[:, 0], h * landmarks[:, 1])
 
         painter.setPen(self.pen_pose_2)
-        painter.drawPointsNp(w*landmarks[:, 0], h*landmarks[:, 1])
+        painter.drawPointsNp(w * landmarks[:, 0], h * landmarks[:, 1])
 
         painter.restore()
 
@@ -152,25 +154,28 @@ class CameraLabel(QLabel):
 
         frame, face_result, pose_result = None, None, None
         if self.show_face and self.show_pose:
-
-            common = next(_iter_common_3(
-                self._frames, self._face_results, self._pose_results), None)
+            common = next(
+                _iter_common_3(
+                    self._frames, self._face_results, self._pose_results
+                ),
+                None,
+            )
             if common is None:
                 return
             frame, face_result, pose_result = common
 
         elif self.show_face:
-
-            common = next(_iter_common_2(
-                self._frames, self._face_results), None)
+            common = next(
+                _iter_common_2(self._frames, self._face_results), None
+            )
             if common is None:
                 return
             frame, face_result = common
 
         elif self.show_pose:
-
-            common = next(_iter_common_2(
-                self._frames, self._pose_results), None)
+            common = next(
+                _iter_common_2(self._frames, self._pose_results), None
+            )
             if common is None:
                 return
             frame, pose_result = common
@@ -193,24 +198,26 @@ class CameraLabel(QLabel):
             if pose_result:
                 self._draw_pose_landmarks(painter, pose_result, w, h)
 
-        self.setPixmap(QPixmap.fromImage(img).scaled(
-            self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.setPixmap(
+            QPixmap.fromImage(img).scaled(
+                self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        )
 
 
 class MonitorWindow(SignalBridgeMixin, QWidget):
-
     def __init__(
-            self,
-            zmq_mgr,
-            server_mgr,
-            show_face=False,
-            show_pose=False,
-            n_cams=6,
-            ):
+        self,
+        zmq_mgr,
+        server_mgr,
+        show_face=False,
+        show_pose=False,
+        n_cams=6,
+    ):
 
         super().__init__(zmq_mgr, server_mgr)
 
-        self.setWindowTitle('Eyetek Monitor')
+        self.setWindowTitle("Eyetek Monitor")
 
         layout = QGridLayout(self)
 
@@ -239,7 +246,7 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
         self.landmark_server.start()
 
     def closeEvent(self, event):
-        logger.debug('Closing monitor window')
+        logger.debug("Closing monitor window")
         self.landmark_server.stop()
         self.frame_server.stop()
         super().closeEvent(event)
@@ -252,7 +259,7 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
                 label = self.labels[i]
                 self.label_lookup[cam_uid] = label
             else:
-                logger.warning('Ignoring camera: %s', cam_uid)
+                logger.warning("Ignoring camera: %s", cam_uid)
         return label
 
     def on_new_event(self, msg_type, msg):
@@ -277,7 +284,7 @@ class MonitorWindow(SignalBridgeMixin, QWidget):
     def on_video_broadcast(self, cam_uid, frame):
 
         # Adding extra string useful for testing streams on localhost
-        cam_uid += '-remote'
+        cam_uid += "-remote"
 
         label = self.get_camera_label(cam_uid)
         if label:
@@ -289,52 +296,61 @@ def sigint_handler(*args):
 
 
 class MonitorProgram(ServerMixin, MainProgram):
-
     def get_arg_parser(self):
 
-        parser = argparse.ArgumentParser('eyetek-monitor')
+        parser = argparse.ArgumentParser("eyetek-monitor")
         parser.add_argument(
-            '--list-cameras',
-            action='store_true',
-            help='list all available cameras and exit')
+            "--list-cameras",
+            action="store_true",
+            help="list all available cameras and exit",
+        )
         parser.add_argument(
-            '--ncams',
+            "--ncams",
             type=int,
-            help='maximum number of camera streams to display')
+            help="maximum number of camera streams to display",
+        )
         parser.add_argument(
-            '--plugins',
+            "--plugins",
             type=str,
-            help='Eyetek server plugins (comma-separated list of plugin class paths)')  # noqa: E501
+            help="Eyetek server plugins "
+            "(comma-separated list of plugin class paths)",
+        )
         parser.add_argument(
-            '--remote',
+            "--remote",
             type=str,
-            help='additional remote hosts to monitor (comma-separated list of IP addresses)')  # noqa: E501
+            help="additional remote hosts to monitor "
+            "(comma-separated list of IP addresses)",
+        )
         parser.add_argument(
-            '-o', '--out-path',
+            "-o",
+            "--out-path",
             type=str,
-            help='record and save output to a folder')
+            help="record and save output to a folder",
+        )
         # parser.add_argument(
         #     '--overwrite',
         #     action='store_true',
         #     help='overwrite any pre-existing output')
         parser.add_argument(
-            '-l', '--show-landmarks',
-            action='store_true',
-            help='display face and pose landmarks')
+            "-l",
+            "--show-landmarks",
+            action="store_true",
+            help="display face and pose landmarks",
+        )
         parser.add_argument(
-            '--show-face',
-            action='store_true',
-            help='display face landmarks')
+            "--show-face", action="store_true", help="display face landmarks"
+        )
         parser.add_argument(
-            '--show-pose',
-            action='store_true',
-            help='display pose landmarks')
+            "--show-pose", action="store_true", help="display pose landmarks"
+        )
         add_public_argument(parser)
         parser.add_argument(
-            '-v', '--verbose',
-            action='store_true',
-            help='enable verbose output')
-        parser.add_argument('--version', action='version', version=__version__)
+            "-v",
+            "--verbose",
+            action="store_true",
+            help="enable verbose output",
+        )
+        parser.add_argument("--version", action="version", version=__version__)
 
         return parser
 
@@ -368,8 +384,9 @@ class MonitorProgram(ServerMixin, MainProgram):
         if args.remote:
             video_addr = [
                 validate_video_broadcast_addr(s)
-                for s in args.remote.split(',')]
-            logger.info('Additional video broadcast hosts: %s', video_addr)
+                for s in args.remote.split(",")
+            ]
+            logger.info("Additional video broadcast hosts: %s", video_addr)
 
         signal.signal(signal.SIGINT, sigint_handler)
 
@@ -382,7 +399,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             # inference_kwargs=
             broadcast_video=True,
             plugins=plugins,
-            )
+        )
         server_mgr.start_stream()
 
         # Determine how many streams to display
@@ -400,7 +417,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             show_face=(args.show_landmarks or args.show_face),
             show_pose=(args.show_landmarks or args.show_pose),
             n_cams=n_cams,
-            )
+        )
         win.resize(800, 400)
 
         # Start SignalBridge loop, connecting server to Qt window
@@ -411,9 +428,9 @@ class MonitorProgram(ServerMixin, MainProgram):
                 camera_frame=True,
                 face_result=True,
                 pose_result=True,
-                ),
+            ),
             video_addr=video_addr,
-            )
+        )
 
         if out_path:
             server_mgr.start_record(out_path=out_path)
@@ -423,6 +440,6 @@ class MonitorProgram(ServerMixin, MainProgram):
 
 
 def main():
-    mp.set_start_method('spawn')
+    mp.set_start_method("spawn")
     prog = MonitorProgram()
     sys.exit(prog())

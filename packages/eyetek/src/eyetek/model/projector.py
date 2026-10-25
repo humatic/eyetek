@@ -3,7 +3,6 @@ import torch.nn as nn
 
 
 class BetterSoftPlus(nn.Softplus):
-
     def __init__(self, yint=0.5, beta=1.0, threshold=20.0):
         super().__init__(beta=beta, threshold=threshold)
         self.scale = float(np.log(2) / beta / yint)
@@ -13,7 +12,6 @@ class BetterSoftPlus(nn.Softplus):
 
 
 class ScreenProjector:
-
     def __init__(self):
 
         # Custom softplus for avoiding division-by-zero during ray tracing

@@ -8,19 +8,18 @@ from eyetek.common.shared_mem import SHM_NAME_MAX_LEN
 
 CAMERA_UID_BYTES = 8
 
-CAMERA_FMT = '%is' % CAMERA_UID_BYTES
-SHM_NAME_FMT = '%ip' % (SHM_NAME_MAX_LEN + 1)
+CAMERA_FMT = "%is" % CAMERA_UID_BYTES
+SHM_NAME_FMT = "%ip" % (SHM_NAME_MAX_LEN + 1)
 
 
 def concat_formats(*args):
-    args = [getattr(x, 'PACK_FORMAT', x) for x in args]
+    args = [getattr(x, "PACK_FORMAT", x) for x in args]
     assert all(isinstance(x, str) for x in args)
-    fmt = '>' + ''.join([x.lstrip('@=<>!') for x in args])
+    fmt = ">" + "".join([x.lstrip("@=<>!") for x in args])
     return fmt
 
 
 class BaseMessage:
-
     PACK_FORMAT = None  # subclass must overwrite
 
     def __iter__(self):
@@ -50,7 +49,6 @@ class BaseMessage:
 
 @dataclass
 class CameraFrameHeader(BaseMessage):
-
     camera: str  # hex string
     timestamp: int
     shm_name: str
@@ -66,7 +64,7 @@ class CameraFrameHeader(BaseMessage):
     # rows (2)
     # columns (2)
     # channels (1)
-    PACK_FORMAT = '>%sQ%sIHHB' % (CAMERA_FMT, SHM_NAME_FMT)
+    PACK_FORMAT = ">%sQ%sIHHB" % (CAMERA_FMT, SHM_NAME_FMT)
 
     def get_pack_args(self):
         return (
@@ -77,19 +75,18 @@ class CameraFrameHeader(BaseMessage):
             self.rows,
             self.columns,
             self.channels,
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):
         args = list(cls._unpack(buf))
-        args[0] = args[0].hex()     # camera
+        args[0] = args[0].hex()  # camera
         args[2] = args[2].decode()  # shm_name
         return cls(*args)
 
 
 @dataclass
 class LandmarkResultHeader(BaseMessage):
-
     camera: str  # hex string
     timestamp: int
     shm_name: str
@@ -103,19 +100,19 @@ class LandmarkResultHeader(BaseMessage):
     # buffer index (4)
     # size (4)
     # result type (1)
-    PACK_FORMAT = '>%sQ%sIIB' % (CAMERA_FMT, SHM_NAME_FMT)
+    PACK_FORMAT = ">%sQ%sIIB" % (CAMERA_FMT, SHM_NAME_FMT)
 
     RESULT_TYPE_FACE = 1
     RESULT_TYPE_POSE = 2
     RESULT_TYPE_LABELS = {
-        RESULT_TYPE_FACE: 'face',
-        RESULT_TYPE_POSE: 'pose',
-        }
+        RESULT_TYPE_FACE: "face",
+        RESULT_TYPE_POSE: "pose",
+    }
 
     ARRAY_NAMES = {
-        RESULT_TYPE_FACE: ['landmarks', 'blendshapes', 'transforms'],
-        RESULT_TYPE_POSE: ['landmarks', 'world_landmarks'],
-        }
+        RESULT_TYPE_FACE: ["landmarks", "blendshapes", "transforms"],
+        RESULT_TYPE_POSE: ["landmarks", "world_landmarks"],
+    }
 
     def get_pack_args(self):
         return (
@@ -125,12 +122,12 @@ class LandmarkResultHeader(BaseMessage):
             self.buf_idx,
             self.size,
             self.result_type,
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):
         args = list(cls._unpack(buf))
-        args[0] = args[0].hex()     # camera
+        args[0] = args[0].hex()  # camera
         args[2] = args[2].decode()  # shm_name
         return cls(*args)
 
@@ -153,13 +150,12 @@ class LandmarkResultHeader(BaseMessage):
 
 @dataclass
 class RawPositionPart(BaseMessage):
-
     screen: tuple[float, float]
     pos: tuple[float, float, float]
     ori: tuple[float, float, float]
     rel_ori: tuple[float, float, float]
 
-    PACK_FORMAT = '>fffffffffff'
+    PACK_FORMAT = ">fffffffffff"
 
     _COUNT = 11
 
@@ -169,7 +165,7 @@ class RawPositionPart(BaseMessage):
             *self.pos,
             *self.ori,
             *self.rel_ori,
-            )
+        )
         assert len(args) == self._COUNT
         return args
 
@@ -183,12 +179,11 @@ class RawPositionPart(BaseMessage):
             args[2:5],
             args[5:8],
             args[8:],
-            )
+        )
 
 
 @dataclass
 class RawPosition(BaseMessage):
-
     camera: str  # hex string
     timestamp: int
     eye_l: RawPositionPart
@@ -197,11 +192,11 @@ class RawPosition(BaseMessage):
 
     PACK_FORMAT = concat_formats(
         CAMERA_FMT,
-        'Q',  # timestamp (8)
+        "Q",  # timestamp (8)
         RawPositionPart,
         RawPositionPart,
         RawPositionPart,
-        )
+    )
 
     def get_pack_args(self):
         assert isinstance(self.eye_l, RawPositionPart)
@@ -213,7 +208,7 @@ class RawPosition(BaseMessage):
             *self.eye_l.get_pack_args(),
             *self.eye_r.get_pack_args(),
             *self.head.get_pack_args(),
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):
@@ -225,13 +220,12 @@ class RawPosition(BaseMessage):
             RawPositionPart.unpack(args[2:13]),
             RawPositionPart.unpack(args[13:24]),
             RawPositionPart.unpack(args[24:]),
-            ]
+        ]
         return cls(*parts)
 
 
 @dataclass
 class FilteredPosition(BaseMessage):
-
     timestamp: int
     eye_l_pos: tuple[float, float]
     eye_l_var: tuple[float, float]
@@ -242,7 +236,7 @@ class FilteredPosition(BaseMessage):
     mixed_pos: tuple[float, float]
     mixed_var: tuple[float, float]
 
-    PACK_FORMAT = '>Qffffffffffffffff'
+    PACK_FORMAT = ">Qffffffffffffffff"
 
     def get_pack_args(self):
         return (
@@ -255,7 +249,7 @@ class FilteredPosition(BaseMessage):
             *self.head_var,
             *self.mixed_pos,
             *self.mixed_var,
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):
@@ -270,24 +264,23 @@ class FilteredPosition(BaseMessage):
             args[11:13],
             args[13:15],
             args[15:],
-            )
+        )
 
 
 @dataclass
 class RawGesture(BaseMessage):
-
-    camera: str      # hex string
-    timestamp: int   # timestamp of underlying signal generation (e.g. camera)
-    type: int        # gesture type (see Gesture enum)
-    signal: float    # value in [0, 1]
-    variance: float  # estimated variance of signal 
+    camera: str  # hex string
+    timestamp: int  # timestamp of underlying signal generation (e.g. camera)
+    type: int  # gesture type (see Gesture enum)
+    signal: float  # value in [0, 1]
+    variance: float  # estimated variance of signal
 
     # camera (8)
     # timestamp (8)
     # type (1)
     # signal (4)
     # variance (4)
-    PACK_FORMAT = '>%sQBff' % CAMERA_FMT
+    PACK_FORMAT = ">%sQBff" % CAMERA_FMT
 
     def get_pack_args(self):
         return (
@@ -296,7 +289,7 @@ class RawGesture(BaseMessage):
             self.type,
             self.signal,
             self.variance,
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):
@@ -307,17 +300,15 @@ class RawGesture(BaseMessage):
 
 @dataclass
 class DiscreteGesture(BaseMessage):
-
     timestamp: int  # timestamp of underlying signal generation (e.g. camera)
-    type: int       # gesture type (see Gesture enum)
-    state: int      # gesture state (see GestureState enum)
+    type: int  # gesture type (see Gesture enum)
+    state: int  # gesture state (see GestureState enum)
 
-    PACK_FORMAT = '>QBB'
+    PACK_FORMAT = ">QBB"
 
 
 @dataclass
 class TargetEvent(BaseMessage):
-
     timestamp: int  # timestamp at original source of signal (e.g. UI)
     origin: tuple[float, float]  # as returned by `get_abs_origin`
     coord: tuple[float, float]
@@ -326,7 +317,7 @@ class TargetEvent(BaseMessage):
     # Note: Not including timestamp due to possibility of time discrepencies
     # between devices. Better for server to provide own timestamp upon receipt.
 
-    PACK_FORMAT = '>Qffffff'
+    PACK_FORMAT = ">Qffffff"
 
     def get_pack_args(self):
         return (
@@ -334,7 +325,7 @@ class TargetEvent(BaseMessage):
             *self.origin,
             *self.coord,
             *self.vel,
-            )
+        )
 
     @classmethod
     def unpack(cls, buf):

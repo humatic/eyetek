@@ -17,7 +17,7 @@ __all__ = [
     "get_record_dir",
     "get_gesture_dir",
     "get_gesture_model_paths",
-    ]
+]
 
 
 APP_NAME = "Eyetek"
@@ -32,7 +32,8 @@ def get_app_dir(app_name=None):
     if system == "Windows":
         # Get LOCALAPPDATA on Windows
         local_app_data = os.getenv(
-            "LOCALAPPDATA", expanduser("~\\AppData\\Local"))
+            "LOCALAPPDATA", expanduser("~\\AppData\\Local")
+        )
         app_dir = join(local_app_data, app_name)
 
     elif system == "Darwin":
@@ -42,7 +43,8 @@ def get_app_dir(app_name=None):
     else:
         # On Linux, use the XDG Base Directory standard
         xdg_data_home = os.getenv(
-            "XDG_DATA_HOME", expanduser("~/.local/share"))
+            "XDG_DATA_HOME", expanduser("~/.local/share")
+        )
         app_dir = join(xdg_data_home, app_name.lower())
 
     # Create the directory if it doesn't exist
@@ -76,12 +78,17 @@ def get_platform_info():
     info = platform.uname()._asdict()
     info["node_id"] = uuid.getnode()  # hardware address
     info["instance_uid"] = get_instance_uid()
-    name_args = list(filter(None, [
-        info["node"],
-        info["system"],
-        info["machine"],
-        "(%s)" % info["instance_uid"][:6],
-        ]))
+    name_args = list(
+        filter(
+            None,
+            [
+                info["node"],
+                info["system"],
+                info["machine"],
+                "(%s)" % info["instance_uid"][:6],
+            ],
+        )
+    )
     info["platform_name"] = " ".join(name_args)
     return info
 

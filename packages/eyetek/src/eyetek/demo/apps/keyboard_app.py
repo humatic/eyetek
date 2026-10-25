@@ -1,4 +1,4 @@
-import rich  # noqa: F401
+import rich
 import time
 
 from enum import Enum
@@ -6,17 +6,28 @@ from operator import itemgetter
 
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import (
-    QIcon, QBrush, QColor, QFont, QFontMetrics, QPainterPath, QPixmap)
+    QIcon,
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetrics,
+    QPainterPath,
+    QPixmap,
+)
 
 from eyetek.gestures import Gesture
 from ..assets import get_asset_path
 from .base_app import BaseApp
 from .common import CenteredTextMixin, GridMixin
 from .grid_app import (
-    get_gesture_label, SELECT_MODES_MAP, SELECT_MODES, IndexDwellTracker)
+    get_gesture_label,
+    SELECT_MODES_MAP,
+    SELECT_MODES,
+    IndexDwellTracker,
+)
 
 
-YELLOW = QColor.fromString('#FBC41C')
+YELLOW = QColor.fromString("#FBC41C")
 
 DEFAULT_GESTURES = [
     get_gesture_label(Gesture.PUCKER),
@@ -24,72 +35,72 @@ DEFAULT_GESTURES = [
     get_gesture_label(Gesture.SHOULDER_UP_RIGHT),
     get_gesture_label(Gesture.BLINK_EITHER),
     get_gesture_label(Gesture.HEAD_TILT_EITHER),
-    ]
+]
 
 
 GESTURE_ICONS = {
-    Gesture.BLINK_LEFT: 'gest-blink-left.png',
-    Gesture.BLINK_RIGHT: 'gest-blink-right.png',
-    Gesture.BLINK_BOTH: 'gest-blink-both.png',
-    Gesture.BLINK_EITHER: 'gest-blink-left.png',
-    Gesture.BROWS_DOWN: 'gest-brows-down.png',
-    Gesture.BROWS_UP: 'gest-brows-up.png',
-    Gesture.HEAD_TURN_LEFT: 'gest-head-tilt-left.png',  # TODO
-    Gesture.HEAD_TURN_RIGHT: 'gest-head-tilt-right.png',  # TODO
-    Gesture.HEAD_NOD_UP: 'gest-head-tilt-left.png',  # TODO
-    Gesture.HEAD_NOD_DOWN: 'gest-head-tilt-right.png',  # TODO
-    Gesture.HEAD_TILT_LEFT: 'gest-head-tilt-left.png',
-    Gesture.HEAD_TILT_RIGHT: 'gest-head-tilt-right.png',
-    Gesture.HEAD_TILT_EITHER: 'gest-head-tilt-right.png',
-    Gesture.PUCKER: 'gest-pucker.png',
-    Gesture.SHOULDER_UP_BOTH: 'gest-shoulder-up-both.png',
-    Gesture.SHOULDER_UP_LEFT: 'gest-shoulder-up-left.png',
-    Gesture.SHOULDER_UP_RIGHT: 'gest-shoulder-up-right.png',
-    Gesture.SMILE: 'gest-smile.png',
-    Gesture.SMIRK_LEFT: 'gest-smirk-left.png',
-    Gesture.SMIRK_RIGHT: 'gest-smirk-right.png',
-    }
+    Gesture.BLINK_LEFT: "gest-blink-left.png",
+    Gesture.BLINK_RIGHT: "gest-blink-right.png",
+    Gesture.BLINK_BOTH: "gest-blink-both.png",
+    Gesture.BLINK_EITHER: "gest-blink-left.png",
+    Gesture.BROWS_DOWN: "gest-brows-down.png",
+    Gesture.BROWS_UP: "gest-brows-up.png",
+    Gesture.HEAD_TURN_LEFT: "gest-head-tilt-left.png",  # TODO
+    Gesture.HEAD_TURN_RIGHT: "gest-head-tilt-right.png",  # TODO
+    Gesture.HEAD_NOD_UP: "gest-head-tilt-left.png",  # TODO
+    Gesture.HEAD_NOD_DOWN: "gest-head-tilt-right.png",  # TODO
+    Gesture.HEAD_TILT_LEFT: "gest-head-tilt-left.png",
+    Gesture.HEAD_TILT_RIGHT: "gest-head-tilt-right.png",
+    Gesture.HEAD_TILT_EITHER: "gest-head-tilt-right.png",
+    Gesture.PUCKER: "gest-pucker.png",
+    Gesture.SHOULDER_UP_BOTH: "gest-shoulder-up-both.png",
+    Gesture.SHOULDER_UP_LEFT: "gest-shoulder-up-left.png",
+    Gesture.SHOULDER_UP_RIGHT: "gest-shoulder-up-right.png",
+    Gesture.SMILE: "gest-smile.png",
+    Gesture.SMIRK_LEFT: "gest-smirk-left.png",
+    Gesture.SMIRK_RIGHT: "gest-smirk-right.png",
+}
 assert set(Gesture) == set(GESTURE_ICONS.keys())
 
 
 LETTER_GROUPS = [
-    'AEIOU',  # vowels
-    'BFMPV',  # soft consonants
-    'CSZXQ',  # sibilants
-    'DGKTY',  # hard consonants
-    'HLNRW',  # nasal consonants
-    'J',      # left over
-    ]
+    "AEIOU",  # vowels
+    "BFMPV",  # soft consonants
+    "CSZXQ",  # sibilants
+    "DGKTY",  # hard consonants
+    "HLNRW",  # nasal consonants
+    "J",  # left over
+]
 
 
 LETTER_FREQS = [
-    ('E', 11.16),
-    ('A', 8.49),
-    ('R', 7.58),
-    ('I', 7.54),
-    ('O', 7.16),
-    ('T', 6.95),
-    ('N', 6.65),
-    ('S', 5.73),
-    ('L', 5.48),
-    ('C', 4.53),
-    ('U', 3.63),
-    ('D', 3.38),
-    ('P', 3.16),
-    ('M', 3.01),
-    ('H', 3.00),
-    ('G', 2.47),
-    ('B', 2.07),
-    ('F', 1.81),
-    ('Y', 1.77),
-    ('W', 1.28),
-    ('K', 1.10),
-    ('V', 1.00),
-    ('X', 0.29),
-    ('Z', 0.27),
-    ('J', 0.19),
-    ('Q', 0.19),
-    ]
+    ("E", 11.16),
+    ("A", 8.49),
+    ("R", 7.58),
+    ("I", 7.54),
+    ("O", 7.16),
+    ("T", 6.95),
+    ("N", 6.65),
+    ("S", 5.73),
+    ("L", 5.48),
+    ("C", 4.53),
+    ("U", 3.63),
+    ("D", 3.38),
+    ("P", 3.16),
+    ("M", 3.01),
+    ("H", 3.00),
+    ("G", 2.47),
+    ("B", 2.07),
+    ("F", 1.81),
+    ("Y", 1.77),
+    ("W", 1.28),
+    ("K", 1.10),
+    ("V", 1.00),
+    ("X", 0.29),
+    ("Z", 0.27),
+    ("J", 0.19),
+    ("Q", 0.19),
+]
 
 
 DEFAULT_LETTER_PERM = [4, 1, 0, 2, 3]
@@ -113,14 +124,14 @@ def build_letter_groups(perm=None, transpose=True, lower=True):
 
     groups = [[(c, char_to_freq[c]) for c in g] for g in LETTER_GROUPS]
     groups = [sorted(g, reverse=True, key=itemgetter(1)) for g in groups]
-    groups = [(''.join(c for c, f in g), sum(f for c, f in g)) for g in groups]
+    groups = [("".join(c for c, f in g), sum(f for c, f in g)) for g in groups]
     groups = sorted(groups, reverse=True, key=itemgetter(1))
     groups = [x[0] for x in groups]
 
     if transpose:
-        groups = list(''.join(tup) for tup in zip(*groups[:5])) + [groups[5]]
+        groups = list("".join(tup) for tup in zip(*groups[:5])) + [groups[5]]
     if perm:
-        groups = [''.join([g[i] for i in perm if i < len(g)]) for g in groups]
+        groups = ["".join([g[i] for i in perm if i < len(g)]) for g in groups]
     if lower:
         groups = [g.lower() for g in groups]
 
@@ -131,7 +142,7 @@ def validate_gestures(gestures):
     # if len(gestures) != 5:
     #     raise ValueError('Exactly 5 gestures required')
     if not all(isinstance(g, Gesture) for g in gestures):
-        raise TypeError('Invalid gesture types')
+        raise TypeError("Invalid gesture types")
 
     # Force to length 5 if not already
     len_ = 5
@@ -150,7 +161,8 @@ def validate_gestures(gestures):
     # Smart sort into locations
     T, L, M, R, B = 0, 1, 2, 3, 4
     arr = 5 * [None]
-    def insert(i, g):  # noqa: E306
+
+    def insert(i, g):
         if arr[i]:
             return False
         if g in arr:
@@ -161,18 +173,18 @@ def validate_gestures(gestures):
 
     for g in gestures:
         name = g.name
-        if name.endswith('_UP'):
+        if name.endswith("_UP"):
             if insert(T, g):
                 continue
-        elif name.endswith('_DOWN'):
+        elif name.endswith("_DOWN"):
             if insert(B, g):
                 continue
-        elif name.endswith('_LEFT'):
+        elif name.endswith("_LEFT"):
             if insert(L, g):
                 continue
             if insert(T, g):
                 continue
-        elif name.endswith('_RIGHT'):
+        elif name.endswith("_RIGHT"):
             if insert(R, g):
                 continue
             if insert(B, g):
@@ -212,7 +224,6 @@ def replace_pixmap_color(pixmap, new_color):
 
 
 class KeyboardAction(Enum):
-
     TYPE = 1
     SPACE = 2
     BACKSPACE = 3
@@ -221,11 +232,11 @@ class KeyboardAction(Enum):
 
 
 KEYBOARD_ACTION_ICONS = {
-    KeyboardAction.BACKSPACE: 'keyboard-delete.png',
-    KeyboardAction.ENTER: 'keyboard-return.png',
-    KeyboardAction.SHIFT: 'keyboard-shift.png',
-    KeyboardAction.SPACE: 'keyboard-space.png',
-    }
+    KeyboardAction.BACKSPACE: "keyboard-delete.png",
+    KeyboardAction.ENTER: "keyboard-return.png",
+    KeyboardAction.SHIFT: "keyboard-shift.png",
+    KeyboardAction.SPACE: "keyboard-space.png",
+}
 
 
 def get_keyboard_action_icon(action):
@@ -244,15 +255,15 @@ def keyboard_action_callback(action, content, context):
     if action == KeyboardAction.TYPE:
         print(f'"{content}" selected')
     else:
-        print(f'{action.name} selected')
+        print(f"{action.name} selected")
 
-    text_display = context['text_display']
+    text_display = context["text_display"]
 
     if action == KeyboardAction.TYPE:
         text_display.append_text(content)
 
     elif action == KeyboardAction.SPACE:
-        text_display.append_text(' ')
+        text_display.append_text(" ")
 
     elif action == KeyboardAction.BACKSPACE:
         text_display.delete_char()
@@ -261,15 +272,14 @@ def keyboard_action_callback(action, content, context):
         text_display.clear_text()
 
     if action == KeyboardAction.SHIFT:
-        context['shift'] = not context['shift']
+        context["shift"] = not context["shift"]
     else:
-        context['shift'] = text_display.is_empty()
+        context["shift"] = text_display.is_empty()
 
     # rich.print(context)
 
 
 class TextRenderer:
-
     def __init__(self, font_size=24):
         self.font = QFont()
         self.font.setPointSize(font_size)
@@ -286,32 +296,33 @@ class TextRenderer:
 
 
 class TextDisplay:
-
     render_text = TextRenderer(font_size=24)
 
     def __init__(self, height, pad=24):
         self.height = height
         self.pad = pad
 
-        self.fill_color = QColor.fromString('#050505')
-        self.border_color = QColor.fromString('#313335')
-        self.text_color = QColor.fromString('#757575')
+        self.fill_color = QColor.fromString("#050505")
+        self.border_color = QColor.fromString("#313335")
+        self.text_color = QColor.fromString("#757575")
 
         self._text = None
 
     def get_text(self):
         return (
-            'Look at a letter and perform its assigned gesture to start typing'
-            if self._text is None else self._text)
+            "Look at a letter and perform its assigned gesture to start typing"
+            if self._text is None
+            else self._text
+        )
 
     def set_text(self, text):
         self._text = text
 
     def append_text(self, text):
-        self._text = (self._text or '') + text
+        self._text = (self._text or "") + text
 
     def clear_text(self):
-        self._text = ''
+        self._text = ""
 
     def delete_char(self):
         if self._text:
@@ -338,29 +349,28 @@ class TextDisplay:
 
 
 class KeyboardButton:
-
     # Inactive
-    DEFAULT_FILL_COLOR = QColor.fromString('#050505')
-    DEFAULT_BORDER_COLOR = QColor.fromString('#494C50')
-    DEFAULT_TEXT_COLOR = QColor.fromString('#9199A1')
+    DEFAULT_FILL_COLOR = QColor.fromString("#050505")
+    DEFAULT_BORDER_COLOR = QColor.fromString("#494C50")
+    DEFAULT_TEXT_COLOR = QColor.fromString("#9199A1")
 
     # Active/ hover
-    ACTIVE_FILL_COLOR = QColor.fromString('#252627')
-    ACTIVE_BORDER_COLOR = QColor.fromString('#494C50')
-    ACTIVE_TEXT_COLOR = QColor.fromString('#FFFFFF')
+    ACTIVE_FILL_COLOR = QColor.fromString("#252627")
+    ACTIVE_BORDER_COLOR = QColor.fromString("#494C50")
+    ACTIVE_TEXT_COLOR = QColor.fromString("#FFFFFF")
 
     render_text = TextRenderer(font_size=24)
 
     select_effect_dur = 1.2
 
     def __init__(
-            self,
-            center,
-            radius,
-            content=None,
-            gesture=None,
-            callback=None,
-            ):
+        self,
+        center,
+        radius,
+        content=None,
+        gesture=None,
+        callback=None,
+    ):
         assert isinstance(center, QPointF)
 
         if isinstance(gesture, str):
@@ -435,7 +445,8 @@ class KeyboardButton:
                 pixmap = p2 if self.is_selected() else p1
                 offset = QPointF(0, 18)
                 painter.drawPixmap(
-                    self.center - pixmap.rect().center() + offset, pixmap)
+                    self.center - pixmap.rect().center() + offset, pixmap
+                )
                 self.render_label(painter, self.center - offset)
             else:
                 self.render_label(painter, self.center)
@@ -456,21 +467,20 @@ class KeyboardButton:
 
 
 class KeyboardButtonCluster:
-
     # Inactive
-    DEFAULT_FILL_COLOR = QColor.fromString('#313335')
-    DEFAULT_BORDER_COLOR = QColor.fromString('#050505')
+    DEFAULT_FILL_COLOR = QColor.fromString("#313335")
+    DEFAULT_BORDER_COLOR = QColor.fromString("#050505")
 
     # Active/ hover
-    ACTIVE_FILL_COLOR = QColor.fromString('#050505')
+    ACTIVE_FILL_COLOR = QColor.fromString("#050505")
     ACTIVE_BORDER_COLOR = YELLOW
 
     # Dimensions
     RADIUS = 64
     PAD = 8
     MARGIN = 24
-    OFFSET = 2*RADIUS + PAD
-    SIZE = 6*RADIUS + 4*PAD + 2*MARGIN
+    OFFSET = 2 * RADIUS + PAD
+    SIZE = 6 * RADIUS + 4 * PAD + 2 * MARGIN
 
     def __init__(self, content, gestures=None, action_callback=None):
 
@@ -478,11 +488,11 @@ class KeyboardButtonCluster:
             # Convert to array
             content = list(content)
         if not isinstance(content, (list, tuple)):
-            raise TypeError('String, list, or tuple expected')
+            raise TypeError("String, list, or tuple expected")
         if len(content) != 5:
-            raise ValueError('5 content items expected')
+            raise ValueError("5 content items expected")
         if gestures and len(gestures) != 5:
-            raise ValueError('5 gestures expected')
+            raise ValueError("5 gestures expected")
 
         button_locs = [
             QPointF(0, -self.OFFSET),
@@ -490,16 +500,17 @@ class KeyboardButtonCluster:
             QPointF(0, 0),
             QPointF(self.OFFSET, 0),
             QPointF(0, self.OFFSET),
-            ]
+        ]
         self.buttons = [
             KeyboardButton(
-                loc, self.RADIUS,
+                loc,
+                self.RADIUS,
                 content=c,
                 gesture=g,
                 callback=action_callback,
-                )
+            )
             for loc, c, g in zip(button_locs, content, gestures)
-            ]
+        ]
 
         self._active = False
         self.path = self._build_path()
@@ -522,9 +533,9 @@ class KeyboardButtonCluster:
 
         o = self.OFFSET
         r = self.RADIUS
-        r2 = 2*r
+        r2 = 2 * r
         rp = self.RADIUS + self.PAD
-        rp2 = 2*rp
+        rp2 = 2 * rp
 
         rects = [
             QRectF(0, 0, rp2, rp2),
@@ -535,7 +546,7 @@ class KeyboardButtonCluster:
             QRectF(0, 0, r2, r2),
             QRectF(0, 0, rp2, rp2),
             QRectF(0, 0, r2, r2),
-            ]
+        ]
 
         rects[0].moveCenter(QPointF(o, 0))
         rects[1].moveCenter(QPointF(o, -o))
@@ -582,22 +593,17 @@ class KeyboardButtonCluster:
 
 
 class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
-
     GESTURES = SELECT_MODES
     DEFAULT_GESTURES = DEFAULT_GESTURES
     GESTURE_LABEL_MAP = SELECT_MODES_MAP
 
     def __init__(
-            self,
-            *args,
-            gestures=DEFAULT_GESTURES,
-            save_video=False,
-            **kwargs
-            ):
+        self, *args, gestures=DEFAULT_GESTURES, save_video=False, **kwargs
+    ):
         kwargs.update(
             rows=2,
             cols=3,
-            )
+        )
         super().__init__(*args, **kwargs)
         self.gestures = validate_gestures(gestures)
 
@@ -607,13 +613,13 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
 
         self._last_signal = None
 
-        self.bkgd_color = QColor.fromString('#19191A')
+        self.bkgd_color = QColor.fromString("#19191A")
         self.text_display = TextDisplay(160)
 
         self.context = dict(
             text_display=self.text_display,
             shift=True,
-            )
+        )
 
         def action_callback(*args):
             return keyboard_action_callback(*args, self.context)
@@ -621,23 +627,26 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         cluster_kwargs = dict(
             gestures=self.gestures,
             action_callback=action_callback,
-            )
+        )
 
         letter_groups = build_letter_groups()
         self.clusters = [
             KeyboardButtonCluster(letter_groups[4], **cluster_kwargs),
             KeyboardButtonCluster(letter_groups[3], **cluster_kwargs),
-            KeyboardButtonCluster([
-                letter_groups[5],
-                KeyboardAction.SHIFT,
-                KeyboardAction.SPACE,
-                KeyboardAction.ENTER,
-                KeyboardAction.BACKSPACE,
-                ], **cluster_kwargs),
+            KeyboardButtonCluster(
+                [
+                    letter_groups[5],
+                    KeyboardAction.SHIFT,
+                    KeyboardAction.SPACE,
+                    KeyboardAction.ENTER,
+                    KeyboardAction.BACKSPACE,
+                ],
+                **cluster_kwargs,
+            ),
             KeyboardButtonCluster(letter_groups[1], **cluster_kwargs),
             KeyboardButtonCluster(letter_groups[0], **cluster_kwargs),
             KeyboardButtonCluster(letter_groups[2], **cluster_kwargs),
-            ]
+        ]
 
         self.cluster_map = {}
         k = 0
@@ -649,12 +658,9 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
     def try_select(self, gestures):
 
         for msg in gestures:
-
             g = Gesture(msg.type)
             if g in self.gestures:
-
                 if msg != self._last_signal and msg.state == 1:
-
                     # Brand new signal; return true
                     self._last_signal = msg
                     return g
@@ -669,7 +675,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
 
         # Wait for camera and detector to come online
         if not self.camera_ready:
-            self.render_acquiring_camera(widget, painter, color='white')
+            self.render_acquiring_camera(widget, painter, color="white")
             return
 
         # Get latest cursor and gesture predictions
@@ -677,7 +683,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         curs_pos = self.pred_to_curs(pred, widget)
         if curs_pos is None:
             return
-        gestures = pred.get('gest', [])
+        gestures = pred.get("gest", [])
 
         # Track start time
         if not self._start_time:
@@ -694,7 +700,8 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         # Clamp cursor to region
         margin = max(W, H) / 2
         curs_pos, curs_ok = self.pred_to_curs.clamp_to_region(
-            curs_pos, (0, 0, W, H), margin=margin)
+            curs_pos, (0, 0, W, H), margin=margin
+        )
 
         # Text area
         self.text_display.render(widget, painter)
@@ -707,7 +714,6 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         dwell_idx = None
         active_gest = None
         if curs_ok:
-
             # Get grid index where cursor is pointing
             curs_idx = self.get_grid_index(xrel, yrel)
 
@@ -717,7 +723,6 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
             # Test for a gesture selection
             active_gest = self.try_select(gestures) if gestures else None
             if active_gest:
-
                 # Given that the gesture can throw off the current tracking
                 # position, it's better to track recent positions and look
                 # for an index that had the most dwell time.
@@ -727,7 +732,7 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
         active_idx = dwell_idx or curs_idx
         for idx, clus in self.cluster_map.items():
             clus.set_active(active_idx == idx)
-            clus.set_uppercase(self.context['shift'])
+            clus.set_uppercase(self.context["shift"])
             if active_gest and dwell_idx and dwell_idx == idx:
                 clus.select(active_gest)
 
@@ -740,11 +745,11 @@ class KeyboardApp(CenteredTextMixin, GridMixin, BaseApp):
             y = self.grid.centers_y[iy]
             painter.save()
             painter.scale(scale, scale)
-            painter.translate(x*W/scale, y*H/scale)
+            painter.translate(x * W / scale, y * H / scale)
             clus.render(painter)
             painter.restore()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     groups = build_letter_groups()
     rich.print(groups)

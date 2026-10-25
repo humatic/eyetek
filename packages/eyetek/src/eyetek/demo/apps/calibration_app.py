@@ -17,12 +17,12 @@ from eyetek.dwell import (
     DEFAULT_EWMA_ALPHA,
     DWELL_PRESETS,
     DWELL_PRESETS_DEFAULT_INDEX,
-    )
+)
 from eyetek.gestures import (
     Gesture,
     RECORDABLE_GESTURES,
     train_camera_model,
-    )
+)
 from eyetek.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
@@ -54,7 +54,7 @@ GESTURE_MODE_MAP = {
     Gesture.SMILE: "up",
     Gesture.SMIRK_LEFT: "left",
     Gesture.SMIRK_RIGHT: "right",
-    }
+}
 
 GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in RECORDABLE_GESTURES}
 GESTURE_LABELS = sorted(GESTURE_LABEL_MAP.keys())
@@ -62,7 +62,6 @@ DEFAULT_GESTURE = get_gesture_label(Gesture.PUCKER)
 
 
 class DwellCalibrationApp(BaseRecordingApp):
-
     DEFAULT_DWELL_TIME = DEFAULT_DWELL_TIME
     DEFAULT_ACT_THRESH = DEFAULT_ACT_THRESH
     DEFAULT_WINDOW_DUR = DEFAULT_WINDOW_DUR
@@ -77,23 +76,23 @@ class DwellCalibrationApp(BaseRecordingApp):
     DEFAULT_REPEAT = 1
 
     def __init__(
-            self,
-            *args,
-            dwell_time=DEFAULT_DWELL_TIME,
-            act_thresh=DEFAULT_ACT_THRESH,
-            window_dur=DEFAULT_WINDOW_DUR,
-            vel_scale_0=DEFAULT_VEL_SCALE_0,
-            vel_scale_1=DEFAULT_VEL_SCALE_1,
-            ewma_alpha=DEFAULT_EWMA_ALPHA,
-            reset_time=DEFAULT_RESET_TIME,
-            repeat=DEFAULT_REPEAT,
-            **kwargs
-            ):
+        self,
+        *args,
+        dwell_time=DEFAULT_DWELL_TIME,
+        act_thresh=DEFAULT_ACT_THRESH,
+        window_dur=DEFAULT_WINDOW_DUR,
+        vel_scale_0=DEFAULT_VEL_SCALE_0,
+        vel_scale_1=DEFAULT_VEL_SCALE_1,
+        ewma_alpha=DEFAULT_EWMA_ALPHA,
+        reset_time=DEFAULT_RESET_TIME,
+        repeat=DEFAULT_REPEAT,
+        **kwargs,
+    ):
 
         # For dwell calibration, we need the base model to perform some of the
         # initial number crunching.
-        rich.print('[green]Loading base model[/green]')
-        kwargs['model_path'] = get_base_model_path()
+        rich.print("[green]Loading base model[/green]")
+        kwargs["model_path"] = get_base_model_path()
 
         # Set dwell parameters
         dwell_kwargs = dict(
@@ -103,15 +102,15 @@ class DwellCalibrationApp(BaseRecordingApp):
             vel_scale_0=vel_scale_0,
             vel_scale_1=vel_scale_1,
             ewma_alpha=ewma_alpha,
-            )
-        rich.print('Dwell kwargs:', dwell_kwargs)
-        kwargs['dwell_kwargs'] = dwell_kwargs
+        )
+        rich.print("Dwell kwargs:", dwell_kwargs)
+        kwargs["dwell_kwargs"] = dwell_kwargs
 
         # Ignore head position data when filtering for dwell events
-        kwargs['track_mode'] = TRACK_MODE_EYES
+        kwargs["track_mode"] = TRACK_MODE_EYES
 
         # Disable smoothing during inferencing
-        kwargs['smoothing'] = False
+        kwargs["smoothing"] = False
 
         # Disable inferencing of existing gesture models
         kwargs["enable_gestures"] = False
@@ -127,14 +126,17 @@ class DwellCalibrationApp(BaseRecordingApp):
         self.settings_dict.update(
             repeat=self.repeat,
             **dwell_kwargs,
-            )
+        )
 
-        self.targets = np.array([
-            [0, 0],
-            [1, 0],
-            [0, 1],
-            [1, 1],
-            ], dtype=float)
+        self.targets = np.array(
+            [
+                [0, 0],
+                [1, 0],
+                [0, 1],
+                [1, 1],
+            ],
+            dtype=float,
+        )
         self.targ_id = 0
 
         self.dwell_grace = 0
@@ -181,8 +183,8 @@ class DwellCalibrationApp(BaseRecordingApp):
         W, H = widget.width(), widget.height()
 
         r = self.target_artist.outer_r
-        x = max(r+10, min(W-r-10, W*loc[0]))
-        y = max(r+10, min(H-r-10, H*loc[1]))
+        x = max(r + 10, min(W - r - 10, W * loc[0]))
+        y = max(r + 10, min(H - r - 10, H * loc[1]))
         loc = (x, y)
         scale = 1
         should_move_target = False
@@ -222,7 +224,7 @@ class DwellCalibrationApp(BaseRecordingApp):
         # Wait for recorder to finish
         self.wait_until_recorder_done()
 
-        rich.print('[bold]Starting finetuner[/bold]')
+        rich.print("[bold]Starting finetuner[/bold]")
 
         # Open a file dialog
         out_path = self.get_record_path()
@@ -248,16 +250,15 @@ class DwellCalibrationApp(BaseRecordingApp):
                 window_dur=self.dwell_time,
                 # err_thresh=None,
                 # err_quant=0.7,
-                ),
+            ),
             camera_uids=[cam.camera_uid for cam in self._cameras],
             prog_queue=prog_queue,
-            )
-        rich.print('[bold]Calibration settings:[/bold]', kwargs)
+        )
+        rich.print("[bold]Calibration settings:[/bold]", kwargs)
         self.bridge.start_calibrate.emit(kwargs, [])
 
 
 class GestureCalibrationApp(GestureRecordingApp):
-
     DEFAULT_PAUSE_DUR = 2
     DEFAULT_GEST_DUR = 1
 
@@ -279,7 +280,7 @@ class GestureCalibrationApp(GestureRecordingApp):
 
         self.settings_dict.update(
             gesture_type=self.gesture_type.name,
-            )
+        )
 
     def finalize(self):
 
@@ -321,7 +322,7 @@ class GestureCalibrationApp(GestureRecordingApp):
                 gesture_dir=gesture_dir,
                 progress=progress,
                 verbose=False,
-                ),
+            ),
             daemon=True,
-            )
+        )
         th.start()

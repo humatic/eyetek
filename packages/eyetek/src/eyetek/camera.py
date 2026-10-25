@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import numpy as np
+
 # import rich
 import time
 
@@ -18,7 +19,7 @@ from eyetek.common import (
     ZmqProcMethod,
     get_now_ms,
     get_platform_info,
-    )
+)
 from .addresses import get_event_sink_addr
 from .event_proxy import CAMERA_FRAME_EVENT
 from .messages import CAMERA_UID_BYTES, CameraFrameHeader
@@ -34,25 +35,28 @@ logger = logging.getLogger(__name__)
 # as possible. Let's aim to support 1-2 seconds worth of 3-channel frames.
 # Note that OpenCV's default frame size is 640x480, even if the webcam
 # supports higher resolutions.
-DEFAULT_CAMERA_BUFFER_SIZE = 100*640*480*3  # bytes
+DEFAULT_CAMERA_BUFFER_SIZE = 100 * 640 * 480 * 3  # bytes
 
 
-CameraInfo = namedtuple('CameraInfo', [
-    'index',          # Camera index for the selected backend
-    'name',           # Human-readable device name
-    'backend_code',   # OpenCV backend code
-    'backend_name',   # OpenCV backend name
-    'path',           # Device path (macOS: uniqueID)
-    'vid',            # USB Vendor ID (if available)
-    'pid',            # USB Product ID (if available)
-    'platform_name',  # Human-readable name of underlying system
-    'camera_uid',     # Unique, platform-specific identifier for camera
-    ])
+CameraInfo = namedtuple(
+    "CameraInfo",
+    [
+        "index",  # Camera index for the selected backend
+        "name",  # Human-readable device name
+        "backend_code",  # OpenCV backend code
+        "backend_name",  # OpenCV backend name
+        "path",  # Device path (macOS: uniqueID)
+        "vid",  # USB Vendor ID (if available)
+        "pid",  # USB Product ID (if available)
+        "platform_name",  # Human-readable name of underlying system
+        "camera_uid",  # Unique, platform-specific identifier for camera
+    ],
+)
 
 
 def _create_uid_hash(**kwargs):
-    args = sorted([f'{k}={v or ''}' for k, v in kwargs.items()])
-    s = ';'.join(args)
+    args = sorted([f"{k}={v or ''}" for k, v in kwargs.items()])
+    s = ";".join(args)
     # logger.debug('_create_uid_hash: %s', s)
     bytes_ = hashlib.sha256(s.encode()).digest()
     return bytes_
@@ -65,7 +69,7 @@ def create_camera_uid(**kwargs):
 
     # Truncate hash and convert to hex string
     camera_uid = camera_uid[:CAMERA_UID_BYTES].hex()
-    assert len(camera_uid) == 2*CAMERA_UID_BYTES
+    assert len(camera_uid) == 2 * CAMERA_UID_BYTES
 
     return camera_uid
 
@@ -88,8 +92,8 @@ def get_camera_uid(cv_cam_info, platform_info):
         vid=cv_cam_info.vid,  # could be None
         pid=cv_cam_info.pid,  # could be None
         path=cv_cam_info.path,  # needed when vid==pid (e.g. Arducam)
-        instance_uid=platform_info['instance_uid'],
-        )
+        instance_uid=platform_info["instance_uid"],
+    )
 
     return camera_uid
 
@@ -97,28 +101,30 @@ def get_camera_uid(cv_cam_info, platform_info):
 def list_opencv_cameras(log=False, filter_dups=True):
 
     debug = logger.debug if log else lambda *args: None
-    debug('Scanning for available cameras')
+    debug("Scanning for available cameras")
 
     # Get available platform info
     platform_info = get_platform_info()
-    platform_name = platform_info['platform_name']
+    platform_name = platform_info["platform_name"]
 
     # Enumerating by backend results in cleaner indices
     cameras = []
     for i in cv_enum_cams.supported_backends:
         for info in cv_enum_cams.enumerate_cameras(i):
             camera_uid = get_camera_uid(info, platform_info)
-            cameras.append(CameraInfo(
-                index=info.index,
-                name=info.name,
-                backend_code=info.backend,
-                backend_name=getBackendName(info.backend),
-                path=info.path,
-                vid=info.vid,
-                pid=info.pid,
-                platform_name=platform_name,
-                camera_uid=camera_uid,
-                ))
+            cameras.append(
+                CameraInfo(
+                    index=info.index,
+                    name=info.name,
+                    backend_code=info.backend,
+                    backend_name=getBackendName(info.backend),
+                    path=info.path,
+                    vid=info.vid,
+                    pid=info.pid,
+                    platform_name=platform_name,
+                    camera_uid=camera_uid,
+                )
+            )
 
     # Prefer V4L2 on Linux and MSMF on Windows (move them to beginning)
     preferred = {cv.CAP_V4L2, cv.CAP_MSMF}
@@ -126,19 +132,20 @@ def list_opencv_cameras(log=False, filter_dups=True):
 
     # Log all results
     for info in cameras:
-        debug('Available camera: %s', info)
+        debug("Available camera: %s", info)
 
     # Optionally filter out duplicates (leaving preferred backends)
     if filter_dups:
         seen = set()
-        def filter_(info):  # noqa: E306
+
+        def filter_(info):
 
             # TODO: on windows, the MSMF/DSHOW paths are not strict dups, but
             # there it should be possible to remove them. For now just remove
             # the DSHOW cameras.
             if info.backend_code == cv.CAP_DSHOW:
                 return False
-            if 'Surface Camera Rear' in info.name:
+            if "Surface Camera Rear" in info.name:
                 # TODO: another hack
                 return False
 
@@ -147,6 +154,7 @@ def list_opencv_cameras(log=False, filter_dups=True):
             else:
                 seen.add(info.path)
                 return True
+
         cameras = list(filter(filter_, cameras))
 
     return cameras
@@ -154,7 +162,7 @@ def list_opencv_cameras(log=False, filter_dups=True):
 
 def save_camera_list(path):
     cameras = [info._asdict() for info in list_opencv_cameras()]
-    with open(path, 'w') as f:
+    with open(path, "w") as f:
         json.dump(cameras, f, indent=2)
 
 
@@ -172,14 +180,14 @@ def find_camera(camera):
         elif isinstance(camera, int):
             if camera == c.index:
                 return c
-    raise ValueError(f'Camera not found: {camera}')
+    raise ValueError(f"Camera not found: {camera}")
 
 
 @contextmanager
 def open_camera(index, backend=cv.CAP_ANY):
     cap = cv.VideoCapture(index, backend)
     if not cap.isOpened():
-        raise RuntimeError('Cannot open camera')
+        raise RuntimeError("Cannot open camera")
     try:
         yield cap
     finally:
@@ -189,11 +197,10 @@ def open_camera(index, backend=cv.CAP_ANY):
 
 
 class ShmCameraBuffer(ShmRotatingBuffer):
-
     FRAME_DTYPE = np.uint8
 
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault('size', DEFAULT_CAMERA_BUFFER_SIZE)
+        kwargs.setdefault("size", DEFAULT_CAMERA_BUFFER_SIZE)
         super().__init__(*args, **kwargs)
 
     def add_frame(self, frame, timestamp):
@@ -209,7 +216,7 @@ class ShmCameraBuffer(ShmRotatingBuffer):
         data = self.get_data(i, size, timestamp)
         if data is None:
             # Return zeros if timestamps don't match
-            logger.warning('Timestamp verification failed')
+            logger.warning("Timestamp verification failed")
             return self._empty_frame(shape)
 
         # Wrap shared memory into ndarray
@@ -222,7 +229,6 @@ class ShmCameraBuffer(ShmRotatingBuffer):
 
 
 class CameraFrameServer(ShmCacheServer):
-
     SHM_BUFFER_CLASS = ShmCameraBuffer
 
     def get_frame(self, header, copy=False):
@@ -230,13 +236,9 @@ class CameraFrameServer(ShmCacheServer):
         # Unpack header
         if isinstance(header, bytes):
             header = CameraFrameHeader.unpack(header)
-        (camera,
-         timestamp,
-         shm_name,
-         buf_idx,
-         rows,
-         columns,
-         channels) = header
+        (camera, timestamp, shm_name, buf_idx, rows, columns, channels) = (
+            header
+        )
 
         # Get shared memory object
         shm = self.get_or_connect(shm_name)
@@ -252,7 +254,6 @@ class CameraFrameServer(ShmCacheServer):
 
 
 class CameraWorker(ZmqProcMethod):
-
     def __init__(self, *args, cam_info=None, **kwargs):
         super().__init__(*args, **kwargs)
         assert isinstance(cam_info, CameraInfo)
@@ -261,10 +262,10 @@ class CameraWorker(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         addr = get_event_sink_addr()
-        socket = zmq_mgr.connect('PUB', addr)
+        socket = zmq_mgr.connect("PUB", addr)
 
         with ShmCameraBuffer(create=True) as shm:
-            logger.debug('Created shared buffer for camera: %s', shm.name)
+            logger.debug("Created shared buffer for camera: %s", shm.name)
 
             # Get shared memory as a Numpy array
             cam_buf = shm.as_ndarray()
@@ -276,16 +277,15 @@ class CameraWorker(ZmqProcMethod):
             camera_uid = self.cam_info.camera_uid
 
             logger.debug(
-                'Connecting to camera %i (%s) with backend %i (%s) and UID %s',
+                "Connecting to camera %i (%s) with backend %i (%s) and UID %s",
                 cam_idx,
                 self.cam_info.name,
                 backend,
                 self.cam_info.backend_name,
                 self.cam_info.camera_uid,
-                )
+            )
             with open_camera(cam_idx, backend) as cap:
-
-                cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*'MJPG'))
+                cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*"MJPG"))
                 cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
                 cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
                 cap.set(cv.CAP_PROP_FPS, 30)  # note: fps may not be respected
@@ -293,20 +293,21 @@ class CameraWorker(ZmqProcMethod):
                 W = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
                 H = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
                 fps = int(cap.get(cv.CAP_PROP_FPS))  # note: might be wrong
-                logger.debug('Camera connected: %ix%i @ %sfps', W, H, fps)
+                logger.debug("Camera connected: %ix%i @ %sfps", W, H, fps)
 
                 prev_now = None
                 read_attempts = 0
                 ready_triggered = False
                 while self.keep_running():
-
                     # Capture frame-by-frame
                     ret, frame = cap.read()
                     if not ret:
                         # TODO: reconnect? signal to main process to restart?
                         logging.warning(
-                            'Could not grab frames from camera %i.%i',
-                            backend, cam_idx)
+                            "Could not grab frames from camera %i.%i",
+                            backend,
+                            cam_idx,
+                        )
                         read_attempts += 1
                         if read_attempts >= 3:
                             break
@@ -328,7 +329,7 @@ class CameraWorker(ZmqProcMethod):
                     # timestamp as a previous frame. This can cause problems
                     # downstream.
                     if now == prev_now:
-                        logger.warning('Duplicate camera frame timestamp')
+                        logger.warning("Duplicate camera frame timestamp")
                         continue
                     prev_now = now
 
@@ -337,7 +338,8 @@ class CameraWorker(ZmqProcMethod):
                         buf_idx = shm.add_frame(frame, now)
                     except AttributeError:
                         logger.error(
-                            'Failed to add camera frame to shared memory')
+                            "Failed to add camera frame to shared memory"
+                        )
                         continue
 
                     # Publish frame header to socket
@@ -349,5 +351,5 @@ class CameraWorker(ZmqProcMethod):
                         rows=rows,
                         columns=cols,
                         channels=chans,
-                        ).pack()
+                    ).pack()
                     socket.send_multipart([CAMERA_FRAME_EVENT, header])

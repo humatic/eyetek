@@ -5,13 +5,15 @@ from PySide6.QtCore import Qt, QObject, Slot, Signal
 from eyetek.common import ZmqProcMethod, ZmqManager, get_now_ms
 from eyetek.addresses import get_event_sink_addr
 from eyetek.event_proxy import (
-    subscribe_events, unpack_event_message, send_target_event)
+    subscribe_events,
+    unpack_event_message,
+    send_target_event,
+)
 from eyetek.server import ServerManager
 from eyetek.video_broadcast import decompress_frame
 
 
 class SignalBridge(QObject):
-
     """For relaying ZMQ messages to Qt window."""
 
     # Events originating from event publisher socket
@@ -34,17 +36,12 @@ class SignalBridge(QObject):
 
 
 class SignalBridgeLoop(ZmqProcMethod):
-
     def __init__(
-            self,
-            *args,
-            bridge=None,
-            subscribe=None,
-            video_addr=None,
-            **kwargs):
+        self, *args, bridge=None, subscribe=None, video_addr=None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         if not bridge:
-            raise ValueError('SignalBridge required')
+            raise ValueError("SignalBridge required")
         self.bridge = bridge
         self._subscribe = subscribe or {}
 
@@ -58,12 +55,12 @@ class SignalBridgeLoop(ZmqProcMethod):
 
         event_sock = subscribe_events(zmq_mgr, **self._subscribe)
         video_socks = {
-            zmq_mgr.subscribe(addr) for addr in self._video_addresses}
+            zmq_mgr.subscribe(addr) for addr in self._video_addresses
+        }
 
         poller = zmq_mgr.get_poller(event_sock, *video_socks)
 
         while self.keep_running():
-
             events = dict(poller.poll(200))
 
             # Emit signal for each event message
@@ -72,26 +69,25 @@ class SignalBridgeLoop(ZmqProcMethod):
                 self.bridge.new_event.emit(*parts)
 
             # Emit signals for each remote video stream
-            for sock in (events.keys() & video_socks):
+            for sock in events.keys() & video_socks:
                 parts = sock.recv_multipart()
                 self.bridge.video_broadcast.emit(*parts)
 
 
 class SignalBridgeMixin:
-
     def __init__(
-            self,
-            zmq_mgr,
-            server_mgr,
-            *args,
-            bridge=None,
-            **kwargs,
-            ):
+        self,
+        zmq_mgr,
+        server_mgr,
+        *args,
+        bridge=None,
+        **kwargs,
+    ):
 
         if not isinstance(zmq_mgr, ZmqManager):
-            raise ValueError('ZmqManager required')
+            raise ValueError("ZmqManager required")
         if not isinstance(server_mgr, ServerManager):
-            raise ValueError('ServerManager required')
+            raise ValueError("ServerManager required")
 
         super().__init__(*args, **kwargs)
 
@@ -100,17 +96,29 @@ class SignalBridgeMixin:
         self.bridge.video_broadcast.connect(self._on_video_broadcast)
 
         # Connect server signals using QueuedConnection to prevent UI hanging
-        self.bridge.start_stream.connect(self._on_start_stream, Qt.QueuedConnection)  # noqa: E501
-        self.bridge.stop_stream.connect(self._on_stop_stream, Qt.QueuedConnection)  # noqa: E501
-        self.bridge.start_record.connect(self._on_start_record, Qt.QueuedConnection)  # noqa: E501
-        self.bridge.stop_record.connect(self._on_stop_record, Qt.QueuedConnection)  # noqa: E501
-        self.bridge.start_calibrate.connect(self._on_start_calibrate, Qt.QueuedConnection)  # noqa: E501
-        self.bridge.stop_calibrate.connect(self._on_stop_calibrate, Qt.QueuedConnection)  # noqa: E501
+        self.bridge.start_stream.connect(
+            self._on_start_stream, Qt.QueuedConnection
+        )
+        self.bridge.stop_stream.connect(
+            self._on_stop_stream, Qt.QueuedConnection
+        )
+        self.bridge.start_record.connect(
+            self._on_start_record, Qt.QueuedConnection
+        )
+        self.bridge.stop_record.connect(
+            self._on_stop_record, Qt.QueuedConnection
+        )
+        self.bridge.start_calibrate.connect(
+            self._on_start_calibrate, Qt.QueuedConnection
+        )
+        self.bridge.stop_calibrate.connect(
+            self._on_stop_calibrate, Qt.QueuedConnection
+        )
 
         # Open socket to events stream so we can publish target data.
         # The socket will be cleaned up when the ZMQ manager exits.
         self._zmq_mgr = zmq_mgr
-        self._event_sink = zmq_mgr.connect('PUB', get_event_sink_addr())
+        self._event_sink = zmq_mgr.connect("PUB", get_event_sink_addr())
 
         # Reference to started ServerManager
         self._server_mgr = server_mgr
@@ -164,7 +172,8 @@ class SignalBridgeMixin:
         pass
 
     def send_target_event(
-            self, timestamp=None, origin=None, coord=None, vel=None):
+        self, timestamp=None, origin=None, coord=None, vel=None
+    ):
         timestamp = get_now_ms() if timestamp is None else timestamp
         origin = (0, 0) if origin is None else origin
         coord = (0, 0) if coord is None else coord
@@ -174,4 +183,5 @@ class SignalBridgeMixin:
             timestamp=timestamp,
             origin=origin,
             coord=coord,
-            vel=vel)
+            vel=vel,
+        )

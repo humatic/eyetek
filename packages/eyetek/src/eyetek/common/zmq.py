@@ -25,7 +25,10 @@ def zmq_socket(type_, addr, context=None, bind=False, linger=None):
     # Init new socket
     logger.debug(
         '%s %s socket at "%s"',
-        ('Binding' if bind else 'Connecting'), type_.name, addr)
+        ("Binding" if bind else "Connecting"),
+        type_.name,
+        addr,
+    )
     socket = context.socket(type_)
     if bind:
         socket.bind(addr)
@@ -38,7 +41,11 @@ def zmq_socket(type_, addr, context=None, bind=False, linger=None):
     finally:
         logger.debug(
             'Closing %s %s socket at "%s" (linger %s)',
-            ('bound' if bind else 'connected'), type_.name, addr, linger)
+            ("bound" if bind else "connected"),
+            type_.name,
+            addr,
+            linger,
+        )
         socket.close(linger)
 
 
@@ -58,12 +65,13 @@ def recv_all(socket, max_count=None):
 
 
 class ZmqManager(ExitStackServer):
-
     """
     Helper for managing a ZMQ environment consisting of multiple sockets.
     """
 
-    def __init__(self, *args, context=None, auto_term=False, linger=0, **kwargs):  # noqa: E501
+    def __init__(
+        self, *args, context=None, auto_term=False, linger=0, **kwargs
+    ):
         super().__init__(*args, **kwargs)
 
         # The ZMQ context might originate from calling routine or be created
@@ -78,36 +86,37 @@ class ZmqManager(ExitStackServer):
 
     def start(self):
         if not self.context:
-            logger.debug('Acquiring global ZMQ context')
+            logger.debug("Acquiring global ZMQ context")
             self.context = zmq.Context.instance()
         super().start()
 
     def stop(self, **kwargs):
         super().stop(**kwargs)
         if self.auto_term:
-            logger.debug('Terminating ZMQ context')
+            logger.debug("Terminating ZMQ context")
             self.context.term()
         self.context = None
 
     def _new_socket(self, *args, **kwargs):
-        kwargs.setdefault('context', self.context)
-        kwargs.setdefault('linger', self.linger)
+        kwargs.setdefault("context", self.context)
+        kwargs.setdefault("linger", self.linger)
         return self.enter_context(zmq_socket(*args, **kwargs))
 
     def bind(self, type_, addr, **kwargs):
-        kwargs['bind'] = True
+        kwargs["bind"] = True
         return self._new_socket(type_, addr, **kwargs)
 
     def connect(self, type_, addr, **kwargs):
-        kwargs['bind'] = False
+        kwargs["bind"] = False
         return self._new_socket(type_, addr, **kwargs)
 
-    def subscribe(self, addr, filter_=b''):
+    def subscribe(self, addr, filter_=b""):
         if not isinstance(filter_, (list, tuple)):
             filter_ = [filter_]
         if not all(isinstance(x, bytes) for x in filter_):
             raise TypeError(
-                'Subscription filter must be bytes or list of bytes')
+                "Subscription filter must be bytes or list of bytes"
+            )
         socket = self.connect(zmq.SUB, addr)
         for f in filter_:
             socket.setsockopt(zmq.SUBSCRIBE, f)

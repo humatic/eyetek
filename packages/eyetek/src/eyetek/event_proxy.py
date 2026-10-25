@@ -1,18 +1,17 @@
-
 from eyetek.common import ZmqProcMethod, ZmqManager
 from . import messages
 from .addresses import get_event_sink_addr, get_event_pub_addr
 
 
 # Event message types
-CAMERA_FRAME_EVENT = b'\x01'
-FACE_RESULT_EVENT = b'\x02'
-POSE_RESULT_EVENT = b'\x03'
-RAW_POSITION_EVENT = b'\x04'
-RAW_GESTURE_EVENT = b'\x05'
-POSITION_EVENT = b'\x06'
-GESTURE_EVENT = b'\x07'
-TARGET_EVENT = b'\x08'
+CAMERA_FRAME_EVENT = b"\x01"
+FACE_RESULT_EVENT = b"\x02"
+POSE_RESULT_EVENT = b"\x03"
+RAW_POSITION_EVENT = b"\x04"
+RAW_GESTURE_EVENT = b"\x05"
+POSITION_EVENT = b"\x06"
+GESTURE_EVENT = b"\x07"
+TARGET_EVENT = b"\x08"
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -24,7 +23,7 @@ _MSG_TYPE_TO_MSG_CLS = {
     POSITION_EVENT: messages.FilteredPosition,
     GESTURE_EVENT: messages.DiscreteGesture,
     TARGET_EVENT: messages.TargetEvent,
-    }
+}
 
 _MSG_CLS_TO_MSG_TYPE = {v: k for k, v in _MSG_TYPE_TO_MSG_CLS.items()}
 
@@ -47,13 +46,13 @@ def subscribe_events(
     target=False,
 ):
     if not isinstance(zmq_mgr, ZmqManager):
-        raise TypeError('ZmqManager expected')
+        raise TypeError("ZmqManager expected")
 
     filters = filters or []
     if isinstance(filters, bytes):
         filters = [filters]
     if not isinstance(filters, (list, tuple, set)):
-        raise TypeError('filters should be an iterable of byte strings')
+        raise TypeError("filters should be an iterable of byte strings")
 
     filters = set(filters)
     if camera_frame:
@@ -73,7 +72,7 @@ def subscribe_events(
     if target:
         filters.add(TARGET_EVENT)
 
-    filters = list(filters) or b''  # subscribe all by default
+    filters = list(filters) or b""  # subscribe all by default
     socket_addr = socket_addr or get_event_pub_addr()
     socket = zmq_mgr.subscribe(socket_addr, filters)
 
@@ -91,7 +90,6 @@ def send_target_event(sink_socket, **kwargs):
 
 
 class EventProxy(ZmqProcMethod):
-
     def __init__(self, *args, public=False, **kwargs):
         super().__init__(*args, **kwargs)
         self._public = public
@@ -101,13 +99,12 @@ class EventProxy(ZmqProcMethod):
         sink_addr = get_event_sink_addr(public=self._public)
         pub_addr = get_event_pub_addr(public=self._public)
 
-        sink = zmq_mgr.bind('XSUB', sink_addr)
-        pub = zmq_mgr.bind('XPUB', pub_addr)
+        sink = zmq_mgr.bind("XSUB", sink_addr)
+        pub = zmq_mgr.bind("XPUB", pub_addr)
 
         poller = zmq_mgr.get_poller(sink, pub)
 
         while self.keep_running():
-
             events = dict(poller.poll(200))
             if sink in events:
                 parts = sink.recv_multipart()

@@ -3,7 +3,7 @@ import os
 
 
 ASSET_DIR = os.path.dirname(__file__)
-MEDIAPIPE_DIR = os.path.join(ASSET_DIR, 'mediapipe')
+MEDIAPIPE_DIR = os.path.join(ASSET_DIR, "mediapipe")
 
 
 def get_asset_path(name):
@@ -11,12 +11,12 @@ def get_asset_path(name):
 
 
 def get_base_model_path():
-    return get_asset_path('base.pt')
+    return get_asset_path("base.pt")
 
 
 def get_camera_specs():
-    path = get_asset_path('cameras.json')
-    with open(path, 'r') as f:
+    path = get_asset_path("cameras.json")
+    with open(path, "r") as f:
         data = json.load(f)
     return data
 
