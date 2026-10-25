@@ -170,6 +170,11 @@ class MultiprocMixin(ExitStackServer):
             raise ValueError("Ready event not available")
         self._ready_event.set()
 
+    def clear_ready_event(self):
+        """Signal that the subclass is no longer up and running."""
+        if self._ready_event:
+            self._ready_event.clear()
+
     def start_thread_or_proc(self, start_meth, *args, **kwargs):
         kwargs.setdefault("stop_event", self._stop_event)
         kwargs.setdefault("log_queue", self._log_queue)

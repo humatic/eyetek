@@ -260,6 +260,15 @@ class CameraWorker(ZmqProcMethod):
         self.cam_info = cam_info
 
     def run(self, zmq_mgr):
+        try:
+            self._run(zmq_mgr)
+        finally:
+            # However the worker exits (e.g. the camera disconnected), it is
+            # no longer streaming. Clearing the event keeps the server's
+            # streaming status truthful.
+            self.clear_ready_event()
+
+    def _run(self, zmq_mgr):
 
         addr = get_event_sink_addr()
         socket = zmq_mgr.connect("PUB", addr)
@@ -303,17 +312,24 @@ class CameraWorker(ZmqProcMethod):
                     ret, frame = cap.read()
                     if not ret:
                         # TODO: reconnect? signal to main process to restart?
-                        logging.warning(
+                        logger.warning(
                             "Could not grab frames from camera %i.%i",
                             backend,
                             cam_idx,
                         )
                         read_attempts += 1
                         if read_attempts >= 3:
+                            logger.error(
+                                "Camera %i.%i stopped delivering frames",
+                                backend,
+                                cam_idx,
+                            )
                             break
                         else:
                             time.sleep(0.5)
                             continue
+                    # Only consecutive failures count
+                    read_attempts = 0
                     assert frame.dtype == np.uint8 and frame.ndim == 3
                     assert frame.shape[2] < 256
 

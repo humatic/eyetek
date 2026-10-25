@@ -148,3 +148,32 @@ def test_api_runtime_errors_become_400(client):
     assert r.status_code == 400
     assert r.json()["detail"] == "Server already started"
     assert client.manager.calls == ["start_stream"]
+
+
+def test_streaming_status_follows_camera_ready_events():
+    from eyetek.server import ServerInstance
+
+    instance = ServerInstance(cameras=[CAMERA])
+    assert instance.is_streaming is False
+    instance._camera_ready_events[0].set()
+    assert instance.is_streaming is True
+    instance._camera_ready_events[0].clear()  # e.g. the camera worker exited
+    assert instance.is_streaming is False
+
+
+def test_camera_worker_clears_ready_event_on_failure():
+    import multiprocessing as mp
+
+    from eyetek.camera import CameraWorker
+    from eyetek.common import ZmqManager
+
+    missing = CAMERA._replace(index=9999, backend_code=0)
+    ready = mp.Event()
+    ready.set()
+    worker = CameraWorker(
+        cam_info=missing, stop_event=mp.Event(), ready_event=ready
+    )
+    with ZmqManager() as zmq_mgr:
+        with pytest.raises(RuntimeError, match="Cannot open camera"):
+            worker.run(zmq_mgr)
+    assert not ready.is_set()
