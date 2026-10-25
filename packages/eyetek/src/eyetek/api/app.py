@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from pydantic.json_schema import models_json_schema
 
 from ..engine import EngineBusy, EngineError
@@ -31,7 +32,12 @@ logger = logging.getLogger(__name__)
 API_PREFIX = "/api/v1"
 
 # Origins of the web UI's development server (`npm run dev`)
-DEV_ORIGINS = {"http://localhost:3000", "http://127.0.0.1:3000"}
+DEV_ORIGINS = {
+    "http://localhost:5173",  # Vite
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+}
 
 # The web UI (a static export of webui/) is copied here when the package is
 # built; the committed index.html is a placeholder. EYETEK_WEBUI_DIR can
@@ -80,6 +86,23 @@ def _install_openapi(app):
     app.openapi = openapi
 
 
+class WebUIFiles(StaticFiles):
+    """
+    The web UI's files, falling back to index.html for unknown paths that
+    look like pages (no file extension, outside /api), so that the
+    single-page app's own routes (e.g. /tracking/calibrate) load the app.
+    """
+
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as e:
+            is_page = "." not in path.rsplit("/", 1)[-1]
+            if e.status_code != 404 or not is_page or path.startswith("api/"):
+                raise
+            return await super().get_response("index.html", scope)
+
+
 def get_webui_dir():
     return os.environ.get(WEBUI_DIR_ENV_VAR) or WEBUI_DIR
 
@@ -121,12 +144,10 @@ def create_app(engine=None, security=None, dev=False, webui_dir=None):
         )
     app.add_middleware(SecurityMiddleware, config=security)
 
-    # Web UI at the root, registered last so /api never falls through to it.
-    # html=True serves index.html for directories (the UI is exported with
-    # trailing slashes) and 404.html for unknown paths.
+    # Web UI at the root, registered last so /api never falls through to it
     webui_dir = webui_dir or get_webui_dir()
     if os.path.isfile(os.path.join(webui_dir, "index.html")):
-        app.mount("/", StaticFiles(directory=webui_dir, html=True))
+        app.mount("/", WebUIFiles(directory=webui_dir, html=True))
     else:
         logger.warning("Web UI not found in %s", webui_dir)
 

@@ -4,7 +4,7 @@ import re
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import StrictModel
 from ..dwell import DWELL_PRESETS, DWELL_PRESETS_DEFAULT_INDEX
@@ -50,6 +50,21 @@ class JobEvent(BaseModel):
 
     type: Literal["job"] = "job"
     job: JobInfo
+
+
+class ScreenInfo(BaseModel):
+    """The client's screen, as calibration records it (see describe_screen)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    physicalDotsPerInch: float = Field(
+        description="Pixels per inch, in the client's (CSS) pixels."
+    )
+    physicalDotsPerInchSource: str = Field(
+        description="Where the density came from: client, physical_size, "
+        "os_physical_dpi, or assumed."
+    )
+    pxPerCm: float = Field(description="Pixels per cm (from the density).")
 
 
 class StartRecording(StrictModel):

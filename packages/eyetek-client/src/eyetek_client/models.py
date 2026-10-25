@@ -197,6 +197,30 @@ class RecordingInfo(BaseModel):
     extra: Annotated[dict[str, Any] | None, Field(title="Extra")] = None
 
 
+class ScreenInfo(BaseModel):
+    """
+    The client's screen, as calibration records it (see describe_screen).
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    physicalDotsPerInch: Annotated[float, Field(title="Physicaldotsperinch")]
+    """
+    Pixels per inch, in the client's (CSS) pixels.
+    """
+    physicalDotsPerInchSource: Annotated[
+        str, Field(title="Physicaldotsperinchsource")
+    ]
+    """
+    Where the density came from: client, physical_size, os_physical_dpi, or assumed.
+    """
+    pxPerCm: Annotated[float, Field(title="Pxpercm")]
+    """
+    Pixels per cm (from the density).
+    """
+
+
 class SessionInfo(BaseModel):
     owner: Annotated[str, Field(title="Owner")]
     since_ms: Annotated[int, Field(title="Since Ms")]
