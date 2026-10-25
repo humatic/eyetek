@@ -42,7 +42,8 @@ dependencies = [
 demo = ["pyside6>=6.10.2"]
 
 [project.scripts]
-eyetek-server = "eyetek.server:main"
+eyetek = "eyetek.cli:main"
+eyetek-server = "eyetek.cli:serve_main"
 eyetek-demo = "eyetek.demo.gui:main"
 eyetek-monitor = "eyetek.demo.monitor:main"
 

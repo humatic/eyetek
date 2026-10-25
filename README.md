@@ -21,7 +21,7 @@ This creates `.venv/` with every workspace package installed in editable
 mode, plus the development tools. Run commands inside it with `uv run`, for
 example:
 
-    uv run eyetek-server -v
+    uv run eyetek serve -v
 
 Common tasks are wrapped in a [justfile](justfile) (run `just` to list them):
 
@@ -29,7 +29,8 @@ Common tasks are wrapped in a [justfile](justfile) (run `just` to list them):
     just fmt      # fix lint and formatting
     just test -k dwell   # run a subset of tests
     just build    # build all distributions into dist/
-    just serve -v # run the tracking server
+    just serve -v # run the server
+    just doctor   # check this machine's setup
 
 Tests never touch your real Eyetek data: they run against a temporary app
 directory.

@@ -35,13 +35,22 @@ check: lint test
 build:
     uv build --all-packages
 
-# Run the tracking server (extra arguments are passed through)
+# Run the server (extra arguments are passed through)
 serve *args:
-    uv run eyetek-server {{args}}
+    uv run eyetek serve {{args}}
+
+# Check this machine's setup
+doctor *args:
+    uv run eyetek doctor {{args}}
+
+# Write the API schema to api/openapi.json
+openapi:
+    mkdir -p api
+    uv run eyetek openapi -o api/openapi.json
 
 # Run the Qt demo app
 demo *args:
-    uv run eyetek-demo {{args}}
+    uv run eyetek demo {{args}}
 
 # Remove build and test artifacts
 clean:

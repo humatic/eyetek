@@ -13,12 +13,23 @@ Include the transitional Qt demo app:
 
     pip install "eyetek[demo]"
 
-Commands:
+Check that everything works, then start the server:
 
-- `eyetek-server` -- run the tracking server and its HTTP API
-- `eyetek-demo` -- Qt demo for calibration, recording, and testing (needs
-  the `demo` extra)
-- `eyetek-monitor` -- Qt camera and landmark monitor (needs the `demo` extra)
+    eyetek doctor
+    eyetek serve --open
+
+`eyetek serve` runs the tracking engine and its HTTP API (with interactive
+docs at `/docs`) on <http://127.0.0.1:8080>. It listens on localhost only;
+`--public` opens it to the network, protected by an access token.
+
+Other commands (see `eyetek --help`):
+
+- `eyetek status` -- show a running server's status
+- `eyetek cameras` / `eyetek models` -- list cameras and trained models
+- `eyetek openapi` -- print the HTTP API's OpenAPI schema
+- `eyetek demo` / `eyetek monitor` -- the transitional Qt apps (need the
+  `demo` extra)
+- `eyetek train-gestures` / `eyetek evaluate-gestures` -- gesture model tools
 
 For development, see the README at the root of the repository.
 
