@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic.json_schema import models_json_schema
 
-from .. import __version__
 from ..engine import EngineBusy, EngineError
 from ..events import (
     GestureEvent,
@@ -22,6 +21,7 @@ from ..events import (
 from ..pipeline import PipelineError
 from ..registry import ModelNotFound
 from . import routes, sessions, ws
+from .schemas import API_VERSION
 from .security import SecurityConfig, SecurityMiddleware
 
 
@@ -89,7 +89,9 @@ def create_app(engine=None, security=None, dev=False, webui_dir=None):
     """
     app = FastAPI(
         title="Eyetek",
-        version=__version__,
+        # The API's version, not the package's (see /api/v1/info), so the
+        # schema only changes when the API does
+        version=API_VERSION,
         summary="Webcam eye, head, and gesture tracking.",
         # Simple operation ids make for readable generated clients
         generate_unique_id_function=lambda route: route.name,
