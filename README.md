@@ -9,6 +9,8 @@ have been merged in here (their tags are prefixed, e.g. `server-0.4.0`).
 | Path | Contents |
 |---|---|
 | `packages/eyetek/` | The `eyetek` distribution: tracking server, API, Qt demo |
+| `packages/eyetek-client/` | The `eyetek-client` distribution: lightweight Python client |
+| `api/openapi.json` | The HTTP API's schema, the contract clients are generated from |
 
 
 ## Development setup
@@ -38,6 +40,18 @@ directory.
 To have `git blame` skip bulk formatting commits:
 
     git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+
+## API changes and generated code
+
+The HTTP API's schema is committed as `api/openapi.json`, and the client's
+models (`eyetek_client/models.py`) are generated from it. After changing the
+API, regenerate both and commit the result:
+
+    just codegen
+
+The tests fail if the committed schema is out of date, and CI also fails if
+the generated models are.
 
 
 ## Versioning
