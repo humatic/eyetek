@@ -68,3 +68,17 @@ def test_delegated_tools_receive_their_arguments(monkeypatch):
     monkeypatch.setattr("eyetek.gestures.train.main", fake_main)
     assert cli.main(["train-gestures", "abc", "--out", "x.pt"]) == 0
     assert seen["argv"] == ["eyetek train-gestures", "abc", "--out", "x.pt"]
+
+
+def test_delegated_tools_receive_leading_options(monkeypatch):
+    import sys
+
+    seen = {}
+
+    def fake_main():
+        seen["argv"] = list(sys.argv)
+        return 0
+
+    monkeypatch.setattr("eyetek.demo.gui.main", fake_main)
+    assert cli.main(["demo", "-v", "--advanced"]) == 0
+    assert seen["argv"] == ["eyetek demo", "-v", "--advanced"]

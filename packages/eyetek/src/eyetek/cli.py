@@ -226,7 +226,7 @@ def doctor(args):
 # --- delegated tools -------------------------------------------------------
 
 
-def _delegate(prog, module, args):
+def _delegate(prog, module, argv):
     """Run another tool's main(), which parses sys.argv itself."""
     import importlib
 
@@ -237,7 +237,7 @@ def _delegate(prog, module, args):
             print('This needs the Qt demo: pip install "eyetek[demo]"')
             return 1
         raise
-    sys.argv = [f"eyetek {prog}", *args.args]
+    sys.argv = [f"eyetek {prog}", *argv]
     return main()
 
 
@@ -336,15 +336,19 @@ def get_parser():
     for name, (module, help) in DELEGATED.items():
         p = sub.add_parser(name, help=help, add_help=False)
         p.add_argument("args", nargs=argparse.REMAINDER)
-        p.set_defaults(
-            func=lambda args, name=name, module=module: _delegate(
-                name, module, args
-            )
-        )
+        # Listed for --help only; main() routes these before parsing
     return parser
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+
+    # Delegated tools parse their own arguments. They're routed here because
+    # argparse's REMAINDER won't take leading options (e.g. `demo -h`).
+    if argv and argv[0] in DELEGATED:
+        module = DELEGATED[argv[0]][0]
+        return _delegate(argv[0], module, argv[1:]) or 0
+
     parser = get_parser()
     args = parser.parse_args(argv)
     if not args.command:
