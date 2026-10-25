@@ -1,7 +1,10 @@
-SINGLETON_PORT = 81110
-EVENT_SINK_PORT = 81111
-EVENT_PUB_PORT = 81112
-VIDEO_BROADCAST_PORT = 81113
+# Note: these were previously 81110-81113, which exceed the maximum TCP port
+# (65535). libzmq silently truncated them to 16 bits, so the ports actually
+# bound were 15574-15577. Keep those values so existing setups still match.
+SINGLETON_PORT = 15574
+EVENT_SINK_PORT = 15575
+EVENT_PUB_PORT = 15576
+VIDEO_BROADCAST_PORT = 15577
 
 WEB_API_PORT = 8080
 
