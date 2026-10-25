@@ -205,7 +205,7 @@ def openapi(args):
     from .api.app import create_app
 
     schema = create_app(None, webui_dir="").openapi()
-    text = json.dumps(schema, indent=2, sort_keys=True) + "\n"
+    text = json.dumps(schema, indent=2) + "\n"
     if args.output:
         with open(args.output, "w") as f:
             f.write(text)
