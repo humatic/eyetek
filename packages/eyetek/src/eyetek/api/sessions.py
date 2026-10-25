@@ -1,0 +1,523 @@
+"""
+Guided calibration sessions over WebSocket, driven by a client UI that draws
+the targets (the web config app, signalnet-ui, ...):
+
+- tracking calibration: the user fixates a series of targets; dwell on each
+  is measured from the base model's gaze, and the recording is fine-tuned
+  into a calibrated model for the camera
+- gesture calibration: the user performs a gesture in time with a target
+  sweeping out and back; the recording retrains the camera's gesture model
+
+During a session the engine is claimed (others get 409), runs a dedicated
+pipeline, and records. Afterwards the previous pipeline is restored, and the
+new model becomes the camera's active one. Cancelling, disconnecting, or an
+error discards the recording.
+
+These protocols follow signalnet's, which signalnet-ui already speaks.
+"""
+
+import asyncio
+import contextlib
+import logging
+import time
+
+import zmq
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from ..addresses import get_event_pub_addr, get_event_sink_addr
+from ..camera import find_camera
+from ..config import GestureConfig, PipelineConfig, TrackingConfig
+from ..dwell import DwellAccumulator
+from ..engine import EngineError
+from ..event_proxy import POSITION_EVENT, pack_event, unpack_event_message
+from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
+from ..messages import TargetEvent
+from ..screen import describe_screen
+from .schemas import get_dwell_preset
+from .ws import bus_socket
+
+
+logger = logging.getLogger(__name__)
+
+
+router = APIRouter()
+
+
+# Gaze is ignored this long after a new target appears, while the eyes move
+# to it (as the Qt demo's DwellCalibrationApp)
+RESET_TIME = 0.5
+
+# No gaze for this long: the camera has lost the face
+TRACKING_TIMEOUT = 1.0
+
+# Calibration pipeline: the base model, eyes only (dwell is measured on eye
+# position), no smoothing, no gestures
+CALIBRATION_PIPELINE = dict(
+    tracking=TrackingConfig(model="base", weights=(1, 1, 0), smoothing=0),
+    gestures=GestureConfig(enabled=False),
+)
+
+REPEAT_LIMITS = dict(tracking=(1, 10), gesture=(1, 50))
+DURATION_LIMITS = (0.1, 60)  # seconds per sweep or pause
+
+
+class InvalidInput(ValueError):
+    pass
+
+
+class SessionCancelled(Exception):
+    """The client cancelled or went away."""
+
+
+def _number(settings, key, limits, default=None):
+    value = settings.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise InvalidInput(f'"{key}" must be a number')
+    low, high = limits
+    if not low <= value <= high:
+        raise InvalidInput(f'"{key}" must be between {low} and {high}')
+    return value
+
+
+def _whole(settings, key, limits, default=None):
+    value = settings.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidInput(f'"{key}" must be a whole number')
+    return _number(settings, key, limits, default)
+
+
+class Session:
+    """
+    Shared machinery: claim the engine, run the calibration pipeline and
+    record; then train, and clean up whatever happens.
+    """
+
+    def __init__(self, websocket, engine, owner):
+        self.websocket = websocket
+        self.engine = engine
+        self.owner = owner
+        self.claim = None
+        self.recording = None
+        self.job = None
+        self.saved = False
+        self.incoming = asyncio.Queue()
+        self._receiver = None
+
+    async def send(self, **message):
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await self.websocket.send_json(message)
+
+    async def _receive(self):
+        try:
+            while True:
+                await self.incoming.put(await self.websocket.receive_json())
+        except (WebSocketDisconnect, RuntimeError, ValueError):
+            await self.incoming.put(None)  # gone
+
+    def start_receiving(self):
+        self._receiver = asyncio.ensure_future(self._receive())
+
+    async def messages(self, timeout):
+        """Client messages received within `timeout` (None: went away)."""
+        try:
+            messages = [
+                await asyncio.wait_for(self.incoming.get(), timeout=timeout)
+            ]
+        except asyncio.TimeoutError:
+            return []
+        while not self.incoming.empty():
+            messages.append(self.incoming.get_nowait())
+        return messages
+
+    def find_camera(self, spec):
+        if spec is None:
+            spec = self.engine.settings.get().tracking.camera
+        cameras = self.engine.list_cameras()
+        if spec is None:
+            if not cameras:
+                raise InvalidInput("No cameras connected")
+            return cameras[0]
+        try:
+            return find_camera(spec, cameras=cameras)
+        except ValueError:
+            raise InvalidInput(f"Camera not connected: {spec}")
+
+    async def begin(self, camera, kind, extra):
+        """Claim the engine, start the pipeline, and start recording."""
+        engine = self.engine
+        self.claim = await asyncio.to_thread(engine.claim, self.owner)
+        config = PipelineConfig(
+            camera=camera.camera_uid, **CALIBRATION_PIPELINE
+        )
+        await asyncio.to_thread(engine.apply, config, self.claim)
+        self.recording = await asyncio.to_thread(
+            engine.start_recording, kind, extra, None, self.claim
+        )
+
+    def state(self):
+        """acquiring, ready, or error (with the engine's message)."""
+        status = self.engine.status()
+        pipeline = status.pipeline
+        if pipeline.state == "error":
+            return "error", pipeline.error
+        recording = status.recording
+        if pipeline.state == "running" and recording and recording.ready:
+            return "ready", None
+        return "acquiring", None
+
+    async def finish_recording(self):
+        """Stop recording and give the engine back; returns the recording."""
+        info = await asyncio.to_thread(self.engine.stop_recording, self.claim)
+        await self.release()
+        return info
+
+    async def release(self):
+        claim, self.claim = self.claim, None
+        if claim is not None:
+            await asyncio.to_thread(self.engine.release, claim)
+
+    async def wait_for_job(self, job):
+        """Report a job's progress; returns its result, or raises."""
+        self.job = job
+        while True:
+            info = await asyncio.to_thread(self.engine.jobs.get, job.id)
+            if info.step is not None:
+                await self.send(
+                    type="training", step=info.step, total=info.total
+                )
+            if info.state == "succeeded":
+                self.job = None
+                return info.result
+            if info.state in ("failed", "cancelled"):
+                self.job = None
+                raise EngineError(f"Training {info.state}: {info.error}")
+            for msg in await self.messages(timeout=0.25):
+                if msg is None or msg.get("type") == "cancel":
+                    raise SessionCancelled()
+
+    async def refresh_pipeline(self):
+        """Re-apply the restored pipeline so it picks up the new model."""
+        config = self.engine.status().pipeline.config
+        if config is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(self.engine.apply, config)
+
+    async def cleanup(self):
+        if self._receiver:
+            self._receiver.cancel()
+        engine = self.engine
+        if self.claim is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(engine.stop_recording, self.claim)
+            await self.release()
+        if self.job is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(engine.jobs.cancel, self.job.id)
+        if self.recording is not None and not self.saved:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(
+                    engine.discard_recording, self.recording
+                )
+        with contextlib.suppress(Exception):
+            await self.websocket.close()
+
+
+async def _run_session(websocket, session, protocol):
+    """Run a protocol coroutine with uniform error handling and cleanup."""
+    try:
+        await protocol(session)
+    except (WebSocketDisconnect, SessionCancelled):
+        pass
+    except (InvalidInput, EngineError, ValueError) as e:
+        logger.warning("%s failed: %s", session.owner.capitalize(), e)
+        await session.send(type="error", detail=str(e))
+    except Exception as e:
+        logger.exception("%s failed", session.owner.capitalize())
+        await session.send(type="error", detail=str(e) or type(e).__name__)
+    finally:
+        await session.cleanup()
+
+
+# --- Tracking calibration --------------------------------------------------
+
+
+def _tracking_settings(start):
+    settings = start.get("settings") or {}
+    preset = settings.get("dwell_preset", "default")
+    try:
+        dwell_kwargs = get_dwell_preset(preset)
+    except KeyError:
+        raise InvalidInput(f"Unknown dwell_preset: {preset}")
+    return dict(
+        repeat=_whole(settings, "repeat", REPEAT_LIMITS["tracking"], 1),
+        fullscreen=bool(settings.get("fullscreen", True)),
+        dwell_preset=preset,
+    ), dwell_kwargs
+
+
+@router.websocket("/sessions/tracking-calibration")
+async def tracking_calibration(websocket: WebSocket):
+    """
+    One tracking calibration:
+
+    client: {type: "start", camera?, settings?, screen?, extra?}
+      settings: {repeat, dwell_preset, fullscreen}; camera defaults to the
+      default camera; screen is what the client knows about the screen (see
+      describe_screen); extra is saved with the recording
+    server: {type: "state", state: "acquiring" | "ready"}
+    client: {type: "reset", target}  a new target (index) appears: dwell
+      starts over (ignoring gaze for a moment while the eyes move)
+    server: {type: "dwell", value, target}  per gaze sample, 0..1
+    server: {type: "tracking", tracking}  whether a face is being tracked
+    client: {type: "target", timestamp, origin, coord, vel}  every frame
+    client: {type: "finish"}  all targets done
+    server: {type: "training", step, total}  ...
+    server: {type: "saved", calibration}  now the camera's active one
+    client: {type: "cancel"} (or disconnecting) discards everything
+    server: {type: "error", detail}
+    """
+    await websocket.accept()
+    engine = websocket.app.state.engine
+    session = Session(websocket, engine, "a tracking calibration")
+    await _run_session(websocket, session, _tracking_protocol)
+
+
+async def _tracking_protocol(session):
+    start = await session.websocket.receive_json()
+    if start.get("type") != "start":
+        raise InvalidInput('Expected a "start" message')
+    settings, dwell_kwargs = _tracking_settings(start)
+    camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
+
+    await session.send(type="state", state="acquiring")
+    screen = await asyncio.to_thread(describe_screen, start.get("screen"))
+    extra = dict(
+        screen=screen,
+        settings=dict(settings, **dwell_kwargs),
+        camera=camera._asdict(),
+        client=start.get("extra"),
+        source="eyetek-api",
+    )
+    await session.begin(camera, "calib", extra)
+    session.start_receiving()
+
+    # -- Dwell routine -------------------------------------------------------
+    accumulator = DwellAccumulator(**dwell_kwargs)
+    target = -1  # no target shown yet: no dwell
+    ignore_until = last_gaze = 0
+    tracking = None
+    state = "acquiring"
+
+    with (
+        bus_socket(zmq.SUB, get_event_pub_addr()) as gaze,
+        bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
+    ):
+        gaze.setsockopt(zmq.SUBSCRIBE, POSITION_EVENT)
+        while True:
+            new_state, error = session.state()
+            if new_state == "error":
+                raise EngineError(error)
+            if new_state != state:
+                state = new_state
+                await session.send(type="state", state=state)
+
+            # Gaze from the base model (FilteredPosition, cm)
+            value = None
+            while await gaze.poll(0):
+                msg_type, msg = (await gaze.recv_multipart())[:2]
+                pos = unpack_event_message(msg_type, msg)
+                now = time.monotonic()
+                last_gaze = now
+                if target >= 0 and now >= ignore_until:
+                    value = accumulator(pos.timestamp / 1000, pos.mixed_pos)
+            if value is not None:
+                await session.send(type="dwell", value=value, target=target)
+
+            now_tracking = time.monotonic() - last_gaze < TRACKING_TIMEOUT
+            if state == "ready" and now_tracking != tracking:
+                tracking = now_tracking
+                await session.send(type="tracking", tracking=tracking)
+
+            finished = False
+            for msg in await session.messages(timeout=0.02):
+                kind = msg and msg.get("type")
+                if msg is None or kind == "cancel":
+                    return  # discarded in cleanup
+                if kind == "finish":
+                    finished = True
+                    break
+                if kind == "reset" and state == "ready":
+                    target = int(msg["target"])
+                    accumulator.reset()
+                    ignore_until = time.monotonic() + RESET_TIME
+                    await session.send(type="dwell", value=0.0, target=target)
+                elif kind == "target" and state == "ready":
+                    await sink.send_multipart(pack_event(_target(msg)))
+            if finished:
+                break
+
+    # -- Training ------------------------------------------------------------
+    await session.send(type="training", step=0, total=None)
+    recording = await session.finish_recording()
+    job = await asyncio.to_thread(
+        session.engine.finetune,
+        recording.path,
+        camera.camera_uid,
+        dwell_kwargs["dwell_time"],
+        extra["settings"],
+    )
+    calibration = await session.wait_for_job(job)
+    session.saved = True
+    logger.info("Saved tracking calibration %s", calibration["id"])
+    await session.refresh_pipeline()  # in effect before reporting it
+    await session.send(type="saved", calibration=calibration)
+
+
+def _target(msg):
+    return TargetEvent(
+        timestamp=int(msg["timestamp"]),
+        origin=tuple(float(v) for v in msg["origin"]),
+        coord=tuple(float(v) for v in msg["coord"]),
+        vel=tuple(float(v) for v in msg.get("vel", (0, 0))),
+    )
+
+
+# --- Gesture calibration ---------------------------------------------------
+
+
+def _gesture_settings(start):
+    name = start.get("gesture")
+    try:
+        gesture = Gesture[name]
+    except (KeyError, TypeError):
+        raise InvalidInput(f"Unknown gesture: {name}")
+    if gesture in COMBINED_GESTURES:
+        components = " or ".join(g.name for g in COMBINED_GESTURES[gesture])
+        raise InvalidInput(
+            f"{name} can't be calibrated; calibrate {components} instead"
+        )
+
+    # The sweep, as the client plays it; training reads the direction and
+    # timing from the recording's settings
+    settings = start.get("settings") or {}
+    mode = CALIBRATION_DIRECTIONS[gesture]
+    if settings.get("mode", mode) != mode:
+        raise InvalidInput(f'"mode" must be "{mode}" for {name}')
+    out = dict(
+        mode=mode,
+        repeat=_whole(settings, "repeat", REPEAT_LIMITS["gesture"]),
+        pause_dur=_number(settings, "pause_dur", DURATION_LIMITS),
+        gest_dur=_number(settings, "gest_dur", DURATION_LIMITS),
+        countdown=_number(settings, "countdown", (0, 60), 0),
+        gesture_type=name,
+        fullscreen=bool(settings.get("fullscreen", False)),
+    )
+    if "pause_jitter" in settings:
+        out["pause_jitter"] = _number(settings, "pause_jitter", (0, 0.9))
+    if "pauses" in settings:
+        pauses = settings["pauses"]
+        if not (
+            isinstance(pauses, list)
+            and all(isinstance(p, (int, float)) for p in pauses)
+        ):
+            raise InvalidInput('"pauses" must be a list of numbers')
+        out["pauses"] = pauses
+    return gesture, out
+
+
+@router.websocket("/sessions/gesture-calibration")
+async def gesture_calibration(websocket: WebSocket):
+    """
+    One gesture calibration:
+
+    client: {type: "start", camera?, gesture, settings, screen?, extra?}
+      settings: the sweep's {mode, repeat, pause_dur, gest_dur, countdown,
+      pause_jitter?, pauses?}; mode must be the gesture's direction (see
+      /meta); camera defaults to the gesture camera, else the default one
+    server: {type: "state", state: "acquiring" | "ready"}
+    server: {type: "tracking", tracking}  whether a face is being tracked
+    client: {type: "target", timestamp, origin, coord, vel}  every frame
+    client: {type: "finish"}  the sweeps are done
+    server: {type: "training", step, total}  ...
+    server: {type: "saved", model}  the camera's new active gesture model
+    client: {type: "cancel"} (or disconnecting) discards everything
+    server: {type: "error", detail}
+    """
+    await websocket.accept()
+    engine = websocket.app.state.engine
+    session = Session(websocket, engine, "a gesture calibration")
+    await _run_session(websocket, session, _gesture_protocol)
+
+
+async def _gesture_protocol(session):
+    start = await session.websocket.receive_json()
+    if start.get("type") != "start":
+        raise InvalidInput('Expected a "start" message')
+    gesture, settings = _gesture_settings(start)
+    spec = start.get("camera") or session.engine.settings.get().gestures.camera
+    camera = await asyncio.to_thread(session.find_camera, spec)
+
+    await session.send(type="state", state="acquiring")
+    # The screen is kept for reference only: training scales the target's
+    # travel to 0..1, so it needn't know the screen's size
+    extra = dict(
+        screen=start.get("screen"),
+        settings=settings,
+        camera=camera._asdict(),
+        client=start.get("extra"),
+        source="eyetek-api",
+    )
+    await session.begin(camera, "gesture", extra)
+    session.start_receiving()
+
+    last_seen = 0
+    tracking = None
+    state = "acquiring"
+    with (
+        bus_socket(zmq.SUB, get_event_pub_addr()) as positions,
+        bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
+    ):
+        # Positions only arrive while the camera sees a face
+        positions.setsockopt(zmq.SUBSCRIBE, POSITION_EVENT)
+        while True:
+            new_state, error = session.state()
+            if new_state == "error":
+                raise EngineError(error)
+            if new_state != state:
+                state = new_state
+                await session.send(type="state", state=state)
+
+            while await positions.poll(0):
+                await positions.recv_multipart()
+                last_seen = time.monotonic()
+            now_tracking = time.monotonic() - last_seen < TRACKING_TIMEOUT
+            if state == "ready" and now_tracking != tracking:
+                tracking = now_tracking
+                await session.send(type="tracking", tracking=tracking)
+
+            finished = False
+            for msg in await session.messages(timeout=0.02):
+                kind = msg and msg.get("type")
+                if msg is None or kind == "cancel":
+                    return  # discarded in cleanup
+                if kind == "finish":
+                    finished = True
+                    break
+                if kind == "target" and state == "ready":
+                    await sink.send_multipart(pack_event(_target(msg)))
+            if finished:
+                break
+
+    await session.send(type="training", step=0, total=None)
+    recording = await session.finish_recording()
+    job = await asyncio.to_thread(
+        session.engine.train_gestures,
+        camera.camera_uid,
+        {gesture.name: recording.path},
+    )
+    model = await session.wait_for_job(job)
+    session.saved = True
+    logger.info("Saved %s gesture model %s", gesture.name, model["id"])
+    await session.refresh_pipeline()  # in effect before reporting it
+    await session.send(type="saved", model=model)

@@ -1,0 +1,233 @@
+"""
+Calibration session protocols, end to end: a real engine with a file-backed
+camera, a WebSocket client playing the UI's part, and quick stand-ins for
+training.
+"""
+
+import json
+import os
+
+import pytest
+
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from eyetek import engine as engine_module
+from eyetek.api.app import create_app
+from eyetek.config import PipelineConfig
+
+
+WS = "ws://localhost:8080"
+
+
+def fake_finetune(progress, data_path, out_dir, camera_uid, dwell_time):
+    progress(1, 2)
+    progress(2, 2)
+    path = os.path.join(out_dir, "model_1790000000_0123.pt")
+    open(path, "wb").close()
+    return path
+
+
+def fake_train_gestures(progress, camera_uid, recordings, gesture_dir,
+                        out_dir):  # fmt: skip
+    from eyetek.gestures.train import new_camera_model
+
+    progress(1, 1)
+    path = os.path.join(out_dir, "gestures_test.pt")
+    new_camera_model(camera_uid).save(
+        path, cam_uid=camera_uid, time_ms=1, recordings=recordings
+    )
+    return path
+
+
+@pytest.fixture
+def setup(make_engine, video_camera, monkeypatch, tmp_path):
+    monkeypatch.setattr(engine_module, "finetune_tracking", fake_finetune)
+    monkeypatch.setattr(engine_module, "train_gestures", fake_train_gestures)
+    engine = make_engine([video_camera])
+    app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        yield engine, client
+
+
+def receive_until(ws, kind, limit=500):
+    """Messages up to and including the first of the given type."""
+    messages = []
+    for _ in range(limit):
+        msg = ws.receive_json()
+        messages.append(msg)
+        if msg["type"] == "error":
+            raise AssertionError(msg["detail"])
+        if msg["type"] == kind:
+            return messages
+    raise AssertionError(f"No {kind} message")
+
+
+def target(i):
+    return dict(type="target", timestamp=1000 + i, origin=[0, 0],
+                coord=[100 + i, 200], vel=[0, 0])  # fmt: skip
+
+
+def recordings(folder):
+    return [n for n in os.listdir(folder) if n.startswith("record_")]
+
+
+def test_tracking_calibration(setup, video_camera):
+    engine, client = setup
+    uid = video_camera.camera_uid
+    engine.apply(PipelineConfig(tracking=dict(mode="head")))  # to restore
+
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(
+            dict(
+                type="start",
+                settings=dict(dwell_preset="lenient", repeat=2),
+                screen=dict(physicalDotsPerInch=110),
+                extra=dict(profile="p1"),
+            )
+        )
+        assert ws.receive_json() == dict(type="state", state="acquiring")
+        receive_until(ws, "state")  # ready
+        status = engine.status()
+        assert status.session.owner == "a tracking calibration"
+        assert status.pipeline.model_id == "base"
+        assert status.pipeline.config.tracking.weights == (1, 1, 0)
+
+        ws.send_json(dict(type="reset", target=0))
+        for i in range(30):
+            ws.send_json(target(i))
+        ws.send_json(dict(type="finish"))
+        messages = receive_until(ws, "saved")
+
+    training = [m for m in messages if m["type"] == "training"]
+    assert training[0] == dict(type="training", step=0, total=None)
+    assert dict(type="training", step=2, total=2) in training
+    calibration = messages[-1]["calibration"]
+    assert calibration["id"] == "model_1790000000_0123.pt"
+    assert calibration["camera_uid"] == uid
+
+    # The new calibration is the camera's active one, described in the
+    # registry, and the restored pipeline uses it
+    assert engine.settings.get().tracking.calibrations == {
+        uid: calibration["id"]
+    }
+    settings = calibration["meta"]["settings"]
+    assert settings["dwell_preset"] == "lenient" and settings["repeat"] == 2
+    assert "dwell_time" in settings
+    status = engine.status()
+    assert status.session is None
+    assert status.pipeline.config.tracking.mode == "head"
+    assert status.pipeline.model_id == calibration["id"]
+
+    # The recording is kept, with the targets and the screen density
+    calib_dir = engine.registry.model_dir("tracking")
+    [record] = recordings(calib_dir)
+    with open(os.path.join(calib_dir, record, "record.json")) as f:
+        extra = json.load(f)["extra"]
+    assert extra["screen"]["physicalDotsPerInch"] == 110
+    assert extra["client"] == dict(profile="p1")
+    assert os.path.isfile(os.path.join(calib_dir, record, "targets.npz"))
+
+
+def test_gesture_calibration(setup, video_camera):
+    engine, client = setup
+    uid = video_camera.camera_uid
+    url = WS + "/api/v1/sessions/gesture-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(
+            dict(
+                type="start",
+                gesture="SMILE",
+                settings=dict(mode="up", repeat=3, pause_dur=1, gest_dur=1),
+            )
+        )
+        receive_until(ws, "state")  # acquiring
+        receive_until(ws, "state")  # ready
+        for i in range(10):
+            ws.send_json(target(i))
+        ws.send_json(dict(type="finish"))
+        messages = receive_until(ws, "saved")
+
+    model = messages[-1]["model"]
+    assert model["gestures"] == ["SMILE"]
+    assert engine.settings.get().gestures.models == {uid: model["id"]}
+    status = engine.status()
+    assert status.session is None and status.pipeline.state == "stopped"
+
+    # Training reads the sweep from the recording's settings
+    gesture_dir = engine.registry.model_dir("gesture")
+    [record] = recordings(gesture_dir)
+    with open(os.path.join(gesture_dir, record, "record.json")) as f:
+        settings = json.load(f)["extra"]["settings"]
+    assert settings["gesture_type"] == "SMILE" and settings["mode"] == "up"
+    assert settings["gest_dur"] == 1 and settings["pause_dur"] == 1
+
+
+def test_cancel_discards_everything(setup):
+    engine, client = setup
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start"))
+        receive_until(ws, "state")  # acquiring
+        receive_until(ws, "state")  # ready
+        ws.send_json(dict(type="cancel"))
+        # The server closes the session (after any pending messages)
+        with pytest.raises(WebSocketDisconnect):
+            for _ in range(100):
+                assert ws.receive_json()["type"] == "tracking"
+    status = engine.status()
+    assert status.session is None and status.recording is None
+    assert status.pipeline.state == "stopped"
+    assert recordings(engine.registry.model_dir("tracking")) == []
+
+
+@pytest.mark.parametrize(
+    "start, error",
+    [
+        (dict(type="nope"), "start"),
+        (dict(type="start", settings=dict(dwell_preset="x")), "dwell_preset"),
+        (dict(type="start", settings=dict(repeat=99)), "repeat"),
+        (dict(type="start", camera="Nope"), "not connected"),
+    ],
+)
+def test_invalid_tracking_start(setup, start, error):
+    engine, client = setup
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(start)
+        msg = ws.receive_json()
+    assert msg["type"] == "error" and error in msg["detail"]
+    assert engine.status().session is None
+
+
+@pytest.mark.parametrize(
+    "start, error",
+    [
+        (dict(gesture="WAVE"), "Unknown gesture"),
+        (dict(gesture="BLINK_EITHER"), "calibrate BLINK_LEFT or BLINK_RIGHT"),
+        (dict(gesture="SMILE", settings=dict(mode="left")), '"up"'),
+        (dict(gesture="SMILE", settings=dict(repeat=3)), "pause_dur"),
+    ],
+)
+def test_invalid_gesture_start(setup, start, error):
+    engine, client = setup
+    url = WS + "/api/v1/sessions/gesture-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start", **start))
+        msg = ws.receive_json()
+    assert msg["type"] == "error" and error in msg["detail"]
+
+
+def test_busy_engine_is_reported(setup):
+    engine, client = setup
+    claim = engine.claim("something else")
+    try:
+        url = WS + "/api/v1/sessions/tracking-calibration"
+        with client.websocket_connect(url) as ws:
+            ws.send_json(dict(type="start"))
+            receive_until_error = [ws.receive_json() for _ in range(2)]
+        error = receive_until_error[-1]
+        assert error["type"] == "error" and "busy" in error["detail"]
+    finally:
+        engine.release(claim)
