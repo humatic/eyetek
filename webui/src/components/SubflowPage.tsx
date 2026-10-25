@@ -15,6 +15,7 @@ export function SubflowPage({
   description,
   children,
   footer,
+  wide = false,
 }: {
   backTo: string
   backLabel: string
@@ -22,9 +23,10 @@ export function SubflowPage({
   description?: ReactNode
   children: ReactNode
   footer?: ReactNode
+  wide?: boolean // as wide as the main pages, rather than a narrow column
 }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className={wide ? "space-y-6" : "mx-auto max-w-3xl space-y-6"}>
       <Button variant="ghost" asChild className="-ml-3">
         <Link to={backTo}>
           <ChevronLeft aria-hidden />

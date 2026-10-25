@@ -86,6 +86,7 @@ export function GestureTestPage() {
       backLabel="Gestures"
       title="Test gestures"
       description="Make a gesture: its tile lights up while it's recognized."
+      wide
     >
       {pipeline?.state === "error" && pipeline.error && <ErrorAlert message={pipeline.error} />}
       {pipeline?.state === "running" && pipeline.gesture_model_ids.length === 0 && (
@@ -97,7 +98,7 @@ export function GestureTestPage() {
           Starting the camera…
         </p>
       )}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-live="polite">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" aria-live="polite">
         {reported.map((name) => (
           <li key={name}>
             <Card
