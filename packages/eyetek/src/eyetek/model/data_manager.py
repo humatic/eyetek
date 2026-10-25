@@ -1,9 +1,12 @@
+import logging
 import numpy as np
-import rich
 import torch
 
 from .intrinsics import SystemIntrinsics
 from .run_data import RunData, load_runs
+
+
+logger = logging.getLogger(__name__)
 
 
 def extract_blendshapes(blendshapes):
@@ -268,8 +271,8 @@ class ModelDataManager(BaseDataManager):
         if not data_paths:
             raise ValueError("Data paths required")
 
-        rich.print("Data paths:", data_paths)
-        rich.print("Data filter:", bool(data_filter))
+        logger.debug("Data paths: %s", data_paths)
+        logger.debug("Data filter: %s", bool(data_filter))
 
         # Load data
         run_arr = load_runs(
@@ -298,7 +301,7 @@ class ModelDataManager(BaseDataManager):
         data = self.load_data(**kwargs)
         dataset = self.ModelDataset(data)
         nrows = len(dataset)
-        rich.print(f"Loaded {nrows} rows of data")
+        logger.info("Loaded %i rows of data", nrows)
 
         # Determine training-validation split
         train_mask = self.get_train_mask(nrows, split_ratio=split_ratio)
@@ -309,8 +312,8 @@ class ModelDataManager(BaseDataManager):
         test_ds = torch.utils.data.Subset(dataset, indices[~train_mask])
         assert len(train_ds) == train_mask.sum()
         assert len(test_ds) == (~train_mask).sum()
-        rich.print("Train size: %i" % len(train_ds))
-        rich.print("Test size: %i" % len(test_ds))
+        logger.info("Train size: %i", len(train_ds))
+        logger.info("Test size: %i", len(test_ds))
 
         # Instantiate data loaders
         train_loader = test_loader = None

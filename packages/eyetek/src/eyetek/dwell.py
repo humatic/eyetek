@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 import rich  # noqa: F401
 import torch
@@ -6,6 +7,9 @@ from collections import deque
 from operator import itemgetter
 
 from .utils import EWMA
+
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_DWELL_TIME = 2.5  # seconds
@@ -236,7 +240,7 @@ class DwellFilter:
         # Compare last two items and resort if needed.
         # This should hopefully happen infrequently.
         if len(q) >= 2 and q[-2][0] > t:
-            print("Resorting history deque")
+            logger.debug("Resorting history deque")
             arr = sorted(q, key=itemgetter(0))
             self._history.clear()
             self._history.extend(arr)

@@ -4,7 +4,6 @@ import logging
 import multiprocessing as mp
 import multiprocessing.synchronize
 import os
-import rich
 import sys
 import threading
 import time
@@ -328,7 +327,7 @@ class ServerManager:
             total = result.max_epochs
             value = round(100 * (step + 1) / total)
             loss = result.train_results[-1].loss.item()
-            rich.print(f"{value}% done; {loss:0.3f} loss")
+            logger.info("Calibration %i%% done; %0.3f loss", value, loss)
             if prog_queue:
                 prog_queue.put_nowait((step, total))
 
