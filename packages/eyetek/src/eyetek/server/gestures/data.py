@@ -1,14 +1,23 @@
+import json
 import logging
 import numpy as np
 import os
 import rich  # noqa: F401
 import torch
 
+from dataclasses import dataclass, field, replace
 from os import PathLike
 
-from ..data_loader import RawData, load_raw_data
+from eyetek.common import get_gesture_dir
+from ..data_loader import META_FILE_NAME, RawData, load_raw_data
 from ..model.run_data import sync_ts, align_timestamps
-from .types import Gesture
+from .types import (
+    Gesture,
+    GESTURE_GROUPS,
+    RECORDABLE_GESTURES,
+    as_gesture,
+    get_gesture_group,
+    )
 
 
 logger = logging.getLogger(__name__)
@@ -16,20 +25,47 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "EXTRACTOR_CLASSES",
+    "GROUP_EXTRACTOR_PARTS",
     "BaseExtractInput",
+    "GroupExtractInput",
+    "GestureRecording",
+    "find_gesture_recordings",
     "get_camera_data",
     "get_extractor",
+    "get_group_extractor",
+    "get_recording_gesture",
+    "load_gesture_recording",
+    "resolve_cam_uid",
     ]
 
 
+# Target values above this mark a repetition of the gesture
+REP_EPS = 1e-3
+
+
+def get_settings(info: dict):
+    return (info.get('extra') or {}).get('settings') or {}
+
+
 def get_period(info: dict):
-    settings = info['extra']['settings']
+    settings = get_settings(info)
     period = settings['gest_dur'] + settings['pause_dur']
     return period
 
 
+def get_min_pause(info: dict):
+    """Shortest pause between repetitions (pauses may be randomized)."""
+    settings = get_settings(info)
+    return settings['pause_dur'] * (1 - settings.get('pause_jitter', 0))
+
+
 def get_direction(info: dict):
-    return info['extra']['settings']['mode']
+    return get_settings(info)['mode']
+
+
+def get_recording_gesture(info: dict):
+    """Name of the gesture a calibration recording was made for (or None)."""
+    return get_settings(info).get('gesture_type')
 
 
 def isolate_direction_axis(target, direction):
@@ -101,7 +137,7 @@ def find_phase_shift(arr1, arr2, limit):
     best_i = None  # index
     best_e = 0     # energy
     for i in range(limit):
-    
+
         # +i
         x = arr1[i:]
         y = arr2[:len(arr2)-i]
@@ -109,7 +145,7 @@ def find_phase_shift(arr1, arr2, limit):
         if e > best_e:
             best_i = i
             best_e = e
-    
+
         # -i
         x = arr1[:len(arr1)-i]
         y = arr2[i:]
@@ -117,7 +153,7 @@ def find_phase_shift(arr1, arr2, limit):
         if e > best_e:
             best_i = -i
             best_e = e
-        
+
     return best_i, float(best_e)
 
 
@@ -188,7 +224,45 @@ def align_phase(ts, sig, targ, info):
     limit = int(get_frames_per_period(ts, info) / 2)  # phase shift limit hint
     shift, _ = find_phase_shift(sig_energy, targ_energy, limit)
 
-    return shift
+    return shift or 0
+
+
+def find_reps(target, eps=REP_EPS):
+    """(start, stop) index pairs of each run where the 1D target is active."""
+    active = np.concatenate([[0], (target > eps).astype(np.int8), [0]])
+    edges = np.diff(active)
+    return list(zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)))
+
+
+def align_reps(sig_energy, target, limit):
+    """
+    Shift each repetition's target pulse by up to ``limit`` samples to best
+    match the signal energy. Reaction time varies from one repetition to the
+    next, which a single shift for the whole recording can't follow.
+    """
+    n = len(target)
+    aligned = np.zeros_like(target)
+    for start, stop in find_reps(target):
+        pulse = target[start:stop]
+        best_k, best_e = 0, -np.inf
+        for k in range(-limit, limit + 1):
+            if start + k < 0 or stop + k > n:
+                continue
+            e = float((sig_energy[start+k:stop+k] * pulse).sum())
+            # Ties (e.g. a flat signal) prefer the smallest shift
+            if e > best_e or (e == best_e and abs(k) < abs(best_k)):
+                best_k, best_e = k, e
+        span = slice(start + best_k, stop + best_k)
+        aligned[span] = np.maximum(aligned[span], pulse)
+    return aligned
+
+
+def dilate(mask, n):
+    """Grow the True runs of a 1D boolean mask by ``n`` samples each way."""
+    if n < 1:
+        return mask
+    kernel = np.ones(2 * n + 1)
+    return np.convolve(mask.astype(float), kernel, mode='same') > 0
 
 
 def get_camera_data(raw_data: RawData, cam_uid=None):
@@ -207,6 +281,18 @@ def get_camera_data(raw_data: RawData, cam_uid=None):
                 'must provide camera UID')
         cam_uid, cam_data = next(iter(cameras.items()))
     return cam_uid, cam_data
+
+
+def as_raw_data(raw_data) -> RawData:
+    """Load a recording path, or pass a RawData object through."""
+    if isinstance(raw_data, RawData):
+        return raw_data
+    if isinstance(raw_data, (str, PathLike)):
+        path = os.path.expanduser(os.fspath(raw_data))
+        raw_data = load_raw_data(path)[0]
+        assert isinstance(raw_data, RawData)
+        return raw_data
+    raise TypeError("Invalid raw data path or object")
 
 
 def as_numpy(values) -> np.ndarray:
@@ -241,18 +327,16 @@ def validate_pose_landmarks(x):
 class BaseExtractInput:
     """Share signal preprocessing between recordings and live inference.
 
-    ``extract_recording`` (also ``__call__`` for compatibility) returns
-    aligned ``(timestamps, signals, targets)`` for training. ``extract_live``
-    returns a NumPy array shaped ``(samples, channels)``, or None when a
-    required stream is absent. A single live frame has one sample.
+    ``extract_live`` returns a NumPy array shaped ``(samples, channels)``, or
+    None when a required stream is absent. A single live frame has one
+    sample. ``extract_from_cam_data`` adapts a recording's streams by calling
+    that same method, returning ``(timestamps, signals)``.
 
-    Subclasses implement ``extract_live`` and adapt recording streams in
-    ``extract_from_cam_data`` by calling that same method. Target alignment and
-    phase correction belong only to the recording path.
-
-    Recorded signals are despiked with :func:`hampel_filter` before alignment
-    and training. ``despike_seconds`` is the filter's half-window: spikes
-    shorter than about this are removed. Set it to None to disable.
+    Recorded signals are despiked with :func:`hampel_filter` for phase
+    alignment and, within gesture windows, for training (see
+    :func:`load_gesture_recording`). ``despike_seconds`` is the filter's
+    half-window: spikes shorter than about this are removed. Set it to None
+    to disable.
     """
 
     despike_seconds: float | None = 0.2
@@ -261,92 +345,16 @@ class BaseExtractInput:
     def __init__(self, cam_uid: str | None = None):
         self._cam_uid = cam_uid
 
+    def despike_half_window(self, ts):
+        """The despiking half-window in samples (0 when disabled)."""
+        if not self.despike_seconds:
+            return 0
+        return int(round(self.despike_seconds * estimate_fps(ts)))
+
     def despike(self, ts, sig):
         """Remove short outlier spikes from a recorded signal (training only)."""
-        if not self.despike_seconds:
-            return sig
-        half_window = int(round(self.despike_seconds * estimate_fps(ts)))
+        half_window = self.despike_half_window(ts)
         return hampel_filter(sig, half_window, self.despike_sigmas)[0]
-
-    def _validate_raw_data(self, raw_data):
-
-        # Validate RawData object
-        if isinstance(raw_data, RawData):
-            pass
-        elif isinstance(raw_data, (str, PathLike)):
-            raw_data = load_raw_data(os.fspath(raw_data))[0]
-            assert isinstance(raw_data, RawData)
-        else:
-            raise TypeError("Invalid raw data path or object")
-
-        return raw_data
-
-    def __call__(self, raw_data: str | PathLike[str] | RawData):
-        """Keep existing training callers using ``extractor(path)`` working."""
-        return self.extract_recording(raw_data)
-
-    def extract_recording(self, raw_data: str | PathLike[str] | RawData):
-        """Load a recording and align its signals with training targets."""
-
-        # Extract data stream from single camera
-        raw_data = self._validate_raw_data(raw_data)
-        info = raw_data.data["meta"]
-        cam_uid, cam_data = get_camera_data(raw_data, cam_uid=self._cam_uid)
-
-        # Target data
-        _targets = raw_data.data["targets"]
-        targ_ts = sync_ts(_targets["target_ts"], _targets["target_ts_recv"])
-        targ_vel = _targets["target_vel"]
-        targ = self.extract_target(raw_data)
-
-        # Extract inputs from landmark data
-        input_ts, input_sig = self.extract_from_cam_data(cam_data)
-        assert len(input_ts) == len(input_sig)
-        assert input_ts.ndim == 1
-        assert input_sig.ndim == 2
-
-        # Remove tracking glitches before they skew phase alignment or the
-        # model's input scaling. Live inference sees raw signals.
-        input_sig = self.despike(input_ts, input_sig)
-
-        # Find data indices that align targets with signal such
-        # all data shares a common set of timestamps
-        targ_idx, input_idx = align_timestamps(targ_ts, input_ts)
-        targ_ts = targ_ts[targ_idx]
-        targ_vel = targ_vel[targ_idx]
-        targ = targ[targ_idx]
-        ts = input_ts[input_idx]
-        sig = input_sig[input_idx]
-
-        # Find the optimal phase offset that aligns the "energy" of the
-        # targets with that of the raw signal. This should remove some of
-        # the unwanted influence of reaction time on the recordings.
-        shift = self.align_phase(ts, sig, targ, info)
-
-        # Apply shift to targets
-        targ = apply_phase_shift(targ, shift)
-        targ_vel = apply_phase_shift(targ_vel, shift)
-
-        # Remove initial "silence" in target stream.
-        # Use velocity since silence corresponds to zero target movement.
-        j = np.argwhere(np.abs(targ_vel).sum(1) > 1e-6)[0][0]
-        ts = ts[j:]
-        sig = sig[j:]
-        targ = targ[j:]
-
-        return ts, sig, targ
-
-    def align_phase(self, ts, sig, targ, info):
-        sig_norm = normalize_L1(sig)
-        targ_norm = normalize_L1(targ)
-        return align_phase(ts, sig_norm, targ_norm, info)
-
-    def extract_target(self, raw_data, use_velocity=False):
-        if use_velocity:
-            targ = get_velocity_target(raw_data)
-        else:
-            targ = get_activation_target(raw_data)
-        return targ
 
     def extract_from_cam_data(self, cam_data):
         """Return recording timestamps and signals using live preprocessing."""
@@ -483,13 +491,24 @@ class ExtractSmileInput(ExtractPuckerInput):
         return blendshapes[:, [44, 45]]
 
 
+class ExtractSmirkInput(ExtractPuckerInput):
+    """Both mouth corners plus their difference, to tell smirks from smiles."""
+
+    def get_blendshapes_signals(self, blendshapes):
+        signals = blendshapes[:, [44, 45]]
+        diff = signals[:, [0]] - signals[:, [1]]
+        signals = np.concatenate([signals, diff], axis=1)
+        return signals
+
+
+# Each gesture's own channels: used to align a recording's targets with the
+# user's movement
 EXTRACTOR_CLASSES = {
     Gesture.SHOULDER_UP_LEFT: ExtractShoulderInput,
     Gesture.SHOULDER_UP_RIGHT: ExtractShoulderInput,
     Gesture.SHOULDER_UP_BOTH: ExtractShoulderInput,
     Gesture.HEAD_TILT_LEFT: ExtractHeadTiltInput,
     Gesture.HEAD_TILT_RIGHT: ExtractHeadTiltInput,
-    # Gesture.HEAD_TILT_EITHER: ,
     Gesture.HEAD_TURN_LEFT: ExtractHeadTurnInput,
     Gesture.HEAD_TURN_RIGHT: ExtractHeadTurnInput,
     Gesture.HEAD_NOD_UP: ExtractHeadNodInput,
@@ -498,7 +517,6 @@ EXTRACTOR_CLASSES = {
     Gesture.BROWS_DOWN: ExtractBrowsInput,
     Gesture.BLINK_LEFT: ExtractBlinkInput,
     Gesture.BLINK_RIGHT: ExtractBlinkInput,
-    # Gesture.BLINK_EITHER: ,
     Gesture.BLINK_BOTH: ExtractBlinkInput,
     Gesture.PUCKER: ExtractPuckerInput,
     Gesture.SMILE: ExtractSmileInput,
@@ -506,8 +524,278 @@ EXTRACTOR_CLASSES = {
     Gesture.SMIRK_RIGHT: ExtractSmileInput,
     }
 
+assert set(EXTRACTOR_CLASSES) == set(RECORDABLE_GESTURES)
+
+# Each group's model inputs: its parts' channels, concatenated in order.
+# Changing these changes the model's inputs (bump FORMAT_VERSION in model.py).
+GROUP_EXTRACTOR_PARTS = {
+    "eyes_brows": (ExtractBlinkInput, ExtractBrowsInput),
+    "mouth": (ExtractPuckerInput, ExtractSmirkInput),
+    "head": (ExtractHeadTiltInput, ExtractHeadTurnInput, ExtractHeadNodInput),
+    "shoulders": (ExtractShoulderInput,),
+    }
+
+assert set(GROUP_EXTRACTOR_PARTS) == {g.name for g in GESTURE_GROUPS}
+
+
+class GroupExtractInput(BaseExtractInput):
+    """A gesture group's input channels (see GROUP_EXTRACTOR_PARTS)."""
+
+    def __init__(self, group, cam_uid=None):
+        super().__init__(cam_uid=cam_uid)
+        self.group = get_gesture_group(group)
+        self.parts = [
+            cls(cam_uid=cam_uid)
+            for cls in GROUP_EXTRACTOR_PARTS[self.group.name]]
+
+    @property
+    def source(self):
+        return self.group.source
+
+    def extract_from_cam_data(self, cam_data):
+        if self.source == "face":
+            ts_arr = cam_data["face_ts"]
+            kwargs = dict(
+                face_blendshapes=cam_data["face_blendshapes"],
+                face_transforms=cam_data["face_transforms"],
+                )
+        else:
+            ts_arr = cam_data["pose_ts"]
+            kwargs = dict(pose_landmarks=cam_data["pose_landmarks"])
+        return ts_arr, self.extract_live(timestamp=ts_arr, **kwargs)
+
+    def extract_live(self, **kwargs):
+        signals = [part.extract_live(**kwargs) for part in self.parts]
+        if any(s is None for s in signals):
+            return None
+        signals = np.concatenate(signals, axis=1)
+        return signals.astype(np.float32, copy=False)
+
 
 def get_extractor(gesture, cam_uid=None):
-    if isinstance(gesture, str):
-        gesture = Gesture[gesture]
-    return EXTRACTOR_CLASSES[gesture](cam_uid=cam_uid)
+    return EXTRACTOR_CLASSES[as_gesture(gesture)](cam_uid=cam_uid)
+
+
+def get_group_extractor(group, cam_uid=None):
+    return GroupExtractInput(group, cam_uid=cam_uid)
+
+
+@dataclass
+class GestureRecording:
+    """A calibration recording prepared for training its gesture's group.
+
+    Rows are the camera's samples of the group's landmark stream. ``signals``
+    are the group's input channels as trained on (despiked within gesture
+    windows); ``raw_signals`` are the same rows as live inference sees them.
+    ``target`` is the gesture's activation in [0, 1], aligned with the
+    user's movement one repetition at a time.
+    """
+
+    path: str
+    gesture: Gesture
+    cam_uid: str
+    ts: np.ndarray
+    signals: np.ndarray
+    raw_signals: np.ndarray
+    target: np.ndarray
+    cam_data: dict = field(repr=False)
+
+    @property
+    def group(self):
+        return get_gesture_group(self.gesture)
+
+    @property
+    def name(self):
+        return os.path.basename(os.path.normpath(self.path))
+
+    def __len__(self):
+        return len(self.ts)
+
+    def reps(self):
+        """(start, stop) row index pairs of each repetition."""
+        return find_reps(self.target)
+
+    def take(self, index):
+        """A copy restricted to the given rows (a slice or index array)."""
+        return replace(
+            self,
+            ts=self.ts[index],
+            signals=self.signals[index],
+            raw_signals=self.raw_signals[index],
+            target=self.target[index],
+            )
+
+
+class RecordingSettings:
+    """Alignment settings for :func:`load_gesture_recording`."""
+
+    # Largest per-repetition shift after aligning the whole recording
+    rep_shift_seconds = 0.3
+
+    # ...and at most this fraction of the shortest pause, so that shifted
+    # repetitions can't collide
+    rep_shift_pause_ratio = 0.4
+
+
+def load_gesture_recording(raw_data, cam_uid=None, gesture=None):
+    """Prepare one calibration recording for training (GestureRecording).
+
+    1. The group's channels and the gesture's own channels are extracted
+       from the camera's stream; both are despiked.
+    2. The target is aligned with the gesture's own (despiked) channels: once
+       for the whole recording, then one repetition at a time.
+    3. The silence before the first repetition is dropped.
+    4. Training signals are despiked only within (dilated) gesture windows.
+       Elsewhere they stay raw, as live inference sees them, so that short
+       involuntary movements (e.g. natural blinks) remain as negatives.
+    """
+    raw_data = as_raw_data(raw_data)
+    info = raw_data.data["meta"]
+    if gesture is None:
+        gesture = get_recording_gesture(info)
+        if gesture is None:
+            raise ValueError(f"{raw_data.path}: not a gesture recording")
+    gesture = as_gesture(gesture)
+    if gesture not in RECORDABLE_GESTURES:
+        raise ValueError(f"{gesture.name} has no recordings of its own")
+    if not raw_data.data.get("targets"):
+        raise ValueError(f"{raw_data.path}: no target data")
+
+    cam_uid, cam_data = get_camera_data(raw_data, cam_uid=cam_uid)
+    group_ext = get_group_extractor(get_gesture_group(gesture), cam_uid)
+    align_ext = get_extractor(gesture, cam_uid)
+
+    # Target activation on its own clock
+    _targets = raw_data.data["targets"]
+    targ_ts = sync_ts(_targets["target_ts"], _targets["target_ts_recv"])
+    targ = get_activation_target(raw_data)
+
+    # Inputs: the group's channels and the gesture's own share timestamps
+    input_ts, raw_sig = group_ext.extract_from_cam_data(cam_data)
+    _ts, align_sig = align_ext.extract_from_cam_data(cam_data)
+    assert len(input_ts) == len(raw_sig) == len(align_sig)
+    assert input_ts.ndim == 1 and raw_sig.ndim == 2
+    if len(input_ts) < 2:
+        raise ValueError(f"{raw_data.path}: no landmark data")
+
+    # Remove tracking glitches before they skew phase alignment
+    clean_sig = group_ext.despike(input_ts, raw_sig)
+    align_sig = align_ext.despike(input_ts, align_sig)
+
+    # Find data indices that align targets with signal such
+    # all data shares a common set of timestamps
+    targ_idx, input_idx = align_timestamps(targ_ts, input_ts)
+    targ = targ[targ_idx]
+    ts = input_ts[input_idx]
+    raw_sig = raw_sig[input_idx]
+    clean_sig = clean_sig[input_idx]
+    align_sig = normalize_L1(align_sig[input_idx])
+
+    # Find the optimal phase offset that aligns the "energy" of the
+    # targets with that of the signal. This should remove some of
+    # the unwanted influence of reaction time on the recordings.
+    shift = align_phase(ts, align_sig, normalize_L1(targ), info)
+    targ = apply_phase_shift(targ, shift)[:, 0]
+
+    # Then refine the alignment one repetition at a time
+    fps = estimate_fps(ts)
+    limit_seconds = min(
+        RecordingSettings.rep_shift_seconds,
+        RecordingSettings.rep_shift_pause_ratio * get_min_pause(info))
+    targ = align_reps(get_energy(align_sig), targ, int(limit_seconds * fps))
+
+    # Remove initial "silence" in target stream
+    reps = find_reps(targ)
+    if not reps:
+        raise ValueError(f"{raw_data.path}: no gesture repetitions found")
+    j = reps[0][0]
+    ts, targ = ts[j:], targ[j:]
+    raw_sig, clean_sig = raw_sig[j:], clean_sig[j:]
+
+    # Despike gesture windows only
+    half_window = group_ext.despike_half_window(ts)
+    window = dilate(targ > REP_EPS, half_window)
+    signals = np.where(window[:, None], clean_sig, raw_sig)
+
+    return GestureRecording(
+        path=raw_data.path,
+        gesture=gesture,
+        cam_uid=cam_uid,
+        ts=ts,
+        signals=signals.astype(np.float32),
+        raw_signals=raw_sig.astype(np.float32),
+        target=targ.astype(np.float32),
+        cam_data=cam_data,
+        )
+
+
+def _recording_time(path, meta):
+    time_ms = meta.get('time_ms')
+    if time_ms is None:
+        try:
+            time_ms = int(os.path.basename(path).split('_')[-1])
+        except ValueError:
+            time_ms = 0
+    return time_ms
+
+
+def resolve_cam_uid(prefix, gesture_dir=None):
+    """The full camera UID matching a prefix (e.g. the 6 characters in file
+    names), from the gesture recordings' metadata."""
+    gesture_dir = gesture_dir or get_gesture_dir()
+    found = set()
+    for name in os.listdir(gesture_dir):
+        meta_path = os.path.join(gesture_dir, name, META_FILE_NAME)
+        if not os.path.isfile(meta_path):
+            continue
+        with open(meta_path) as f:
+            meta = json.load(f)
+        for cam in meta.get('cameras') or []:
+            uid = cam.get('camera_uid') or ''
+            if uid.startswith(prefix):
+                found.add(uid)
+    if len(found) != 1:
+        raise ValueError(f'Camera UID prefix {prefix!r} matches {found}')
+    return found.pop()
+
+
+def find_gesture_recordings(cam_uid, gesture_dir=None):
+    """Newest calibration recording of each gesture for a camera.
+
+    Returns ``{Gesture: path}`` in Gesture order. Older recordings of a
+    gesture are ignored, so recalibrating a gesture replaces its data.
+    """
+    gesture_dir = gesture_dir or get_gesture_dir()
+    newest = {}
+    for name in os.listdir(gesture_dir):
+        path = os.path.join(gesture_dir, name)
+        meta_path = os.path.join(path, META_FILE_NAME)
+        if not os.path.isfile(meta_path):
+            continue
+        try:
+            with open(meta_path) as f:
+                meta = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.warning("Skipping unreadable recording %s: %s", path, e)
+            continue
+
+        try:
+            gesture = as_gesture(get_recording_gesture(meta))
+        except (KeyError, TypeError):
+            continue
+        if gesture not in RECORDABLE_GESTURES:
+            continue
+
+        # The recording must hold this camera's data
+        cam_uids = {c.get('camera_uid') for c in meta.get('cameras') or []}
+        cam_path = os.path.join(path, f'camera_{cam_uid[:6]}.npz')
+        if cam_uid not in cam_uids or not os.path.isfile(cam_path):
+            continue
+
+        time_ms = _recording_time(path, meta)
+        if gesture not in newest or time_ms > newest[gesture][0]:
+            newest[gesture] = (time_ms, path)
+
+    return {
+        g: newest[g][1]
+        for g in sorted(newest, key=lambda g: g.value)}

@@ -5,15 +5,9 @@ import torch
 
 from ..messages import RawGesture, DiscreteGesture
 from ..utils import EWMA
-from .data import get_extractor
+from .data import get_group_extractor
 from .model import load_gesture_models, load_latest_gesture_models
-from .types import (
-    Gesture,
-    GestureState,
-    as_gesture,
-    HEAD_TILT_EITHER_DEPENDS,
-    BLINK_EITHER_DEPENDS,
-    )
+from .types import Gesture, GestureState, as_gesture
 
 
 logger = logging.getLogger(__name__)
@@ -26,56 +20,82 @@ __all__ = [
 
 
 class GestureProcessor:
-    """Run labeled models on a single live frame using paired extractors."""
+    """Run each camera's gesture model on live landmark results.
+
+    Each model's groups run on their own landmark stream (face or pose).
+    Reports a RawGesture per frame for each trained gesture, and for each
+    combined gesture with a trained component, optionally limited to
+    ``gestures``. A group runs whole even when only some of its gestures
+    are reported, since its gestures compete with one another.
+    """
 
     def __init__(self, model_paths=None, gestures=None):
-        self._gestures = [as_gesture(x) for x in (gestures or [])]
+        self._gestures = {as_gesture(x) for x in (gestures or [])}
         self._model_paths = model_paths
-        self._models = {}  # lazy load
+        self._cameras = {}  # lazy load
 
     def initialize(self):
 
         if self._model_paths:
-            models = load_gesture_models(
-                self._model_paths, gestures=self._gestures)
+            models = load_gesture_models(self._model_paths)
         else:
-            models = load_latest_gesture_models(gestures=self._gestures)
+            models = load_latest_gesture_models()
 
-        self._models = {}
-        for model, cam_uid, gesture_str in models:
-            logger.debug("Loading %s model for camera %s", gesture_str, cam_uid)  # noqa: E501
-            gesture = Gesture[gesture_str].value  # to integer ID
-            extractor = get_extractor(gesture_str, cam_uid=cam_uid)
+        self._cameras = {}
+        reported = set()
+        for cam_uid, (model, _data) in models.items():
             device = next(model.parameters()).device
-            self._models.setdefault(cam_uid, []).append(
-                (model, gesture, extractor, device))
+            groups = []
+            for group in model.trained_groups():
+                outputs = [
+                    g for g in model.output_gestures(group)
+                    if not self._gestures or g in self._gestures]
+                if not outputs:
+                    continue
+                logger.debug(
+                    "Running %s gestures for camera %s: %s", group.name,
+                    cam_uid, ", ".join(g.name for g in outputs))
+                extractor = get_group_extractor(group, cam_uid=cam_uid)
+                groups.append((group, extractor, outputs))
+                reported.update(outputs)
+            if groups:
+                self._cameras[cam_uid] = (model, device, groups)
 
-        if not self._models:
+        if not self._cameras:
             logger.warning("Zero gesture models loaded")
+        missing = self._gestures - reported
+        if missing:
+            logger.warning(
+                "No trained gesture model for: %s",
+                ", ".join(sorted(g.name for g in missing)))
 
-    def _exec_camera_models(self, cam_uid, header_arr, **kwargs):
+    def _exec_camera_models(self, cam_uid, source, header_arr, **kwargs):
 
+        model, device, groups = self._cameras[cam_uid]
         msg_arr = []
-        for model, gesture, extractor, device in self._models[cam_uid]:
+        for group, extractor, outputs in groups:
 
+            if group.source != source:
+                continue
             signals = extractor.extract_live(**kwargs)
             if signals is None:
                 continue
             signals = torch.from_numpy(signals).to(device)
             assert signals.dtype == torch.float32
-            output = model(signals)  # in [0, 1] by construction
-            output = output.tolist()  # also moved to cpu
-            assert len(header_arr) == len(output)
-            msg_arr += [
-                RawGesture(
-                    camera=cam_uid,
-                    timestamp=h.timestamp,
-                    type=gesture,
-                    signal=x[0],
-                    variance=0.0,  # model no longer estimates variance
-                    # uid=sig.id,
-                    )
-                for h, x in zip(header_arr, output)]
+            probs = model.gesture_probs(group, signals)  # in [0, 1]
+
+            for gesture in outputs:
+                output = probs[gesture].tolist()  # also moved to cpu
+                assert len(header_arr) == len(output)
+                msg_arr += [
+                    RawGesture(
+                        camera=cam_uid,
+                        timestamp=h.timestamp,
+                        type=gesture.value,
+                        signal=x,
+                        variance=0.0,  # model doesn't estimate variance
+                        )
+                    for h, x in zip(header_arr, output)]
 
         return msg_arr
 
@@ -85,7 +105,7 @@ class GestureProcessor:
         camera_data = {}
         for header, result in face_results:
             cam_uid = header.camera
-            assert cam_uid in self._models
+            assert cam_uid in self._cameras
             timestamp = header.timestamp
             _, blendshapes, transforms = result
             camera_data.setdefault(cam_uid, []).append(
@@ -101,14 +121,14 @@ class GestureProcessor:
             blendshapes = np.stack(blendshapes, 0)
             transforms = np.stack(transforms, 0)
 
-            # For each matching gesture model...
+            # For each of the camera's face gesture groups...
             msg_arr += self._exec_camera_models(
                 cam_uid,
+                "face",
                 header_arr=header_arr,
                 timestamp=ts_arr,
                 face_blendshapes=blendshapes,
                 face_transforms=transforms,
-                # pose_landmarks=None,
                 )
 
         return msg_arr
@@ -119,7 +139,7 @@ class GestureProcessor:
         camera_data = {}
         for header, result in pose_results:
             cam_uid = header.camera
-            assert cam_uid in self._models
+            assert cam_uid in self._cameras
             timestamp = header.timestamp
             landmarks, _ = result
             camera_data.setdefault(cam_uid, []).append(
@@ -134,14 +154,13 @@ class GestureProcessor:
             ts_arr = np.stack(ts_arr, 0)
             landmarks = np.stack(landmarks, 0)
 
-            # For each matching gesture model...
+            # For each of the camera's pose gesture groups...
             msg_arr += self._exec_camera_models(
                 cam_uid,
+                "pose",
                 header_arr=header_arr,
                 timestamp=ts_arr,
                 pose_landmarks=landmarks,
-                # face_blendshapes=None,
-                # face_transforms=None,
                 )
 
         return msg_arr
@@ -155,7 +174,7 @@ class GestureProcessor:
         assert isinstance(input_arr, (list, tuple))
 
         # Drop inputs for which there are no camera models
-        input_arr = [x for x in input_arr if x[0].camera in self._models]
+        input_arr = [x for x in input_arr if x[0].camera in self._cameras]
 
         output_arr = []
 
@@ -214,10 +233,6 @@ class GestureAccumulator:
 
     def reset(self):
         self._value = 0
-
-
-EITHER_HEAD_TILT_MESSAGE_TYPES = {g.value for g in HEAD_TILT_EITHER_DEPENDS}
-EITHER_BLINK_MESSAGE_TYPES = {g.value for g in BLINK_EITHER_DEPENDS}
 
 
 class RawGestureAggregator:
@@ -286,18 +301,3 @@ class RawGestureAggregator:
         self._prev_msgs[type_] = msg
 
         return msg
-
-    @staticmethod
-    def try_create_either_message(msg):
-
-        new_msg = None
-
-        if msg.type in EITHER_HEAD_TILT_MESSAGE_TYPES:
-            new_msg = DiscreteGesture(*msg)  # copy
-            new_msg.type = Gesture.HEAD_TILT_EITHER.value
-
-        elif msg.type in EITHER_BLINK_MESSAGE_TYPES:
-            new_msg = DiscreteGesture(*msg)  # copy
-            new_msg.type = Gesture.BLINK_EITHER.value
-
-        return new_msg

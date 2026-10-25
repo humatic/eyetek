@@ -335,11 +335,6 @@ class FilterWorker(ZmqProcMethod):
         if out_msg:
             send_event(out_socket, out_msg)
 
-            # Handle "either" messages
-            either = self._raw_gest_agg.try_create_either_message(out_msg)
-            if either:
-                send_event(out_socket, either)
-
     def run(self, zmq_mgr):
 
         inference_in = subscribe_events(
