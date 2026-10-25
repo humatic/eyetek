@@ -4,7 +4,6 @@ import uvicorn
 
 from contextlib import contextmanager
 
-from .fastapi import app
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +45,13 @@ def config_uvicorn_logging():
 
 
 @contextmanager
-def threaded_web_server(addr, init_state=None, join_timeout=None):
+def threaded_web_server(addr, init_state=None, join_timeout=None, app=None):
+    """
+    Serve an ASGI app (default: the legacy API app) from a background thread
+    until the context exits.
+    """
+    if app is None:
+        from .fastapi import app
 
     # Add extra keys to FastAPI app state
     for k, v in (init_state or {}).items():

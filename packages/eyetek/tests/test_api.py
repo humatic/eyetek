@@ -1,0 +1,372 @@
+import threading
+import time
+
+import pytest
+
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from eyetek.api.app import create_app
+from eyetek.api.security import SecurityConfig
+from eyetek.camera import CameraInfo
+from eyetek.common import ZmqManager, mp_context
+from eyetek.config import PipelineConfig
+from eyetek.engine import (
+    EngineBusy,
+    EngineError,
+    EngineStatus,
+    PipelineStatus,
+    RecordingInfo,
+)
+from eyetek.event_proxy import EventProxy, send_event, subscribe_events
+from eyetek.events import bus_to_event
+from eyetek.messages import DiscreteGesture, FilteredPosition, StreamSample
+from eyetek.pipeline import PipelineError
+from eyetek.registry import ModelRegistry
+from eyetek.settings import SettingsStore
+
+
+# The test client ignores base_url for WebSockets
+WS = "ws://localhost:8080"
+
+CAMERA = CameraInfo(
+    0, "Cam", 200, "V4L2", "/dev/video0", 1, 2, "test", "0123456789abcdef"
+)
+
+
+class FakeJobs:
+    def list(self):
+        return []
+
+    def get(self, job_id):
+        raise KeyError(job_id)
+
+    def cancel(self, job_id):
+        raise KeyError(job_id)
+
+    def running(self):
+        return []
+
+
+class FakeEngine:
+    """Records calls; behaves like an idle engine."""
+
+    public = False
+
+    def __init__(self, tmp_path):
+        self.calls = []
+        self.settings = SettingsStore(str(tmp_path / "settings.json"))
+        self.registry = ModelRegistry(
+            str(tmp_path / "calib"), str(tmp_path / "gesture")
+        )
+        self.jobs = FakeJobs()
+        self.busy = False
+
+    def status(self):
+        return EngineStatus(
+            version="test", time_ms=1, public=False, pipeline=PipelineStatus()
+        )
+
+    def list_cameras(self):
+        return [CAMERA]
+
+    def apply(self, config):
+        assert isinstance(config, PipelineConfig)
+        if config.camera == "missing":
+            raise PipelineError("Camera not connected: missing")
+        if self.busy:
+            raise EngineBusy("Eyetek is busy with a calibration")
+        self.calls.append(("apply", config))
+        return self.status()
+
+    def start_pipeline(self):
+        self.calls.append(("start",))
+        return self.status()
+
+    def stop_pipeline(self):
+        self.calls.append(("stop",))
+        return self.status()
+
+    def start_recording(self, kind="record", extra=None):
+        if ("record", "record", None) in self.calls:
+            raise EngineError("Already recording")
+        self.calls.append(("record", kind, extra))
+        return RecordingInfo(id="r", kind=kind, path="/r", started_ms=1)
+
+    def stop_recording(self):
+        return None
+
+
+@pytest.fixture
+def engine(tmp_path):
+    return FakeEngine(tmp_path)
+
+
+@pytest.fixture
+def client(engine, tmp_path):
+    app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        yield client
+
+
+# --- REST ------------------------------------------------------------------
+
+
+def test_health_and_info(client):
+    assert client.get("/api/v1/health").json() == {"ok": True}
+    info = client.get("/api/v1/info").json()
+    assert info["api_version"] == "1" and info["public"] is False
+    assert info["device"] in ("cpu", "cuda", "mps")
+
+
+def test_status_and_cameras(client):
+    assert client.get("/api/v1/status").json()["pipeline"]["state"] == (
+        "stopped"
+    )
+    [camera] = client.get("/api/v1/cameras").json()
+    assert camera["camera_uid"] == CAMERA.camera_uid
+
+
+def test_meta(client):
+    meta = client.get("/api/v1/meta").json()
+    gestures = {g["name"]: g for g in meta["gestures"]}
+    assert gestures["SMILE"]["direction"] == "up"
+    assert gestures["BLINK_EITHER"]["trainable"] is False
+    assert gestures["BLINK_EITHER"]["components"] == [
+        "BLINK_LEFT",
+        "BLINK_RIGHT",
+    ]
+    assert [m["id"] for m in meta["track_modes"]] == [
+        "head_eyes",
+        "head",
+        "eyes",
+    ]
+    presets = {p["id"]: p for p in meta["dwell_presets"]}
+    assert presets["default"]["default"] is True
+    assert "dwell_time" in presets["very_strict"]["settings"]
+
+
+def test_pipeline(client, engine):
+    r = client.put("/api/v1/pipeline", json=dict(tracking=dict(mode="eyes")))
+    assert r.status_code == 200
+    assert engine.calls[-1][1].tracking.mode == "eyes"
+    assert client.post("/api/v1/pipeline/start").status_code == 200
+    assert client.post("/api/v1/pipeline/stop").status_code == 200
+    assert [c[0] for c in engine.calls] == ["apply", "start", "stop"]
+
+
+def test_pipeline_errors(client, engine):
+    r = client.put("/api/v1/pipeline", json=dict(tracking=dict(mode="x")))
+    assert r.status_code == 422
+    r = client.put("/api/v1/pipeline", json=dict(cmaera="0"))
+    assert r.status_code == 422  # typos are rejected
+    r = client.put("/api/v1/pipeline", json=dict(camera="missing"))
+    assert r.status_code == 400 and "missing" in r.json()["detail"]
+    engine.busy = True
+    r = client.put("/api/v1/pipeline", json={})
+    assert r.status_code == 409 and "busy" in r.json()["detail"]
+
+
+def test_recording(client, engine):
+    r = client.post("/api/v1/recording", json=dict(extra=dict(a=1)))
+    assert r.status_code == 200 and r.json()["id"] == "r"
+    assert engine.calls[-1] == ("record", "record", dict(a=1))
+    assert client.post("/api/v1/recording").status_code == 200
+    assert client.post("/api/v1/recording").status_code == 409
+
+
+def test_models(client, engine):
+    import os
+
+    path = os.path.join(
+        engine.registry.model_dir("tracking"), "model_1_0100.pt"
+    )
+    open(path, "wb").close()
+    models = client.get("/api/v1/models/tracking").json()
+    assert [m["id"] for m in models] == ["model_1_0100.pt"]
+    r = client.patch(
+        "/api/v1/models/tracking/model_1_0100.pt", json=dict(label="Desk")
+    )
+    assert r.json()["label"] == "Desk"
+    assert client.get("/api/v1/models/tracking/nope.pt").status_code == 404
+    assert client.get("/api/v1/models/other").status_code == 422
+    active = client.get(f"/api/v1/models/tracking/active/{CAMERA.camera_uid}")
+    assert active.json()["id"] == "model_1_0100.pt"
+    r = client.delete("/api/v1/models/tracking/model_1_0100.pt")
+    assert r.status_code == 204
+    assert client.get("/api/v1/models/tracking").json() == []
+
+
+def test_jobs(client):
+    assert client.get("/api/v1/jobs").json() == []
+    assert client.get("/api/v1/jobs/x").status_code == 404
+    assert client.delete("/api/v1/jobs/x").status_code == 404
+
+
+def test_settings(client):
+    r = client.patch("/api/v1/settings", json=dict(tracking=dict(mode="head")))
+    assert r.status_code == 200 and r.json()["tracking"]["mode"] == "head"
+    assert client.get("/api/v1/settings").json()["tracking"]["mode"] == "head"
+    r = client.patch("/api/v1/settings", json=dict(tracking=dict(mode="x")))
+    assert r.status_code == 422
+    r = client.patch("/api/v1/settings", json=dict(nope=1))
+    assert r.status_code == 422
+
+
+def test_openapi_includes_event_schemas(client):
+    schema = client.get("/openapi.json").json()
+    for name in ("PositionEvent", "GestureEvent", "TargetEventModel"):
+        assert name in schema["components"]["schemas"]
+    ops = {
+        op["operationId"]
+        for path in schema["paths"].values()
+        for op in path.values()
+    }
+    assert {"get_status", "apply_pipeline", "list_models"} <= ops
+
+
+def test_engine_less_app_answers_503(tmp_path):
+    app = create_app(None, webui_dir=str(tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.get("/api/v1/status").status_code == 503
+        assert client.get("/api/v1/health").status_code == 200
+
+
+def test_webui_is_served(engine, tmp_path):
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "index.html").write_text("<p>ui</p>")
+    app = create_app(engine, webui_dir=str(tmp_path / "ui"))
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.get("/").text == "<p>ui</p>"
+        assert client.get("/api/v1/health").status_code == 200
+
+
+# --- Security --------------------------------------------------------------
+
+
+def test_dns_rebinding_is_refused(engine, tmp_path):
+    app = create_app(engine, webui_dir=str(tmp_path))
+    with TestClient(app, base_url="http://evil.example:8080") as client:
+        assert client.get("/api/v1/status").status_code == 403
+    for host in ("http://127.0.0.1:8080", "http://[::1]:8080"):
+        with TestClient(app, base_url=host) as client:
+            assert client.get("/api/v1/status").status_code == 200
+
+
+def test_cross_origin_requests_are_refused(client):
+    evil = {"Origin": "https://evil.example"}
+    assert client.post("/api/v1/pipeline/stop", headers=evil).status_code == (
+        403
+    )
+    same = {"Origin": "http://localhost:8080"}
+    assert client.post("/api/v1/pipeline/stop", headers=same).status_code == (
+        200
+    )
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(WS + "/api/v1/events", headers=evil):
+            pass
+
+
+def test_dev_mode_allows_the_ui_dev_server(engine, tmp_path):
+    app = create_app(engine, dev=True, webui_dir=str(tmp_path))
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        dev = {"Origin": "http://localhost:3000"}
+        r = client.get("/api/v1/status", headers=dev)
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == (
+            "http://localhost:3000"
+        )
+
+
+def test_token(engine, tmp_path):
+    security = SecurityConfig(token="s3cret", check_host=False)
+    app = create_app(engine, security=security, webui_dir=str(tmp_path))
+    with TestClient(app, base_url="http://192.168.1.5:8080") as client:
+        assert client.get("/api/v1/health").status_code == 200  # exempt
+        assert client.get("/api/v1/status").status_code == 401
+        bad = {"Authorization": "Bearer nope"}
+        assert client.get("/api/v1/status", headers=bad).status_code == 401
+        good = {"Authorization": "Bearer s3cret"}
+        assert client.get("/api/v1/status", headers=good).status_code == 200
+
+        # ?token= sets a cookie for the browser's later requests
+        r = client.get("/api/v1/status?token=s3cret")
+        assert r.status_code == 200
+        assert "eyetek_token=s3cret" in r.headers["set-cookie"]
+        assert client.get("/api/v1/status").status_code == 200
+
+
+# --- WebSockets ------------------------------------------------------------
+
+
+@pytest.fixture
+def bus(bus_ports):
+    """A running event bus on a private port block."""
+    stop = mp_context.Event()
+
+    def run():
+        EventProxy(stop_event=stop)()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    yield
+    stop.set()
+    thread.join(5)
+
+
+def test_events_websocket(client, bus):
+    position = FilteredPosition(7, *[(1.0, 2.0)] * 8)
+    gesture = DiscreteGesture(8, 18, 1)
+    with ZmqManager() as zmq_mgr:
+        sink = zmq_mgr.connect("PUB", "tcp://127.0.0.1:%s" % _sink_port())
+        with client.websocket_connect(WS + "/api/v1/events") as ws:
+            assert ws.receive_json()["type"] == "status"  # sent first
+            # Keep publishing until the subscription has propagated
+            received = []
+            deadline = time.monotonic() + 10
+            while len(received) < 2 and time.monotonic() < deadline:
+                send_event(sink, position)
+                send_event(sink, gesture)
+                event = ws.receive_json()
+                if event["type"] not in {e["type"] for e in received}:
+                    received.append(event)
+    by_type = {e["type"]: e for e in received}
+    assert by_type["position"]["mixed_pos"] == [1.0, 2.0]
+    assert by_type["gesture"]["gesture"] == "SMILE"
+
+
+def test_events_websocket_rejects_unknown_types(client, bus):
+    with client.websocket_connect(WS + "/api/v1/events?types=nope") as ws:
+        assert ws.receive_json()["type"] == "error"
+
+
+def test_ingest_websocket(client, bus):
+    with ZmqManager() as zmq_mgr:
+        socket = subscribe_events(zmq_mgr, target=True, stream_sample=True)
+        time.sleep(0.3)
+        with client.websocket_connect(WS + "/api/v1/ingest") as ws:
+            ws.send_json(dict(type="nope"))
+            assert ws.receive_json()["type"] == "error"
+            ws.send_json(dict(type="stream", name="bad name", values=[1]))
+            assert ws.receive_json()["type"] == "error"
+            ws.send_json(
+                dict(type="target", timestamp=5, origin=[0, 0], coord=[1, 2])
+            )
+            ws.send_json(dict(type="stream", name="imu", values=[1, 2, 3]))
+            events = []
+            deadline = time.monotonic() + 10
+            while len(events) < 2 and time.monotonic() < deadline:
+                if socket.poll(200):
+                    events.append(bus_to_event(*socket.recv_multipart()))
+    target, stream = events
+    assert target["type"] == "target" and target["coord"] == (1.0, 2.0)
+    assert stream["type"] == "stream" and stream["values"] == [1, 2, 3]
+    assert stream["timestamp"] > 0  # defaulted on receipt
+    assert StreamSample("imu", 1, [1.0]).name == "imu"
+
+
+def _sink_port():
+    from eyetek.addresses import get_port
+
+    return get_port("event_sink")

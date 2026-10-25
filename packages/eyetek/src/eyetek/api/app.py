@@ -1,0 +1,129 @@
+"""The HTTP API application: REST and WebSocket endpoints plus the web UI."""
+
+import logging
+import os
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic.json_schema import models_json_schema
+
+from .. import __version__
+from ..engine import EngineBusy, EngineError
+from ..events import (
+    GestureEvent,
+    PositionEvent,
+    RawGestureEvent,
+    RawPositionEvent,
+    StreamSampleEvent,
+    TargetEventModel,
+)
+from ..pipeline import PipelineError
+from ..registry import ModelNotFound
+from . import routes, ws
+from .security import SecurityConfig, SecurityMiddleware
+
+
+logger = logging.getLogger(__name__)
+
+
+API_PREFIX = "/api/v1"
+
+# Origins of the web UI's development server (`npm run dev`)
+DEV_ORIGINS = {"http://localhost:3000", "http://127.0.0.1:3000"}
+
+# The web UI (a static export of webui/) is copied here when the package is
+# built; the committed index.html is a placeholder. EYETEK_WEBUI_DIR can
+# point elsewhere, e.g. at a local webui/out build.
+WEBUI_DIR_ENV_VAR = "EYETEK_WEBUI_DIR"
+WEBUI_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "webui")
+
+# Event messages (WebSocket and public ZMQ stream) aren't REST responses,
+# so they are added to the OpenAPI schema explicitly for client generators
+EVENT_MODELS = [
+    PositionEvent,
+    GestureEvent,
+    RawPositionEvent,
+    RawGestureEvent,
+    TargetEventModel,
+    StreamSampleEvent,
+]
+
+
+def _error(status):
+    async def handler(request, exc):
+        detail = exc.args[0] if exc.args else str(exc)
+        return JSONResponse(status_code=status, content=dict(detail=detail))
+
+    return handler
+
+
+def _install_openapi(app):
+    default = app.openapi
+
+    def openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = default()
+        _, defs = models_json_schema(
+            [(m, "serialization") for m in EVENT_MODELS],
+            ref_template="#/components/schemas/{model}",
+        )
+        components = schema.setdefault("components", {})
+        components.setdefault("schemas", {}).update(defs.get("$defs", {}))
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi
+
+
+def get_webui_dir():
+    return os.environ.get(WEBUI_DIR_ENV_VAR) or WEBUI_DIR
+
+
+def create_app(engine=None, security=None, dev=False, webui_dir=None):
+    """
+    Build the API app around an Engine. Without an engine (e.g. to export
+    the OpenAPI schema), endpoints that need one answer 503.
+    """
+    app = FastAPI(
+        title="Eyetek",
+        version=__version__,
+        summary="Webcam eye, head, and gesture tracking.",
+        # Simple operation ids make for readable generated clients
+        generate_unique_id_function=lambda route: route.name,
+    )
+    app.state.engine = engine
+
+    app.add_exception_handler(PipelineError, _error(400))
+    app.add_exception_handler(EngineBusy, _error(409))
+    app.add_exception_handler(EngineError, _error(409))
+    app.add_exception_handler(ModelNotFound, _error(404))
+
+    app.include_router(routes.router, prefix=API_PREFIX)
+    app.include_router(ws.router, prefix=API_PREFIX)
+
+    security = security or SecurityConfig()
+    if dev:
+        security.allowed_origins |= DEV_ORIGINS
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=sorted(DEV_ORIGINS),
+            allow_methods=["*"],
+            allow_headers=["*"],
+            allow_credentials=True,
+        )
+    app.add_middleware(SecurityMiddleware, config=security)
+
+    # Web UI at the root, registered last so /api never falls through to it.
+    # html=True serves index.html for directories (the UI is exported with
+    # trailing slashes) and 404.html for unknown paths.
+    webui_dir = webui_dir or get_webui_dir()
+    if os.path.isfile(os.path.join(webui_dir, "index.html")):
+        app.mount("/", StaticFiles(directory=webui_dir, html=True))
+    else:
+        logger.warning("Web UI not found in %s", webui_dir)
+
+    _install_openapi(app)
+    return app

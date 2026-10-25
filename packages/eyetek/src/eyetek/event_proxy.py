@@ -86,9 +86,13 @@ def subscribe_events(
     return socket
 
 
+def pack_event(msg):
+    """The multipart frames (type, payload) of a bus message."""
+    return [_MSG_CLS_TO_MSG_TYPE[type(msg)], msg.pack()]
+
+
 def send_event(sink_socket, msg):
-    type_ = _MSG_CLS_TO_MSG_TYPE[type(msg)]
-    sink_socket.send_multipart([type_, msg.pack()])
+    sink_socket.send_multipart(pack_event(msg))
 
 
 def send_target_event(sink_socket, **kwargs):

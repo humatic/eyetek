@@ -78,7 +78,7 @@ class EngineBusy(EngineError):
     """Another session has exclusive control of the engine."""
 
 
-# --- Status models -----------------------------------------------------------
+# --- Status models ---------------------------------------------------------
 
 
 class CameraModel(BaseModel):
@@ -165,7 +165,7 @@ class _Recording:
         self.ready_event = ready_event
 
 
-# --- Engine ------------------------------------------------------------------
+# --- Engine ----------------------------------------------------------------
 
 
 class Engine(MultiprocMixin):
@@ -204,7 +204,7 @@ class Engine(MultiprocMixin):
     def public(self):
         return self._public
 
-    # --- Lifecycle -----------------------------------------------------------
+    # --- Lifecycle ----------------------------------------------------------
 
     def start(self):
         super().start()  # exit stack
@@ -248,7 +248,7 @@ class Engine(MultiprocMixin):
                 self._event_socket.close()
                 self._event_socket = None
 
-    # --- Events --------------------------------------------------------------
+    # --- Events -------------------------------------------------------------
 
     def _emit(self, event):
         with self._emit_lock:
@@ -263,7 +263,7 @@ class Engine(MultiprocMixin):
     def _on_job_update(self, info):
         self._emit(dict(type="job", job=info.model_dump()))
 
-    # --- Status --------------------------------------------------------------
+    # --- Status -------------------------------------------------------------
 
     def status(self):
         recording = self._recording
@@ -284,11 +284,15 @@ class Engine(MultiprocMixin):
             jobs=self.jobs.running() if self.jobs else [],
         )
 
+    def list_cameras(self):
+        """Cameras the pipeline can use."""
+        return self._list_cameras()
+
     @property
     def is_streaming(self):
         return self._pipeline.state == "running"
 
-    # --- Sessions ------------------------------------------------------------
+    # --- Sessions -----------------------------------------------------------
 
     def _check_claim(self, claim):
         current = self._claim
@@ -326,7 +330,7 @@ class Engine(MultiprocMixin):
                     self._stop_instance()
         self._emit_status()
 
-    # --- Pipeline ------------------------------------------------------------
+    # --- Pipeline -----------------------------------------------------------
 
     def apply(self, config, claim=None):
         """
@@ -465,7 +469,7 @@ class Engine(MultiprocMixin):
                     return True
         return False
 
-    # --- Recording -----------------------------------------------------------
+    # --- Recording ----------------------------------------------------------
 
     def _recording_dir(self, kind):
         if kind == "calib":
@@ -548,7 +552,7 @@ class Engine(MultiprocMixin):
             shutil.rmtree(info.path)
             logger.info("Discarded recording %s", info.path)
 
-    # --- Training ------------------------------------------------------------
+    # --- Training -----------------------------------------------------------
 
     def finetune(self, recording_path, camera_uid, dwell_time,
                  settings=None, activate=True):  # fmt: skip
