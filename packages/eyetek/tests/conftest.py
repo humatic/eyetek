@@ -46,8 +46,8 @@ def _free_port_block(size=5):
         try:
             for port in range(base, base + size):
                 s = socket.socket()
+                socks.append(s)  # closed below, even if the bind fails
                 s.bind(("127.0.0.1", port))
-                socks.append(s)
         except OSError:
             continue
         finally:
