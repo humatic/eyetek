@@ -6,7 +6,8 @@ the targets (the web config app, signalnet-ui, ...):
   is measured from the base model's gaze, and the recording is fine-tuned
   into a calibrated model for the camera
 - gesture calibration: the user performs a gesture in time with a target
-  sweeping out and back; the recording retrains the camera's gesture model
+  sweeping out and back; the recording retrains the camera's gesture model,
+  or is kept for training later (with other gestures recorded meanwhile)
 
 During a session the engine is claimed (others get 409), runs a dedicated
 pipeline, and records. Afterwards the previous pipeline is restored, and the
@@ -196,13 +197,6 @@ class Session:
                 if msg is None or msg.get("type") == "cancel":
                     raise SessionCancelled()
 
-    async def refresh_pipeline(self):
-        """Re-apply the restored pipeline so it picks up the new model."""
-        config = self.engine.status().pipeline.config
-        if config is not None:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(self.engine.apply, config)
-
     async def cleanup(self):
         if self._receiver:
             self._receiver.cancel()
@@ -370,7 +364,6 @@ async def _tracking_protocol(session):
     calibration = await session.wait_for_job(job)
     session.saved = True
     logger.info("Saved tracking calibration %s", calibration["id"])
-    await session.refresh_pipeline()  # in effect before reporting it
     await session.send(type="saved", calibration=calibration)
 
 
@@ -438,7 +431,10 @@ async def gesture_calibration(websocket: WebSocket):
     server: {type: "state", state: "acquiring" | "ready"}
     server: {type: "tracking", tracking}  whether a face is being tracked
     client: {type: "target", timestamp, origin, coord, vel}  every frame
-    client: {type: "finish"}  the sweeps are done
+    client: {type: "finish", train?}  the sweeps are done; with train false,
+      the recording is kept for later training (POST
+      /gestures/{camera_uid}/train) instead of training now
+    server: {type: "recorded", recording}  (train false) the session ends
     server: {type: "training", step, total}  ...
     server: {type: "saved", model}  the camera's new active gesture model
     client: {type: "cancel"} (or disconnecting) discards everything
@@ -496,18 +492,29 @@ async def _gesture_protocol(session):
                 tracking = now_tracking
                 await session.send(type="tracking", tracking=tracking)
 
-            finished = False
+            finish = None
             for msg in await session.messages(timeout=0.02):
                 kind = msg and msg.get("type")
                 if msg is None or kind == "cancel":
                     return  # discarded in cleanup
                 if kind == "finish":
-                    finished = True
+                    finish = msg
                     break
                 if kind == "target" and state == "ready":
                     await sink.send_multipart(pack_event(_target(msg)))
-            if finished:
+            if finish:
                 break
+
+    if not finish.get("train", True):
+        recording = await session.finish_recording()
+        session.saved = True
+        logger.info("Kept %s recording %s", gesture.name, recording.path)
+        data = await asyncio.to_thread(
+            session.engine.camera_gestures, camera.camera_uid
+        )
+        [kept] = [r for r in data.recordings if r.gesture == gesture.name]
+        await session.send(type="recorded", recording=kept.model_dump())
+        return
 
     await session.send(type="training", step=0, total=None)
     recording = await session.finish_recording()
@@ -519,5 +526,4 @@ async def _gesture_protocol(session):
     model = await session.wait_for_job(job)
     session.saved = True
     logger.info("Saved %s gesture model %s", gesture.name, model["id"])
-    await session.refresh_pipeline()  # in effect before reporting it
     await session.send(type="saved", model=model)

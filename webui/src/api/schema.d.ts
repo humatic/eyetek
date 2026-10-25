@@ -264,6 +264,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gestures/{camera_uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Camera Gestures
+         * @description A camera's gesture model and recordings, including recordings waiting
+         *     for the next training.
+         */
+        get: operations["get_camera_gestures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gestures/{camera_uid}/train": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Train Camera Gestures
+         * @description Retrain a camera's gesture model on the newest recording of each
+         *     gesture. The new model becomes the camera's active one; follow the job
+         *     for progress.
+         */
+        post: operations["train_camera_gestures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs": {
         parameters: {
             query?: never;
@@ -325,6 +368,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** CameraGestures */
+        CameraGestures: {
+            /** Camera Uid */
+            camera_uid: string;
+            /** @description The camera's active gesture model. */
+            model: components["schemas"]["ModelInfo"] | null;
+            /**
+             * Recordings
+             * @description The newest recording of each gesture, which the next training uses.
+             */
+            recordings: components["schemas"]["GestureRecording"][];
+        };
         /** CameraModel */
         CameraModel: {
             /** Index */
@@ -453,6 +508,23 @@ export interface components {
          * @enum {string}
          */
         GestureName: "SHOULDER_UP_LEFT" | "SHOULDER_UP_RIGHT" | "SHOULDER_UP_BOTH" | "HEAD_TURN_LEFT" | "HEAD_TURN_RIGHT" | "HEAD_NOD_UP" | "HEAD_NOD_DOWN" | "HEAD_TILT_LEFT" | "HEAD_TILT_RIGHT" | "HEAD_TILT_EITHER" | "BROWS_UP" | "BROWS_DOWN" | "BLINK_LEFT" | "BLINK_RIGHT" | "BLINK_EITHER" | "BLINK_BOTH" | "PUCKER" | "SMILE" | "SMIRK_LEFT" | "SMIRK_RIGHT";
+        /** GestureRecording */
+        GestureRecording: {
+            /** Gesture */
+            gesture: string;
+            /**
+             * Id
+             * @description The recording's folder name.
+             */
+            id: string;
+            /** Created Ms */
+            created_ms: number | null;
+            /**
+             * Trained
+             * @description Whether the camera's active gesture model was trained on this recording.
+             */
+            trained: boolean;
+        };
         /** GestureSettings */
         GestureSettings: {
             /**
@@ -596,6 +668,13 @@ export interface components {
              * @description Gestures the model was trained on (gesture models).
              */
             gestures: string[];
+            /**
+             * Recordings
+             * @description The recording (folder name) each gesture was trained on (gesture models).
+             */
+            recordings: {
+                [key: string]: string;
+            };
             /**
              * Usable
              * @default true
@@ -1562,6 +1641,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelInfo"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_camera_gestures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraGestures"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    train_camera_gestures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobInfo"];
                 };
             };
             /** @description Validation Error */

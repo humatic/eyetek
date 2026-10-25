@@ -10,6 +10,7 @@ from ..common import get_platform_info
 from ..config import PipelineConfig
 from ..device import get_device
 from ..engine import (
+    CameraGestures,
     CameraModel,
     EngineStatus,
     PipelineStatus,
@@ -171,6 +172,30 @@ def get_active_model(
 ) -> ModelInfo | None:
     """The model a camera uses by default."""
     return engine.registry.active(kind, camera_uid, engine.settings.get())
+
+
+# --- Gestures --------------------------------------------------------------
+
+
+@router.get("/gestures/{camera_uid}")
+def get_camera_gestures(camera_uid: str, engine: EngineDep) -> CameraGestures:
+    """
+    A camera's gesture model and recordings, including recordings waiting
+    for the next training.
+    """
+    return engine.camera_gestures(camera_uid)
+
+
+@router.post("/gestures/{camera_uid}/train")
+def train_camera_gestures(camera_uid: str, engine: EngineDep) -> JobInfo:
+    """
+    Retrain a camera's gesture model on the newest recording of each
+    gesture. The new model becomes the camera's active one; follow the job
+    for progress.
+    """
+    if not engine.camera_gestures(camera_uid).recordings:
+        raise HTTPException(400, "No gesture recordings for this camera")
+    return engine.train_gestures(camera_uid)
 
 
 # --- Jobs ------------------------------------------------------------------

@@ -607,6 +607,86 @@
         }
       }
     },
+    "/api/v1/gestures/{camera_uid}": {
+      "get": {
+        "summary": "Get Camera Gestures",
+        "description": "A camera's gesture model and recordings, including recordings waiting\nfor the next training.",
+        "operationId": "get_camera_gestures",
+        "parameters": [
+          {
+            "name": "camera_uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Camera Uid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraGestures"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gestures/{camera_uid}/train": {
+      "post": {
+        "summary": "Train Camera Gestures",
+        "description": "Retrain a camera's gesture model on the newest recording of each\ngesture. The new model becomes the camera's active one; follow the job\nfor progress.",
+        "operationId": "train_camera_gestures",
+        "parameters": [
+          {
+            "name": "camera_uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Camera Uid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "summary": "List Jobs",
@@ -765,6 +845,40 @@
   },
   "components": {
     "schemas": {
+      "CameraGestures": {
+        "properties": {
+          "camera_uid": {
+            "type": "string",
+            "title": "Camera Uid"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The camera's active gesture model."
+          },
+          "recordings": {
+            "items": {
+              "$ref": "#/components/schemas/GestureRecording"
+            },
+            "type": "array",
+            "title": "Recordings",
+            "description": "The newest recording of each gesture, which the next training uses."
+          }
+        },
+        "type": "object",
+        "required": [
+          "camera_uid",
+          "model",
+          "recordings"
+        ],
+        "title": "CameraGestures"
+      },
       "CameraModel": {
         "properties": {
           "index": {
@@ -1089,6 +1203,43 @@
           "SMIRK_RIGHT"
         ],
         "title": "GestureName"
+      },
+      "GestureRecording": {
+        "properties": {
+          "gesture": {
+            "type": "string",
+            "title": "Gesture"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The recording's folder name."
+          },
+          "created_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Ms"
+          },
+          "trained": {
+            "type": "boolean",
+            "title": "Trained",
+            "description": "Whether the camera's active gesture model was trained on this recording."
+          }
+        },
+        "type": "object",
+        "required": [
+          "gesture",
+          "id",
+          "created_ms",
+          "trained"
+        ],
+        "title": "GestureRecording"
       },
       "GestureSettings": {
         "properties": {
@@ -1418,6 +1569,14 @@
             "title": "Gestures",
             "description": "Gestures the model was trained on (gesture models)."
           },
+          "recordings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Recordings",
+            "description": "The recording (folder name) each gesture was trained on (gesture models)."
+          },
           "usable": {
             "type": "boolean",
             "title": "Usable",
@@ -1451,6 +1610,7 @@
           "label",
           "loss",
           "gestures",
+          "recordings",
           "usable",
           "problem",
           "meta"

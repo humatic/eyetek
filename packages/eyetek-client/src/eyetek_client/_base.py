@@ -231,6 +231,14 @@ class Requests:
         return Request("DELETE", f"/models/{kind}/{model_id}")
 
     @staticmethod
+    def camera_gestures(camera_uid):
+        return Request("GET", f"/gestures/{camera_uid}", m.CameraGestures)
+
+    @staticmethod
+    def train_gestures(camera_uid):
+        return Request("POST", f"/gestures/{camera_uid}/train", m.JobInfo)
+
+    @staticmethod
     def jobs():
         return Request("GET", "/jobs", list[m.JobInfo])
 

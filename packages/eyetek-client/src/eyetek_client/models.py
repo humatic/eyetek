@@ -55,6 +55,19 @@ class GestureMeta(BaseModel):
     """
 
 
+class GestureRecording(BaseModel):
+    gesture: Annotated[str, Field(title="Gesture")]
+    id: Annotated[str, Field(title="Id")]
+    """
+    The recording's folder name.
+    """
+    created_ms: Annotated[int | None, Field(title="Created Ms")]
+    trained: Annotated[bool, Field(title="Trained")]
+    """
+    Whether the camera's active gesture model was trained on this recording.
+    """
+
+
 class GestureSettings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -157,6 +170,10 @@ class ModelInfo(BaseModel):
     gestures: Annotated[list[str], Field(title="Gestures")]
     """
     Gestures the model was trained on (gesture models).
+    """
+    recordings: Annotated[dict[str, str], Field(title="Recordings")]
+    """
+    The recording (folder name) each gesture was trained on (gesture models).
     """
     usable: Annotated[bool, Field(title="Usable")]
     problem: Annotated[str | None, Field(title="Problem")]
@@ -403,6 +420,18 @@ class TargetEventModel(BaseModel):
     origin: Annotated[tuple[float, float], Field(title="Origin")]
     coord: Annotated[tuple[float, float], Field(title="Coord")]
     vel: Annotated[tuple[float, float], Field(title="Vel")]
+
+
+class CameraGestures(BaseModel):
+    camera_uid: Annotated[str, Field(title="Camera Uid")]
+    model: ModelInfo | None
+    """
+    The camera's active gesture model.
+    """
+    recordings: Annotated[list[GestureRecording], Field(title="Recordings")]
+    """
+    The newest recording of each gesture, which the next training uses.
+    """
 
 
 class GestureConfig(BaseModel):

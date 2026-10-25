@@ -56,6 +56,11 @@ class ModelInfo(ResponseModel):
         default_factory=list,
         description="Gestures the model was trained on (gesture models).",
     )
+    recordings: dict[str, str] = Field(
+        default_factory=dict,
+        description="The recording (folder name) each gesture was trained "
+        "on (gesture models).",
+    )
     usable: bool = True
     problem: str | None = Field(
         default=None, description="Why the model can't be used, if not."
@@ -152,10 +157,15 @@ class ModelRegistry:
             fields = dict(usable=False, problem=f"unreadable: {e}")
         else:
             problem = _check_model_data(data)
+            recordings = data.get("recordings") or {}
             fields = dict(
                 camera_uid=data.get("cam_uid"),
                 created_ms=data.get("time_ms"),
-                gestures=sorted(data.get("recordings") or {}),
+                gestures=sorted(recordings),
+                recordings={
+                    g: os.path.basename(os.path.normpath(p))
+                    for g, p in recordings.items()
+                },
                 usable=problem is None,
                 problem=problem,
             )

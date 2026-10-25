@@ -67,6 +67,9 @@ def test_sync_client(server, video_camera):
         assert client.stop_recording().stopped_ms
 
         assert client.models("tracking") == []
+        uid = video_camera.camera_uid
+        gestures = client.camera_gestures(uid)
+        assert gestures.model is None and gestures.recordings == []
         settings = client.update_settings(dict(tracking=dict(mode="eyes")))
         assert settings.tracking.mode == "eyes"
         assert client.jobs() == []
@@ -82,6 +85,8 @@ def test_sync_client_errors(server):
             client.apply(dict(camera="nope"))
         with pytest.raises(NotFound):
             client.model("tracking", "missing.pt")
+        with pytest.raises(BadRequest):
+            client.train_gestures("no-recordings")
     with Eyetek(url, token="wrong") as client:
         with pytest.raises(Unauthorized):
             client.status()

@@ -147,6 +147,16 @@ class AsyncEyetek:
     async def delete_model(self, kind, model_id):
         return await self._send(Requests.delete_model(kind, model_id))
 
+    # --- Gestures -----------------------------------------------------------
+
+    async def camera_gestures(self, camera_uid):
+        """A camera's gesture model, and the recordings training uses."""
+        return await self._send(Requests.camera_gestures(camera_uid))
+
+    async def train_gestures(self, camera_uid):
+        """Retrain a camera's gesture model on its newest recordings."""
+        return await self._send(Requests.train_gestures(camera_uid))
+
     # --- Jobs ---------------------------------------------------------------
 
     async def jobs(self):

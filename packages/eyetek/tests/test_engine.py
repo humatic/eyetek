@@ -200,6 +200,23 @@ def test_finetune_registers_and_activates(
     assert status.pipeline.model_id == job.result["id"]
 
 
+def slow_train_gestures(progress, **kwargs):
+    time.sleep(30)
+
+
+def test_one_gesture_training_per_camera(make_engine, video_camera,
+                                         monkeypatch):  # fmt: skip
+    monkeypatch.setattr(engine_module, "train_gestures", slow_train_gestures)
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    job = engine.train_gestures(uid)
+    try:
+        with pytest.raises(EngineBusy):
+            engine.train_gestures(uid)
+    finally:
+        engine.jobs.cancel(job.id)
+
+
 def test_gesture_training_registers_and_activates(
     make_engine, video_camera, monkeypatch
 ):

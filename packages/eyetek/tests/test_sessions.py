@@ -30,12 +30,17 @@ def fake_finetune(progress, data_path, out_dir, camera_uid, dwell_time):
 
 def fake_train_gestures(progress, camera_uid, recordings, gesture_dir,
                         out_dir):  # fmt: skip
+    from eyetek.gestures.data import find_gesture_recordings
     from eyetek.gestures.train import new_camera_model
 
+    # As the real training: the newest recording of each gesture, plus the
+    # given ones
+    found = find_gesture_recordings(camera_uid, gesture_dir)
+    used = {g.name: p for g, p in found.items()} | dict(recordings)
     progress(1, 1)
     path = os.path.join(out_dir, "gestures_test.pt")
     new_camera_model(camera_uid).save(
-        path, cam_uid=camera_uid, time_ms=1, recordings=recordings
+        path, cam_uid=camera_uid, time_ms=1, recordings=used
     )
     return path
 
@@ -162,6 +167,65 @@ def test_gesture_calibration(setup, video_camera):
         settings = json.load(f)["extra"]["settings"]
     assert settings["gesture_type"] == "SMILE" and settings["mode"] == "up"
     assert settings["gest_dur"] == 1 and settings["pause_dur"] == 1
+
+
+def record_gesture(client, gesture, **finish):
+    """Run a gesture calibration; returns the messages after finishing."""
+    url = WS + "/api/v1/sessions/gesture-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(
+            dict(
+                type="start",
+                gesture=gesture,
+                settings=dict(repeat=3, pause_dur=1, gest_dur=1),
+            )
+        )
+        receive_until(ws, "state")  # acquiring
+        receive_until(ws, "state")  # ready
+        for i in range(10):
+            ws.send_json(target(i))
+        ws.send_json(dict(type="finish", **finish))
+        return receive_until(ws, "recorded" if finish else "saved")
+
+
+def test_gesture_recordings_can_be_trained_later(setup, video_camera):
+    engine, client = setup
+    uid = video_camera.camera_uid
+    url = f"/api/v1/gestures/{uid}"
+    assert client.get(url).json() == dict(
+        camera_uid=uid, model=None, recordings=[]
+    )
+
+    # Recording without training keeps the recording, and trains nothing
+    for gesture in ("SMILE", "BROWS_UP"):
+        messages = record_gesture(client, gesture, train=False)
+        recording = messages[-1]["recording"]
+        assert recording["gesture"] == gesture
+        assert recording["trained"] is False
+        assert not any(m["type"] == "training" for m in messages)
+    assert engine.jobs.list() == []
+    data = client.get(url).json()
+    assert data["model"] is None
+    assert [r["gesture"] for r in data["recordings"]] == [
+        "BROWS_UP",
+        "SMILE",
+    ]
+
+    # One training covers both
+    job = client.post(f"{url}/train").json()
+    job = engine.jobs.wait(job["id"], timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["gestures"] == ["BROWS_UP", "SMILE"]
+    data = client.get(url).json()
+    assert data["model"]["id"] == job.result["id"]
+    assert all(r["trained"] for r in data["recordings"])
+    assert engine.settings.get().gestures.models == {uid: job.result["id"]}
+
+
+def test_training_without_recordings_is_refused(setup):
+    engine, client = setup
+    r = client.post("/api/v1/gestures/nope/train")
+    assert r.status_code == 400 and "No gesture recordings" in r.text
 
 
 def test_cancel_discards_everything(setup):

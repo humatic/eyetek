@@ -44,7 +44,7 @@ from .messages import EngineEvent
 from .pipeline import resolve_pipeline
 from .plugin import validate_plugins
 from .recorder import OutputRecorder
-from .registry import ModelRegistry
+from .registry import ModelInfo, ModelRegistry
 from .relay import PublicEventRelay
 from .server import ServerInstance
 from .settings import SettingsStore
@@ -118,6 +118,28 @@ class RecordingInfo(ResponseModel):
         default=False, description="Whether data has started arriving."
     )
     extra: dict | None = None
+
+
+class GestureRecording(ResponseModel):
+    gesture: str
+    id: str = Field(description="The recording's folder name.")
+    created_ms: int | None = None
+    trained: bool = Field(
+        description="Whether the camera's active gesture model was trained "
+        "on this recording."
+    )
+
+
+class CameraGestures(ResponseModel):
+    camera_uid: str
+    model: ModelInfo | None = Field(
+        default=None, description="The camera's active gesture model."
+    )
+    recordings: list[GestureRecording] = Field(
+        default_factory=list,
+        description="The newest recording of each gesture, which the next "
+        "training uses.",
+    )
 
 
 class SessionInfo(ResponseModel):
@@ -583,6 +605,7 @@ class Engine(MultiprocMixin):
             )
             if activate:
                 self.settings.set_active_calibration(camera_uid, info.id)
+                self._refresh_pipeline()
             return info.model_dump()
 
         return self.jobs.submit(
@@ -602,9 +625,15 @@ class Engine(MultiprocMixin):
         """
         Start a job that retrains a camera's gesture model: the newest
         recording of each gesture in the gesture directory, plus the given
-        `recordings` ({gesture name: path}).
+        `recordings` ({gesture name: path}). One at a time per camera.
         """
         gesture_dir = self.registry.model_dir("gesture")
+        for job in self.jobs.running():
+            if (
+                job.kind == "gesture_training"
+                and job.params.get("camera_uid") == camera_uid
+            ):
+                raise EngineBusy("This camera's gestures are being trained")
 
         def on_done(model_path):
             info = self.registry.register(
@@ -612,6 +641,7 @@ class Engine(MultiprocMixin):
             )
             if activate:
                 self.settings.set_active_gesture_model(camera_uid, info.id)
+                self._refresh_pipeline()
             return info.model_dump()
 
         return self.jobs.submit(
@@ -626,3 +656,54 @@ class Engine(MultiprocMixin):
             params=dict(camera_uid=camera_uid, recordings=recordings or {}),
             on_done=on_done,
         )
+
+    def camera_gestures(self, camera_uid):
+        """
+        A camera's gesture data: its active model, and the newest recording
+        of each gesture with whether that model was trained on it (recordings
+        that aren't are waiting for the next training).
+        """
+        from .gestures.data import find_gesture_recordings
+
+        model = self.registry.active(
+            "gesture", camera_uid, self.settings.get()
+        )
+        in_model = model.recordings if model else {}
+        found = find_gesture_recordings(
+            camera_uid, self.registry.model_dir("gesture")
+        )
+        recordings = []
+        for gesture, path in found.items():
+            record_id = os.path.basename(path)
+            try:
+                created_ms = int(record_id.rsplit("_", 1)[-1])
+            except ValueError:
+                created_ms = None
+            recordings.append(
+                GestureRecording(
+                    gesture=gesture.name,
+                    id=record_id,
+                    created_ms=created_ms,
+                    trained=in_model.get(gesture.name) == record_id,
+                )
+            )
+        return CameraGestures(
+            camera_uid=camera_uid, model=model, recordings=recordings
+        )
+
+    def _refresh_pipeline(self):
+        """
+        Restart the running pipeline if its models changed (e.g. a new
+        active model). A session's pipeline is left alone; the one it
+        restores afterwards picks up the change anyway.
+        """
+        with self._lock:
+            if self._claim is not None or self._pipeline.config is None:
+                return
+            if self._pipeline.state not in ("starting", "running"):
+                return
+            try:
+                self._apply(self._pipeline.config)
+            except Exception:
+                logger.exception("Failed to refresh the pipeline")
+        self._emit_status()
