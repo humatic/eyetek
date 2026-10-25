@@ -5,6 +5,7 @@ import torch.nn.functional as F
 from copy import deepcopy
 
 from ..assets import get_base_model_path
+from ..device import get_device
 
 from .intrinsics import SystemIntrinsics
 from .data_manager import ModelDataManager
@@ -68,11 +69,7 @@ def load_model(
     model_cls = model_cls or Model
 
     # Validate device (use GPU if available)
-    if not device:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    if isinstance(device, str):
-        assert device in ("cpu", "cuda")
-        device = torch.device(device)
+    device = get_device(device)
 
     # Load model from file
     args = model_args or []

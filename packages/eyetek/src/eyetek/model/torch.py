@@ -9,6 +9,8 @@ from contextlib import ExitStack
 from torch import optim
 from typing import NamedTuple
 
+from ..device import get_device
+
 
 class StepResult(NamedTuple):
     step: int
@@ -219,7 +221,7 @@ def generic_learn(
         raise RuntimeError("max_epochs required")
 
     # Prepare model
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
     model.to(device)
     model.train()
 

@@ -7,6 +7,7 @@ import time
 import torch
 
 from ..assets import get_base_model_path
+from ..device import get_device
 from .data_manager import prep_input_data
 from .model import Model, AccLoss, load_model
 from .run_data import RunData
@@ -357,7 +358,7 @@ def finetune_model(
     # Load eyetek model
     base_model_path = base_model_path or get_base_model_path()
     logger.info("Finetuning model: %s", base_model_path)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
     model, _ = Model.load(base_model_path, device=device)
     model.to(device)
     model.eval()

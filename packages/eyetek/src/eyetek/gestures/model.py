@@ -35,6 +35,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from eyetek.common import get_gesture_model_paths
+from eyetek.device import get_device
 from eyetek.model.torch import SaveMixin
 
 from .types import (
@@ -283,13 +284,7 @@ class GestureModel(SaveMixin, nn.Module):
 
 
 def _get_device(device=None):
-    # Use GPU if available
-    if not device:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    if isinstance(device, str):
-        assert device in ("cpu", "cuda")
-        device = torch.device(device)
-    return device
+    return get_device(device)
 
 
 def _check_model_data(data):
