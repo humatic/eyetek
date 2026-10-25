@@ -1,5 +1,4 @@
 import numpy as np
-import os
 import rich
 import torch
 
@@ -32,26 +31,6 @@ def extract_blendshapes(blendshapes):
     if blendshapes.ndim == 2:
         return blendshapes[:, idx]
     return blendshapes[idx]
-
-
-# TODO: remove
-def validate_raw_data_paths(paths):
-    if isinstance(paths, str):
-        paths = [paths]
-    data_paths = []
-    for _path in paths:
-        if not os.path.exists(_path):
-            raise OSError(f"Path does not exist: {_path}")
-        elif os.path.isfile(_path):
-            data_paths.append(_path)
-        elif os.path.isdir(_path):
-            for root, dirs, files in os.walk(_path):
-                for p in files:
-                    if not p.endswith(".npz"):
-                        continue
-                    p = os.path.join(root, p)
-                    data_paths.append(p)
-    return data_paths
 
 
 class IdxLookup:

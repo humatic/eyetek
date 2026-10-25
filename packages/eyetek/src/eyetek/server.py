@@ -344,10 +344,6 @@ class ServerManager:
             self._finetuner.stop()
             self._finetuner = None
 
-    # def report_context(self):
-    #     # This may need to be handled by ZMQ_PULL
-    #     rich.print('[red]TODO[/red]')
-
 
 def add_public_argument(parser):
     parser.add_argument(
