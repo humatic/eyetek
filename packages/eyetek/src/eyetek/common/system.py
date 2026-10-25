@@ -23,13 +23,22 @@ __all__ = [
 APP_NAME = "Eyetek"
 
 
+# Environment variable that overrides the app directory, e.g. to keep
+# separate data sets or to isolate tests
+APP_DIR_ENV_VAR = "EYETEK_HOME"
+
+
 def get_app_dir(app_name=None):
 
     app_name = app_name or APP_NAME
 
     system = platform.system()
 
-    if system == "Windows":
+    override = os.getenv(APP_DIR_ENV_VAR)
+    if override and app_name == APP_NAME:
+        app_dir = os.path.abspath(os.path.expanduser(override))
+
+    elif system == "Windows":
         # Get LOCALAPPDATA on Windows
         local_app_data = os.getenv(
             "LOCALAPPDATA", expanduser("~\\AppData\\Local")

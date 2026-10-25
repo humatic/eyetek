@@ -58,8 +58,14 @@ def test_exit_stack_server_lifecycle():
     assert closed == [1]
 
 
+def test_app_dir_override(app_dir):
+    assert system.get_app_dir() == str(app_dir / "eyetek")
+    assert system.get_calib_dir() == str(app_dir / "eyetek" / "calib")
+
+
 @pytest.mark.skipif(platform.system() != "Linux", reason="XDG layout")
-def test_app_dirs_follow_xdg(app_dir):
+def test_app_dirs_follow_xdg(app_dir, monkeypatch):
+    monkeypatch.delenv("EYETEK_HOME")
     root = system.get_app_dir()
     assert root == os.path.join(str(app_dir), ".local", "share", "eyetek")
     assert os.path.isdir(system.get_calib_dir())
