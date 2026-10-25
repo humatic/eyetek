@@ -1,0 +1,51 @@
+name: Platforms
+
+# The test suite on every supported Python version, and on macOS and
+# Windows. macOS and Windows minutes cost a private repo 10x and 2x, so for
+# now this only runs when started by hand (Actions > Platforms > Run
+# workflow). See MAINTAINING.md for when it should run automatically.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.12", "3.13", "3.14"]
+        include:
+          - os: macos-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags are needed for the package version
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # CPU-only torch, as in ci.yml
+      - name: Install dependencies (CPU-only torch)
+        shell: bash
+        run: |
+          uv venv --python ${{ matrix.python }}
+          uv export --frozen --no-hashes --no-emit-workspace --all-packages \
+            --all-extras --group dev -o constraints.txt
+          uv pip install --torch-backend cpu -c constraints.txt \
+            -e "packages/eyetek[demo]" -e packages/eyetek-client --group dev
+      - run: uv run --no-sync pytest

@@ -1,9 +1,17 @@
 name: CI
 
+# Runs on Linux only, to keep a private repo's Actions minutes low. The
+# other platforms and Python versions are in platforms.yml. See
+# MAINTAINING.md for what runs when.
+
 on:
   push:
     branches: [main, dev]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,6 +20,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
@@ -20,6 +29,7 @@ jobs:
 
   webui:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: webui
@@ -37,18 +47,8 @@ jobs:
       - run: npm run build
 
   test:
-    name: test (${{ matrix.os }}, py${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        python: ["3.12", "3.13", "3.14"]
-        include:
-          - os: macos-latest
-            python: "3.12"
-          - os: windows-latest
-            python: "3.12"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -62,9 +62,8 @@ jobs:
       # other package is pinned to its uv.lock version via constraints.
       # Local `uv sync` still installs the GPU-enabled torch.
       - name: Install dependencies (CPU-only torch)
-        shell: bash
         run: |
-          uv venv --python ${{ matrix.python }}
+          uv venv --python 3.12
           uv export --frozen --no-hashes --no-emit-workspace --all-packages \
             --all-extras --group dev -o constraints.txt
           uv pip install --torch-backend cpu -c constraints.txt \
@@ -74,18 +73,14 @@ jobs:
       # Generated code must match the committed API schema (the schema
       # itself is checked by the tests)
       - uses: extractions/setup-just@v3
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
       - uses: actions/setup-node@v5
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
           node-version-file: webui/.nvmrc
           cache: npm
           cache-dependency-path: webui/package-lock.json
       - name: Install web UI dependencies (for its generated types)
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         run: npm ci --prefix webui
       - name: Check generated code
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         env:
           UV_NO_SYNC: "1"  # keep the CPU-only environment
         run: |
@@ -94,6 +89,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:

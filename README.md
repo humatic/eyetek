@@ -83,6 +83,12 @@ The tests fail if the committed schema is out of date, and CI also fails if
 the generated code is.
 
 
+## Maintaining
+
+How the GitHub repository, its workflows and releases are set up, and
+what's left for when it goes public: [MAINTAINING.md](MAINTAINING.md).
+
+
 ## Versioning
 
 All packages share one version, taken from `v*` git tags (e.g. `v0.8.0`).
