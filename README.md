@@ -23,9 +23,20 @@ example:
 
     uv run eyetek-server -v
 
-Build the distributions into `dist/`:
+Common tasks are wrapped in a [justfile](justfile) (run `just` to list them):
 
-    uv build --all-packages
+    just check    # lint, format check, and tests (what CI runs)
+    just fmt      # fix lint and formatting
+    just test -k dwell   # run a subset of tests
+    just build    # build all distributions into dist/
+    just serve -v # run the tracking server
+
+Tests never touch your real Eyetek data: they run against a temporary app
+directory.
+
+To have `git blame` skip bulk formatting commits:
+
+    git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 
 ## Versioning
