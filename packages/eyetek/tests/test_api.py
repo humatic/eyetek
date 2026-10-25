@@ -318,19 +318,31 @@ def bus(bus_ports):
 def test_events_websocket(client, bus):
     position = FilteredPosition(7, *[(1.0, 2.0)] * 8)
     gesture = DiscreteGesture(8, 18, 1)
-    with ZmqManager() as zmq_mgr:
-        sink = zmq_mgr.connect("PUB", "tcp://127.0.0.1:%s" % _sink_port())
-        with client.websocket_connect(WS + "/api/v1/events") as ws:
-            assert ws.receive_json()["type"] == "status"  # sent first
-            # Keep publishing until the subscription has propagated
-            received = []
-            deadline = time.monotonic() + 10
-            while len(received) < 2 and time.monotonic() < deadline:
+    done = threading.Event()
+
+    def publish():
+        # Keep publishing until received: messages sent before the
+        # WebSocket's subscription reaches the bus are dropped (ZMQ's "slow
+        # joiner"), so a single burst could leave the test waiting forever
+        with ZmqManager() as zmq_mgr:
+            sink = zmq_mgr.connect("PUB", f"tcp://127.0.0.1:{_sink_port()}")
+            while not done.wait(0.05):
                 send_event(sink, position)
                 send_event(sink, gesture)
+
+    publisher = threading.Thread(target=publish, daemon=True)
+    publisher.start()
+    try:
+        with client.websocket_connect(WS + "/api/v1/events") as ws:
+            assert ws.receive_json()["type"] == "status"  # sent first
+            received = []
+            while len(received) < 2:
                 event = ws.receive_json()
                 if event["type"] not in {e["type"] for e in received}:
                     received.append(event)
+    finally:
+        done.set()
+        publisher.join(5)
     by_type = {e["type"]: e for e in received}
     assert by_type["position"]["mixed_pos"] == [1.0, 2.0]
     assert by_type["gesture"]["gesture"] == "SMILE"

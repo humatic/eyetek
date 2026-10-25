@@ -157,6 +157,16 @@ class Claim:
         self.previous_config = None  # pipeline to restore on release
 
 
+def _collect_semaphores():
+    """
+    Finalize discarded multiprocessing events and queues now. Left to a
+    later garbage collection, their semaphores can be finalized from inside
+    the resource tracker while it registers new ones, which it doesn't
+    support ("ResourceTracker called reentrantly ... might leak").
+    """
+    gc.collect()
+
+
 class _Recording:
     def __init__(self, info, proc, stop_event, ready_event):
         self.info = info
@@ -411,12 +421,8 @@ class Engine(MultiprocMixin):
             logger.info("Stopping pipeline")
             instance.trigger_stop_event()
             instance.stop()  # waits for the workers to exit
-            # Finalize the instance's semaphores (events) now. Left to a
-            # later garbage collection, they can be finalized from inside the
-            # resource tracker while it registers new ones, which it doesn't
-            # support ("ResourceTracker called reentrantly").
             del instance
-            gc.collect()
+            _collect_semaphores()
 
     def _fail(self, error):
         logger.error("Pipeline failed: %s", error)
@@ -542,7 +548,10 @@ class Engine(MultiprocMixin):
             recording.proc.join()
         recording.info.stopped_ms = get_now_ms()
         logger.info("Recording saved: %s", recording.info.path)
-        return recording.info
+        info = recording.info
+        del recording
+        _collect_semaphores()
+        return info
 
     def discard_recording(self, info):
         """Delete a stopped recording's folder."""
