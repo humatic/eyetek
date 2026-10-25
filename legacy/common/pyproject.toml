@@ -1,0 +1,21 @@
+[project]
+name = "eyetek-common"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+description = "Python package containing common classes, utilities, and schema shared between the Eyetek services."
+readme = "README.md"
+requires-python = ">=3.10"
+dynamic = ["version"]
+dependencies = [
+    "numpy>=1.26",
+    "pyzmq>=27.1.0",
+    "rich>=13.8.0",
+]
+
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+
+[tool.setuptools.dynamic]
+version = {attr = "eyetek.common.__version__"}
