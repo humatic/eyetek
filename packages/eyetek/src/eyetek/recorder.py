@@ -260,7 +260,13 @@ class FilteredPositionRecordHandler(BaseRecordHandler):
 
 class OutputRecorder(ZmqProcMethod):
     def __init__(
-        self, *args, out_path=None, handlers=None, extra=None, **kwargs
+        self,
+        *args,
+        out_path=None,
+        handlers=None,
+        extra=None,
+        cameras=None,
+        **kwargs,
     ):
         super().__init__(*args, **kwargs)
         self._out_path = validate_out_path(out_path, exist_ok=True)
@@ -274,14 +280,21 @@ class OutputRecorder(ZmqProcMethod):
         self._handlers += validate_handlers(handlers or [])
         self._extra = extra
 
+        # Cameras in the stream being recorded (CameraInfo objects). When
+        # not given, fall back to every camera connected to the system.
+        self._cameras = cameras
+
+    def _get_cameras(self):
+        if self._cameras is None:
+            return list_opencv_cameras()
+        return list(self._cameras)
+
     def _save_record_info(self, path, record_uid):
         data = dict(
             uid=record_uid,
             time=get_now_str(),
             time_ms=get_now_ms(),
-            cameras=[
-                info._asdict() for info in list_opencv_cameras()
-            ],  # TODO: only include cameras that are present in stream
+            cameras=[info._asdict() for info in self._get_cameras()],
             extra=self._extra or None,
         )
         with open(path, "w") as f:

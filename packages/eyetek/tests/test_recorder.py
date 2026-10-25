@@ -91,3 +91,17 @@ def test_camera_record_handler_writes_video_and_timestamps(tmp_path):
     assert count_frames(str(tmp_path / "camera_abcdef.mp4")) == 10
     data, _ = np_load(tmp_path / "camera_abcdef.npz")
     np.testing.assert_array_equal(data["frame_ts"], timestamps)
+
+
+def test_record_info_lists_streamed_cameras(tmp_path):
+    import json
+
+    from eyetek.camera import CameraInfo
+    from eyetek.recorder import OutputRecorder
+
+    camera = CameraInfo(0, "Cam", 200, "V4L2", "/dev/video0", 1, 2, "p", "ab")
+    rec = OutputRecorder(out_path=str(tmp_path), cameras=[camera])
+    rec._save_record_info(str(tmp_path / "record.json"), "uid")
+    info = json.loads((tmp_path / "record.json").read_text())
+    assert info["cameras"] == [camera._asdict()]
+    assert info["uid"] == "uid"

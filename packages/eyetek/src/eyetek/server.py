@@ -209,6 +209,7 @@ class ServerInstance(MultiprocMixin):
             out_path=out_path,
             handlers=handlers,
             extra=extra,
+            cameras=self._cameras,
         )
         self._recorder_events = events
 
