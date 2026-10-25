@@ -115,7 +115,7 @@ class ServerInstance(MultiprocMixin):
     @property
     def is_recording(self):
         event = self._recorder_events and self._recorder_events.ready_event
-        return event and event.is_set()
+        return bool(event and event.is_set())
 
     @property
     def is_broadcasting_video(self):
@@ -247,15 +247,15 @@ class ServerManager:
 
     @property
     def is_streaming(self):
-        return self._instance and self._instance.is_streaming
+        return bool(self._instance and self._instance.is_streaming)
 
     @property
     def is_recording(self):
-        return self._instance and self._instance.is_recording
+        return bool(self._instance and self._instance.is_recording)
 
     @property
     def is_broadcasting_video(self):
-        return self._instance and self._instance.is_broadcasting_video
+        return bool(self._instance and self._instance.is_broadcasting_video)
 
     def get_status(self):
         return dict(
