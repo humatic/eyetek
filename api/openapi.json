@@ -722,42 +722,6 @@
           }
         }
       },
-      "put": {
-        "summary": "Replace Settings",
-        "operationId": "replace_settings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Settings"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Settings"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
       "patch": {
         "summary": "Update Settings",
         "description": "Merge a partial settings object. In the calibrations and models maps,\nnull removes a camera's entry.",
@@ -804,24 +768,24 @@
       "CameraModel": {
         "properties": {
           "index": {
-            "title": "Index",
-            "type": "integer"
+            "type": "integer",
+            "title": "Index"
           },
           "name": {
-            "title": "Name",
-            "type": "string"
+            "type": "string",
+            "title": "Name"
           },
           "backend_code": {
-            "title": "Backend Code",
-            "type": "integer"
+            "type": "integer",
+            "title": "Backend Code"
           },
           "backend_name": {
-            "title": "Backend Name",
-            "type": "string"
+            "type": "string",
+            "title": "Backend Name"
           },
           "path": {
-            "title": "Path",
-            "type": "string"
+            "type": "string",
+            "title": "Path"
           },
           "vid": {
             "anyOf": [
@@ -846,14 +810,15 @@
             "title": "Pid"
           },
           "platform_name": {
-            "title": "Platform Name",
-            "type": "string"
+            "type": "string",
+            "title": "Platform Name"
           },
           "camera_uid": {
-            "title": "Camera Uid",
-            "type": "string"
+            "type": "string",
+            "title": "Camera Uid"
           }
         },
+        "type": "object",
         "required": [
           "index",
           "name",
@@ -865,8 +830,7 @@
           "platform_name",
           "camera_uid"
         ],
-        "title": "CameraModel",
-        "type": "object"
+        "title": "CameraModel"
       },
       "DwellPresetMeta": {
         "properties": {
@@ -893,23 +857,24 @@
         "required": [
           "id",
           "label",
-          "settings"
+          "settings",
+          "default"
         ],
         "title": "DwellPresetMeta"
       },
       "EngineStatus": {
         "properties": {
           "version": {
-            "title": "Version",
-            "type": "string"
+            "type": "string",
+            "title": "Version"
           },
           "time_ms": {
-            "title": "Time Ms",
-            "type": "integer"
+            "type": "integer",
+            "title": "Time Ms"
           },
           "public": {
-            "title": "Public",
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Public"
           },
           "pipeline": {
             "$ref": "#/components/schemas/PipelineStatus"
@@ -922,8 +887,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "session": {
             "anyOf": [
@@ -933,38 +897,39 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "jobs": {
-            "description": "Running jobs.",
             "items": {
               "$ref": "#/components/schemas/JobInfo"
             },
+            "type": "array",
             "title": "Jobs",
-            "type": "array"
+            "description": "Running jobs."
           },
           "ports": {
             "$ref": "#/components/schemas/Ports"
           }
         },
+        "type": "object",
         "required": [
           "version",
           "time_ms",
           "public",
-          "pipeline"
+          "pipeline",
+          "recording",
+          "session",
+          "jobs",
+          "ports"
         ],
-        "title": "EngineStatus",
-        "type": "object"
+        "title": "EngineStatus"
       },
       "GestureConfig": {
-        "additionalProperties": false,
-        "description": "Gesture detection.",
         "properties": {
           "enabled": {
-            "default": false,
+            "type": "boolean",
             "title": "Enabled",
-            "type": "boolean"
+            "default": false
           },
           "camera": {
             "anyOf": [
@@ -975,17 +940,16 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Camera for gestures. Default: the tracking camera.",
-            "title": "Camera"
+            "title": "Camera",
+            "description": "Camera for gestures. Default: the tracking camera."
           },
           "gestures": {
-            "description": "Gestures to report. Default: every trained gesture.",
             "items": {
               "$ref": "#/components/schemas/GestureName"
             },
+            "type": "array",
             "title": "Gestures",
-            "type": "array"
+            "description": "Gestures to report. Default: every trained gesture."
           },
           "models": {
             "anyOf": [
@@ -999,13 +963,14 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Gesture model ids. Default: each camera's active model.",
-            "title": "Models"
+            "title": "Models",
+            "description": "Gesture model ids. Default: each camera's active model."
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "title": "GestureConfig",
-        "type": "object"
+        "description": "Gesture detection."
       },
       "GestureGroupMeta": {
         "properties": {
@@ -1093,11 +1058,14 @@
           "name",
           "group",
           "source",
-          "trainable"
+          "trainable",
+          "components",
+          "direction"
         ],
         "title": "GestureMeta"
       },
       "GestureName": {
+        "type": "string",
         "enum": [
           "SHOULDER_UP_LEFT",
           "SHOULDER_UP_RIGHT",
@@ -1120,8 +1088,7 @@
           "SMIRK_LEFT",
           "SMIRK_RIGHT"
         ],
-        "title": "GestureName",
-        "type": "string"
+        "title": "GestureName"
       },
       "GestureSettings": {
         "properties": {
@@ -1161,6 +1128,12 @@
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "enabled",
+          "camera",
+          "gestures",
+          "models"
+        ],
         "title": "GestureSettings"
       },
       "HTTPValidationError": {
@@ -1185,6 +1158,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "ok"
+        ],
         "title": "Health"
       },
       "Info": {
@@ -1221,7 +1197,9 @@
         },
         "type": "object",
         "required": [
+          "name",
           "version",
+          "api_version",
           "platform",
           "device",
           "public"
@@ -1231,15 +1209,15 @@
       "JobInfo": {
         "properties": {
           "id": {
-            "title": "Id",
-            "type": "string"
+            "type": "string",
+            "title": "Id"
           },
           "kind": {
-            "title": "Kind",
-            "type": "string"
+            "type": "string",
+            "title": "Kind"
           },
           "state": {
-            "default": "running",
+            "type": "string",
             "enum": [
               "running",
               "succeeded",
@@ -1247,7 +1225,7 @@
               "cancelled"
             ],
             "title": "State",
-            "type": "string"
+            "default": "running"
           },
           "step": {
             "anyOf": [
@@ -1258,9 +1236,8 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Progress so far.",
-            "title": "Step"
+            "title": "Step",
+            "description": "Progress so far."
           },
           "total": {
             "anyOf": [
@@ -1271,9 +1248,8 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Steps in total.",
-            "title": "Total"
+            "title": "Total",
+            "description": "Steps in total."
           },
           "result": {
             "anyOf": [
@@ -1285,7 +1261,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Result"
           },
           "error": {
@@ -1297,12 +1272,11 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Error"
           },
           "created_ms": {
-            "title": "Created Ms",
-            "type": "integer"
+            "type": "integer",
+            "title": "Created Ms"
           },
           "finished_ms": {
             "anyOf": [
@@ -1313,22 +1287,28 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Finished Ms"
           },
           "params": {
             "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
+            "type": "object",
+            "title": "Params"
           }
         },
+        "type": "object",
         "required": [
           "id",
           "kind",
-          "created_ms"
+          "state",
+          "step",
+          "total",
+          "result",
+          "error",
+          "created_ms",
+          "finished_ms",
+          "params"
         ],
-        "title": "JobInfo",
-        "type": "object"
+        "title": "JobInfo"
       },
       "Meta": {
         "properties": {
@@ -1465,7 +1445,15 @@
         "type": "object",
         "required": [
           "id",
-          "kind"
+          "kind",
+          "camera_uid",
+          "created_ms",
+          "label",
+          "loss",
+          "gestures",
+          "usable",
+          "problem",
+          "meta"
         ],
         "title": "ModelInfo"
       },
@@ -1488,8 +1476,6 @@
         "title": "ModelUpdate"
       },
       "PipelineConfig": {
-        "additionalProperties": false,
-        "description": "What the tracking pipeline should run.",
         "properties": {
           "camera": {
             "anyOf": [
@@ -1500,9 +1486,8 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Tracking camera: UID, name, device path, or index. Default: the default camera from the settings, else the first one.",
-            "title": "Camera"
+            "title": "Camera",
+            "description": "Tracking camera: UID, name, device path, or index. Default: the default camera from the settings, else the first one."
           },
           "tracking": {
             "$ref": "#/components/schemas/TrackingConfig"
@@ -1511,39 +1496,41 @@
             "$ref": "#/components/schemas/GestureConfig"
           },
           "face": {
-            "default": true,
-            "description": "Run face landmarking.",
+            "type": "boolean",
             "title": "Face",
-            "type": "boolean"
+            "description": "Run face landmarking.",
+            "default": true
           },
           "pose": {
-            "default": true,
-            "description": "Run pose landmarking.",
+            "type": "boolean",
             "title": "Pose",
-            "type": "boolean"
+            "description": "Run pose landmarking.",
+            "default": true
           },
           "broadcast_video": {
-            "default": false,
-            "description": "Publish compressed camera frames (for monitoring).",
+            "type": "boolean",
             "title": "Broadcast Video",
-            "type": "boolean"
+            "description": "Publish compressed camera frames (for monitoring).",
+            "default": false
           },
           "plugins": {
-            "description": "Recorder plugin classes, as import paths.",
             "items": {
               "type": "string"
             },
+            "type": "array",
             "title": "Plugins",
-            "type": "array"
+            "description": "Recorder plugin classes, as import paths."
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "title": "PipelineConfig",
-        "type": "object"
+        "description": "What the tracking pipeline should run."
       },
       "PipelineStatus": {
         "properties": {
           "state": {
-            "default": "stopped",
+            "type": "string",
             "enum": [
               "stopped",
               "starting",
@@ -1551,7 +1538,7 @@
               "error"
             ],
             "title": "State",
-            "type": "string"
+            "default": "stopped"
           },
           "error": {
             "anyOf": [
@@ -1562,7 +1549,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Error"
           },
           "config": {
@@ -1573,8 +1559,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "started_ms": {
             "anyOf": [
@@ -1585,15 +1570,14 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Started Ms"
           },
           "cameras": {
             "items": {
               "$ref": "#/components/schemas/CameraModel"
             },
-            "title": "Cameras",
-            "type": "array"
+            "type": "array",
+            "title": "Cameras"
           },
           "tracking_camera_uid": {
             "anyOf": [
@@ -1604,7 +1588,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Tracking Camera Uid"
           },
           "model_id": {
@@ -1616,9 +1599,8 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Tracking calibration id, or \"base\".",
-            "title": "Model Id"
+            "title": "Model Id",
+            "description": "Tracking calibration id, or \"base\"."
           },
           "gesture_camera_uid": {
             "anyOf": [
@@ -1629,71 +1611,88 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Gesture Camera Uid"
           },
           "gesture_model_ids": {
             "items": {
               "type": "string"
             },
-            "title": "Gesture Model Ids",
-            "type": "array"
+            "type": "array",
+            "title": "Gesture Model Ids"
           },
           "gestures": {
             "items": {
               "type": "string"
             },
-            "title": "Gestures",
-            "type": "array"
+            "type": "array",
+            "title": "Gestures"
           }
         },
-        "title": "PipelineStatus",
-        "type": "object"
+        "type": "object",
+        "required": [
+          "state",
+          "error",
+          "config",
+          "started_ms",
+          "cameras",
+          "tracking_camera_uid",
+          "model_id",
+          "gesture_camera_uid",
+          "gesture_model_ids",
+          "gestures"
+        ],
+        "title": "PipelineStatus"
       },
       "Ports": {
         "properties": {
           "event_sink": {
-            "title": "Event Sink",
-            "type": "integer"
+            "type": "integer",
+            "title": "Event Sink"
           },
           "event_pub": {
-            "title": "Event Pub",
-            "type": "integer"
+            "type": "integer",
+            "title": "Event Pub"
           },
           "public_events": {
-            "title": "Public Events",
-            "type": "integer"
+            "type": "integer",
+            "title": "Public Events"
           },
           "video": {
-            "title": "Video",
-            "type": "integer"
+            "type": "integer",
+            "title": "Video"
           }
         },
-        "title": "Ports",
-        "type": "object"
+        "type": "object",
+        "required": [
+          "event_sink",
+          "event_pub",
+          "public_events",
+          "video"
+        ],
+        "title": "Ports"
       },
       "RecordingInfo": {
         "properties": {
           "id": {
-            "title": "Id",
-            "type": "string"
+            "type": "string",
+            "title": "Id"
           },
           "kind": {
+            "type": "string",
             "enum": [
               "record",
               "calib",
               "gesture"
             ],
-            "title": "Kind",
-            "type": "string"
+            "title": "Kind"
           },
           "path": {
-            "title": "Path",
-            "type": "string"
+            "type": "string",
+            "title": "Path"
           },
           "started_ms": {
-            "title": "Started Ms",
-            "type": "integer"
+            "type": "integer",
+            "title": "Started Ms"
           },
           "stopped_ms": {
             "anyOf": [
@@ -1704,14 +1703,13 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Stopped Ms"
           },
           "ready": {
-            "default": false,
-            "description": "Whether data has started arriving.",
+            "type": "boolean",
             "title": "Ready",
-            "type": "boolean"
+            "description": "Whether data has started arriving.",
+            "default": false
           },
           "extra": {
             "anyOf": [
@@ -1723,18 +1721,20 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Extra"
           }
         },
+        "type": "object",
         "required": [
           "id",
           "kind",
           "path",
-          "started_ms"
+          "started_ms",
+          "stopped_ms",
+          "ready",
+          "extra"
         ],
-        "title": "RecordingInfo",
-        "type": "object"
+        "title": "RecordingInfo"
       },
       "ScreenInfo": {
         "properties": {
@@ -1767,20 +1767,20 @@
       "SessionInfo": {
         "properties": {
           "owner": {
-            "title": "Owner",
-            "type": "string"
+            "type": "string",
+            "title": "Owner"
           },
           "since_ms": {
-            "title": "Since Ms",
-            "type": "integer"
+            "type": "integer",
+            "title": "Since Ms"
           }
         },
+        "type": "object",
         "required": [
           "owner",
           "since_ms"
         ],
-        "title": "SessionInfo",
-        "type": "object"
+        "title": "SessionInfo"
       },
       "Settings": {
         "properties": {
@@ -1805,6 +1805,12 @@
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "version",
+          "autostart",
+          "tracking",
+          "gestures"
+        ],
         "title": "Settings"
       },
       "StartRecording": {
@@ -1874,18 +1880,17 @@
         "required": [
           "id",
           "label",
-          "weights"
+          "weights",
+          "default"
         ],
         "title": "TrackModeMeta"
       },
       "TrackingConfig": {
-        "additionalProperties": false,
-        "description": "Head and eye tracking, which produces the cursor position.",
         "properties": {
           "enabled": {
-            "default": true,
+            "type": "boolean",
             "title": "Enabled",
-            "type": "boolean"
+            "default": true
           },
           "model": {
             "anyOf": [
@@ -1896,26 +1901,23 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Tracking calibration id, or \"base\" for the uncalibrated base model. Default: the camera's active calibration.",
-            "title": "Model"
+            "title": "Model",
+            "description": "Tracking calibration id, or \"base\" for the uncalibrated base model. Default: the camera's active calibration."
           },
           "mode": {
-            "default": "head_eyes",
-            "description": "What moves the cursor: head, eyes, or both.",
+            "type": "string",
             "enum": [
               "head_eyes",
               "head",
               "eyes"
             ],
             "title": "Mode",
-            "type": "string"
+            "description": "What moves the cursor: head, eyes, or both.",
+            "default": "head_eyes"
           },
           "weights": {
             "anyOf": [
               {
-                "maxItems": 3,
-                "minItems": 3,
                 "prefixItems": [
                   {
                     "type": "number"
@@ -1927,33 +1929,35 @@
                     "type": "number"
                   }
                 ],
-                "type": "array"
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Custom mixer weights (left eye, right eye, head); overrides mode.",
-            "title": "Weights"
+            "title": "Weights",
+            "description": "Custom mixer weights (left eye, right eye, head); overrides mode."
           },
           "smoothing": {
             "anyOf": [
               {
-                "minimum": 0,
-                "type": "number"
+                "type": "number",
+                "minimum": 0.0
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Jitter filter threshold in cm (0 disables). Default: 2.5.",
-            "title": "Smoothing"
+            "title": "Smoothing",
+            "description": "Jitter filter threshold in cm (0 disables). Default: 2.5."
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "title": "TrackingConfig",
-        "type": "object"
+        "description": "Head and eye tracking, which produces the cursor position."
       },
       "TrackingSettings": {
         "properties": {
@@ -2002,6 +2006,12 @@
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "camera",
+          "mode",
+          "smoothing",
+          "calibrations"
+        ],
         "title": "TrackingSettings"
       },
       "ValidationError": {
@@ -2071,6 +2081,7 @@
           }
         },
         "required": [
+          "type",
           "timestamp",
           "gesture",
           "state"
@@ -2092,6 +2103,7 @@
           }
         },
         "required": [
+          "type",
           "job"
         ],
         "title": "JobEvent",
@@ -2225,6 +2237,7 @@
           }
         },
         "required": [
+          "type",
           "timestamp",
           "mixed_pos",
           "mixed_var",
@@ -2269,6 +2282,7 @@
           }
         },
         "required": [
+          "type",
           "camera",
           "timestamp",
           "gesture",
@@ -2306,6 +2320,7 @@
           }
         },
         "required": [
+          "type",
           "camera",
           "timestamp",
           "eye_l",
@@ -2406,6 +2421,7 @@
           }
         },
         "required": [
+          "type",
           "status"
         ],
         "title": "StatusEvent",
@@ -2437,6 +2453,7 @@
           }
         },
         "required": [
+          "type",
           "name",
           "timestamp",
           "values"
@@ -2505,9 +2522,11 @@
           }
         },
         "required": [
+          "type",
           "timestamp",
           "origin",
-          "coord"
+          "coord",
+          "vel"
         ],
         "title": "TargetEventModel",
         "type": "object"

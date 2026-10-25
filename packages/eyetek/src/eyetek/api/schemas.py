@@ -4,9 +4,9 @@ import re
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
-from ..config import StrictModel
+from ..config import ResponseModel, StrictModel
 from ..dwell import DWELL_PRESETS, DWELL_PRESETS_DEFAULT_INDEX
 from ..engine import EngineStatus
 from ..jobs import JobInfo
@@ -23,11 +23,11 @@ from ..tracking import DEFAULT_TRACK_MODE, TRACK_MODES
 API_VERSION = "1"
 
 
-class Health(BaseModel):
+class Health(ResponseModel):
     ok: bool = True
 
 
-class Info(BaseModel):
+class Info(ResponseModel):
     name: str = "eyetek"
     version: str
     api_version: str = API_VERSION
@@ -38,24 +38,26 @@ class Info(BaseModel):
     )
 
 
-class StatusEvent(BaseModel):
+class StatusEvent(ResponseModel):
     """The server's status changed (sent first on every event stream)."""
 
     type: Literal["status"] = "status"
     status: EngineStatus
 
 
-class JobEvent(BaseModel):
+class JobEvent(ResponseModel):
     """A job's progress or state changed."""
 
     type: Literal["job"] = "job"
     job: JobInfo
 
 
-class ScreenInfo(BaseModel):
+class ScreenInfo(ResponseModel):
     """The client's screen, as calibration records it (see describe_screen)."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(
+        extra="allow", json_schema_serialization_defaults_required=True
+    )
 
     physicalDotsPerInch: float = Field(
         description="Pixels per inch, in the client's (CSS) pixels."
@@ -82,7 +84,7 @@ class ModelUpdate(StrictModel):
 # --- Metadata --------------------------------------------------------------
 
 
-class GestureMeta(BaseModel):
+class GestureMeta(ResponseModel):
     name: str
     group: str
     source: Literal["face", "pose"]
@@ -99,7 +101,7 @@ class GestureMeta(BaseModel):
     )
 
 
-class GestureGroupMeta(BaseModel):
+class GestureGroupMeta(ResponseModel):
     name: str
     source: Literal["face", "pose"]
     gestures: list[str] = Field(
@@ -107,21 +109,21 @@ class GestureGroupMeta(BaseModel):
     )
 
 
-class TrackModeMeta(BaseModel):
+class TrackModeMeta(ResponseModel):
     id: str
     label: str
     weights: tuple[float, float, float]
     default: bool = False
 
 
-class DwellPresetMeta(BaseModel):
+class DwellPresetMeta(ResponseModel):
     id: str
     label: str
     settings: dict
     default: bool = False
 
 
-class Meta(BaseModel):
+class Meta(ResponseModel):
     gestures: list[GestureMeta]
     gesture_groups: list[GestureGroupMeta]
     track_modes: list[TrackModeMeta]

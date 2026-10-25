@@ -16,9 +16,10 @@ import uuid
 from queue import Empty
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .common import get_now_ms, mp_context
+from .config import ResponseModel
 from .common.logging import config_logging_to_queue
 
 
@@ -31,7 +32,7 @@ JobState = Literal["running", "succeeded", "failed", "cancelled"]
 CANCEL_TIMEOUT = 5
 
 
-class JobInfo(BaseModel):
+class JobInfo(ResponseModel):
     id: str
     kind: str
     state: JobState = "running"

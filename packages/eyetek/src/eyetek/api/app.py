@@ -79,7 +79,9 @@ def _install_openapi(app):
             ref_template="#/components/schemas/{model}",
         )
         components = schema.setdefault("components", {})
-        components.setdefault("schemas", {}).update(defs.get("$defs", {}))
+        schemas = components.setdefault("schemas", {})
+        for name, definition in defs.get("$defs", {}).items():
+            schemas.setdefault(name, definition)  # keep FastAPI's own
         app.openapi_schema = schema
         return schema
 

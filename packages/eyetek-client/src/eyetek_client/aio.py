@@ -166,9 +166,6 @@ class AsyncEyetek:
     async def update_settings(self, patch):
         return await self._send(Requests.update_settings(patch))
 
-    async def replace_settings(self, settings):
-        return await self._send(Requests.replace_settings(settings))
-
     # --- Streams ------------------------------------------------------------
 
     async def events(self, types=DEFAULT_EVENT_TYPES):

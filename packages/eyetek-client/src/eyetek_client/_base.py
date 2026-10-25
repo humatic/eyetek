@@ -250,11 +250,6 @@ class Requests:
     def update_settings(patch):
         return Request("PATCH", "/settings", m.Settings, body=dict(patch))
 
-    @staticmethod
-    def replace_settings(settings):
-        body = _model(m.Settings, settings)
-        return Request("PUT", "/settings", m.Settings, body=body)
-
 
 def ingest_message(kind, **fields):
     """A message for the ingest WebSocket (None fields are left out)."""

@@ -22,7 +22,7 @@ from typing import Literal
 
 import zmq
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import __version__
 from .addresses import (
@@ -37,7 +37,7 @@ from .common import (
     mp_context,
 )
 from .common.multiproc import start_proc
-from .config import PipelineConfig
+from .config import PipelineConfig, ResponseModel
 from .event_proxy import ENGINE_EVENT, EventProxy
 from .jobs import JobInfo, JobManager, finetune_tracking, train_gestures
 from .messages import EngineEvent
@@ -81,7 +81,7 @@ class EngineBusy(EngineError):
 # --- Status models ---------------------------------------------------------
 
 
-class CameraModel(BaseModel):
+class CameraModel(ResponseModel):
     index: int
     name: str
     backend_code: int
@@ -93,7 +93,7 @@ class CameraModel(BaseModel):
     camera_uid: str
 
 
-class PipelineStatus(BaseModel):
+class PipelineStatus(ResponseModel):
     state: PipelineState = "stopped"
     error: str | None = None
     config: PipelineConfig | None = None
@@ -108,7 +108,7 @@ class PipelineStatus(BaseModel):
     gestures: list[str] = Field(default_factory=list)
 
 
-class RecordingInfo(BaseModel):
+class RecordingInfo(ResponseModel):
     id: str
     kind: RecordingKind
     path: str
@@ -120,12 +120,12 @@ class RecordingInfo(BaseModel):
     extra: dict | None = None
 
 
-class SessionInfo(BaseModel):
+class SessionInfo(ResponseModel):
     owner: str
     since_ms: int
 
 
-class Ports(BaseModel):
+class Ports(ResponseModel):
     event_sink: int = Field(default_factory=lambda: get_port("event_sink"))
     event_pub: int = Field(default_factory=lambda: get_port("event_pub"))
     public_events: int = Field(
@@ -134,7 +134,7 @@ class Ports(BaseModel):
     video: int = Field(default_factory=lambda: get_port("video"))
 
 
-class EngineStatus(BaseModel):
+class EngineStatus(ResponseModel):
     version: str
     time_ms: int
     public: bool

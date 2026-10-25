@@ -8,9 +8,10 @@ endpoint) get these JSON events instead, whose schema is part of the API.
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from . import event_proxy as ep
+from .config import ResponseModel
 from .gestures import Gesture, GestureState
 from .messages import (
     DiscreteGesture,
@@ -27,7 +28,7 @@ XY = tuple[float, float]
 XYZ = tuple[float, float, float]
 
 
-class PositionEvent(BaseModel):
+class PositionEvent(ResponseModel):
     """
     The fused screen position, in cm from the screen's top-left corner, with
     its estimated variance. `mixed_pos` is what moves the cursor; the
@@ -46,7 +47,7 @@ class PositionEvent(BaseModel):
     head_var: XY
 
 
-class GestureEvent(BaseModel):
+class GestureEvent(ResponseModel):
     """A gesture started (ACTIVE) or ended (INACTIVE)."""
 
     type: Literal["gesture"] = "gesture"
@@ -55,7 +56,7 @@ class GestureEvent(BaseModel):
     state: Literal["ACTIVE", "INACTIVE"]
 
 
-class RawGestureEvent(BaseModel):
+class RawGestureEvent(ResponseModel):
     """A camera's per-frame gesture probability, before discretizing."""
 
     type: Literal["raw_gesture"] = "raw_gesture"
@@ -66,14 +67,14 @@ class RawGestureEvent(BaseModel):
     variance: float
 
 
-class RawPositionPartModel(BaseModel):
+class RawPositionPartModel(ResponseModel):
     screen: XY
     pos: XYZ
     ori: XYZ
     rel_ori: XYZ
 
 
-class RawPositionEvent(BaseModel):
+class RawPositionEvent(ResponseModel):
     """A camera's per-frame estimates, before fusing across cameras."""
 
     type: Literal["raw_position"] = "raw_position"
@@ -84,7 +85,7 @@ class RawPositionEvent(BaseModel):
     head: RawPositionPartModel
 
 
-class TargetEventModel(BaseModel):
+class TargetEventModel(ResponseModel):
     """
     An on-screen target (e.g. during calibration), in screen pixels.
     `origin` is the offset of the drawing area on the screen.
@@ -97,7 +98,7 @@ class TargetEventModel(BaseModel):
     vel: XY = (0.0, 0.0)
 
 
-class StreamSampleEvent(BaseModel):
+class StreamSampleEvent(ResponseModel):
     """A sample of an external data stream (see StreamSample)."""
 
     type: Literal["stream"] = "stream"

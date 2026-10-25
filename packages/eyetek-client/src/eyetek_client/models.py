@@ -23,7 +23,7 @@ class DwellPresetMeta(BaseModel):
     id: Annotated[str, Field(title="Id")]
     label: Annotated[str, Field(title="Label")]
     settings: Annotated[dict[str, Any], Field(title="Settings")]
-    default: Annotated[bool, Field(title="Default")] = False
+    default: Annotated[bool, Field(title="Default")]
 
 
 class GestureGroupMeta(BaseModel):
@@ -43,13 +43,13 @@ class GestureMeta(BaseModel):
     """
     Combined gestures aren't trained; their components are.
     """
-    components: Annotated[list[str] | None, Field(title="Components")] = None
+    components: Annotated[list[str], Field(title="Components")]
     """
     For a combined gesture, the gestures it combines.
     """
     direction: Annotated[
         Literal["up", "down", "left", "right"] | None, Field(title="Direction")
-    ] = None
+    ]
     """
     Direction of the calibration target's sweep.
     """
@@ -59,8 +59,8 @@ class GestureSettings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    enabled: Annotated[bool, Field(title="Enabled")] = False
-    camera: Annotated[str | None, Field(title="Camera")] = None
+    enabled: Annotated[bool, Field(title="Enabled")]
+    camera: Annotated[str | None, Field(title="Camera")]
     """
     Camera for gestures. Default: the tracking camera.
     """
@@ -88,27 +88,26 @@ class GestureSettings(BaseModel):
                 "SMIRK_LEFT",
                 "SMIRK_RIGHT",
             ]
-        ]
-        | None,
+        ],
         Field(title="Gestures"),
-    ] = None
+    ]
     """
     Gestures to report. Default: every trained gesture.
     """
-    models: Annotated[dict[str, str] | None, Field(title="Models")] = None
+    models: Annotated[dict[str, str], Field(title="Models")]
     """
     Active gesture model id per camera UID.
     """
 
 
 class Health(BaseModel):
-    ok: Annotated[bool, Field(title="Ok")] = True
+    ok: Annotated[bool, Field(title="Ok")]
 
 
 class Info(BaseModel):
-    name: Annotated[str, Field(title="Name")] = "eyetek"
+    name: Annotated[str, Field(title="Name")]
     version: Annotated[str, Field(title="Version")]
-    api_version: Annotated[str, Field(title="Api Version")] = "1"
+    api_version: Annotated[str, Field(title="Api Version")]
     platform: Annotated[dict[str, Any], Field(title="Platform")]
     device: Annotated[str, Field(title="Device")]
     """
@@ -126,45 +125,45 @@ class JobInfo(BaseModel):
     state: Annotated[
         Literal["running", "succeeded", "failed", "cancelled"],
         Field(title="State"),
-    ] = "running"
-    step: Annotated[int | None, Field(title="Step")] = None
+    ]
+    step: Annotated[int | None, Field(title="Step")]
     """
     Progress so far.
     """
-    total: Annotated[int | None, Field(title="Total")] = None
+    total: Annotated[int | None, Field(title="Total")]
     """
     Steps in total.
     """
-    result: Annotated[dict[str, Any] | None, Field(title="Result")] = None
-    error: Annotated[str | None, Field(title="Error")] = None
+    result: Annotated[dict[str, Any] | None, Field(title="Result")]
+    error: Annotated[str | None, Field(title="Error")]
     created_ms: Annotated[int, Field(title="Created Ms")]
-    finished_ms: Annotated[int | None, Field(title="Finished Ms")] = None
-    params: Annotated[dict[str, Any] | None, Field(title="Params")] = None
+    finished_ms: Annotated[int | None, Field(title="Finished Ms")]
+    params: Annotated[dict[str, Any], Field(title="Params")]
 
 
 class ModelInfo(BaseModel):
     id: Annotated[str, Field(title="Id")]
     kind: Annotated[Literal["tracking", "gesture"], Field(title="Kind")]
-    camera_uid: Annotated[str | None, Field(title="Camera Uid")] = None
+    camera_uid: Annotated[str | None, Field(title="Camera Uid")]
     """
     Camera the model was trained for (unknown for tracking calibrations made before the registry existed).
     """
-    created_ms: Annotated[int | None, Field(title="Created Ms")] = None
-    label: Annotated[str | None, Field(title="Label")] = None
-    loss: Annotated[float | None, Field(title="Loss")] = None
+    created_ms: Annotated[int | None, Field(title="Created Ms")]
+    label: Annotated[str | None, Field(title="Label")]
+    loss: Annotated[float | None, Field(title="Loss")]
     """
     Final training loss (tracking models).
     """
-    gestures: Annotated[list[str] | None, Field(title="Gestures")] = None
+    gestures: Annotated[list[str], Field(title="Gestures")]
     """
     Gestures the model was trained on (gesture models).
     """
-    usable: Annotated[bool, Field(title="Usable")] = True
-    problem: Annotated[str | None, Field(title="Problem")] = None
+    usable: Annotated[bool, Field(title="Usable")]
+    problem: Annotated[str | None, Field(title="Problem")]
     """
     Why the model can't be used, if not.
     """
-    meta: Annotated[dict[str, Any] | None, Field(title="Meta")] = None
+    meta: Annotated[dict[str, Any], Field(title="Meta")]
     """
     Other metadata saved with the model (e.g. settings).
     """
@@ -178,10 +177,10 @@ class ModelUpdate(BaseModel):
 
 
 class Ports(BaseModel):
-    event_sink: Annotated[int | None, Field(title="Event Sink")] = None
-    event_pub: Annotated[int | None, Field(title="Event Pub")] = None
-    public_events: Annotated[int | None, Field(title="Public Events")] = None
-    video: Annotated[int | None, Field(title="Video")] = None
+    event_sink: Annotated[int, Field(title="Event Sink")]
+    event_pub: Annotated[int, Field(title="Event Pub")]
+    public_events: Annotated[int, Field(title="Public Events")]
+    video: Annotated[int, Field(title="Video")]
 
 
 class RecordingInfo(BaseModel):
@@ -189,12 +188,12 @@ class RecordingInfo(BaseModel):
     kind: Annotated[Literal["record", "calib", "gesture"], Field(title="Kind")]
     path: Annotated[str, Field(title="Path")]
     started_ms: Annotated[int, Field(title="Started Ms")]
-    stopped_ms: Annotated[int | None, Field(title="Stopped Ms")] = None
-    ready: Annotated[bool, Field(title="Ready")] = False
+    stopped_ms: Annotated[int | None, Field(title="Stopped Ms")]
+    ready: Annotated[bool, Field(title="Ready")]
     """
     Whether data has started arriving.
     """
-    extra: Annotated[dict[str, Any] | None, Field(title="Extra")] = None
+    extra: Annotated[dict[str, Any] | None, Field(title="Extra")]
 
 
 class ScreenInfo(BaseModel):
@@ -243,21 +242,21 @@ class TrackModeMeta(BaseModel):
     id: Annotated[str, Field(title="Id")]
     label: Annotated[str, Field(title="Label")]
     weights: Annotated[tuple[float, float, float], Field(title="Weights")]
-    default: Annotated[bool, Field(title="Default")] = False
+    default: Annotated[bool, Field(title="Default")]
 
 
 class Weights(RootModel[tuple[float, float, float]]):
     root: Annotated[
         tuple[float, float, float],
         Field(max_length=3, min_length=3, title="Weights"),
-    ] = None
+    ]
     """
     Custom mixer weights (left eye, right eye, head); overrides mode.
     """
 
 
 class Smoothing(RootModel[float]):
-    root: Annotated[float, Field(ge=0.0, title="Smoothing")] = None
+    root: Annotated[float, Field(ge=0.0, title="Smoothing")]
     """
     Jitter filter threshold in cm (0 disables). Default: 2.5.
     """
@@ -300,17 +299,13 @@ class TrackingSettings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    camera: Annotated[str | None, Field(title="Camera")] = None
+    camera: Annotated[str | None, Field(title="Camera")]
     """
     Default camera: UID, name, device path, or index.
     """
-    mode: Annotated[
-        Literal["head_eyes", "head", "eyes"], Field(title="Mode")
-    ] = "head_eyes"
-    smoothing: Annotated[Smoothing1 | None, Field(title="Smoothing")] = None
-    calibrations: Annotated[
-        dict[str, str] | None, Field(title="Calibrations")
-    ] = None
+    mode: Annotated[Literal["head_eyes", "head", "eyes"], Field(title="Mode")]
+    smoothing: Annotated[Smoothing1 | None, Field(title="Smoothing")]
+    calibrations: Annotated[dict[str, str], Field(title="Calibrations")]
     """
     Active tracking calibration id per camera UID.
     """
@@ -329,7 +324,7 @@ class GestureEvent(BaseModel):
     A gesture started (ACTIVE) or ended (INACTIVE).
     """
 
-    type: Annotated[Literal["gesture"], Field(title="Type")] = "gesture"
+    type: Annotated[Literal["gesture"], Field(title="Type")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     gesture: Annotated[str, Field(title="Gesture")]
     state: Annotated[Literal["ACTIVE", "INACTIVE"], Field(title="State")]
@@ -340,7 +335,7 @@ class JobEvent(BaseModel):
     A job's progress or state changed.
     """
 
-    type: Annotated[Literal["job"], Field(title="Type")] = "job"
+    type: Annotated[Literal["job"], Field(title="Type")]
     job: JobInfo
 
 
@@ -351,7 +346,7 @@ class PositionEvent(BaseModel):
     per-component estimates are included for reference.
     """
 
-    type: Annotated[Literal["position"], Field(title="Type")] = "position"
+    type: Annotated[Literal["position"], Field(title="Type")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     """
     Capture time of the frame (ms).
@@ -371,9 +366,7 @@ class RawGestureEvent(BaseModel):
     A camera's per-frame gesture probability, before discretizing.
     """
 
-    type: Annotated[Literal["raw_gesture"], Field(title="Type")] = (
-        "raw_gesture"
-    )
+    type: Annotated[Literal["raw_gesture"], Field(title="Type")]
     camera: Annotated[str, Field(title="Camera")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     gesture: Annotated[str, Field(title="Gesture")]
@@ -393,7 +386,7 @@ class StreamSampleEvent(BaseModel):
     A sample of an external data stream (see StreamSample).
     """
 
-    type: Annotated[Literal["stream"], Field(title="Type")] = "stream"
+    type: Annotated[Literal["stream"], Field(title="Type")]
     name: Annotated[str, Field(title="Name")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     values: Annotated[list[float], Field(title="Values")]
@@ -405,11 +398,11 @@ class TargetEventModel(BaseModel):
     `origin` is the offset of the drawing area on the screen.
     """
 
-    type: Annotated[Literal["target"], Field(title="Type")] = "target"
+    type: Annotated[Literal["target"], Field(title="Type")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     origin: Annotated[tuple[float, float], Field(title="Origin")]
     coord: Annotated[tuple[float, float], Field(title="Coord")]
-    vel: Annotated[tuple[float, float], Field(title="Vel")] = [0.0, 0.0]
+    vel: Annotated[tuple[float, float], Field(title="Vel")]
 
 
 class GestureConfig(BaseModel):
@@ -515,38 +508,36 @@ class PipelineStatus(BaseModel):
     state: Annotated[
         Literal["stopped", "starting", "running", "error"],
         Field(title="State"),
-    ] = "stopped"
-    error: Annotated[str | None, Field(title="Error")] = None
-    config: PipelineConfig | None = None
-    started_ms: Annotated[int | None, Field(title="Started Ms")] = None
-    cameras: Annotated[list[CameraModel] | None, Field(title="Cameras")] = None
+    ]
+    error: Annotated[str | None, Field(title="Error")]
+    config: PipelineConfig | None
+    started_ms: Annotated[int | None, Field(title="Started Ms")]
+    cameras: Annotated[list[CameraModel], Field(title="Cameras")]
     tracking_camera_uid: Annotated[
         str | None, Field(title="Tracking Camera Uid")
-    ] = None
-    model_id: Annotated[str | None, Field(title="Model Id")] = None
+    ]
+    model_id: Annotated[str | None, Field(title="Model Id")]
     """
     Tracking calibration id, or "base".
     """
     gesture_camera_uid: Annotated[
         str | None, Field(title="Gesture Camera Uid")
-    ] = None
-    gesture_model_ids: Annotated[
-        list[str] | None, Field(title="Gesture Model Ids")
-    ] = None
-    gestures: Annotated[list[str] | None, Field(title="Gestures")] = None
+    ]
+    gesture_model_ids: Annotated[list[str], Field(title="Gesture Model Ids")]
+    gestures: Annotated[list[str], Field(title="Gestures")]
 
 
 class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[1], Field(title="Version")] = 1
-    autostart: Annotated[bool, Field(title="Autostart")] = False
+    version: Annotated[Literal[1], Field(title="Version")]
+    autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.
     """
-    tracking: TrackingSettings | None = None
-    gestures: GestureSettings | None = None
+    tracking: TrackingSettings
+    gestures: GestureSettings
 
 
 class RawPositionEvent(BaseModel):
@@ -554,9 +545,7 @@ class RawPositionEvent(BaseModel):
     A camera's per-frame estimates, before fusing across cameras.
     """
 
-    type: Annotated[Literal["raw_position"], Field(title="Type")] = (
-        "raw_position"
-    )
+    type: Annotated[Literal["raw_position"], Field(title="Type")]
     camera: Annotated[str, Field(title="Camera")]
     timestamp: Annotated[int, Field(title="Timestamp")]
     eye_l: RawPositionPartModel
@@ -569,13 +558,13 @@ class EngineStatus(BaseModel):
     time_ms: Annotated[int, Field(title="Time Ms")]
     public: Annotated[bool, Field(title="Public")]
     pipeline: PipelineStatus
-    recording: RecordingInfo | None = None
-    session: SessionInfo | None = None
-    jobs: Annotated[list[JobInfo] | None, Field(title="Jobs")] = None
+    recording: RecordingInfo | None
+    session: SessionInfo | None
+    jobs: Annotated[list[JobInfo], Field(title="Jobs")]
     """
     Running jobs.
     """
-    ports: Ports | None = None
+    ports: Ports
 
 
 class StatusEvent(BaseModel):
@@ -583,5 +572,5 @@ class StatusEvent(BaseModel):
     The server's status changed (sent first on every event stream).
     """
 
-    type: Annotated[Literal["status"], Field(title="Type")] = "status"
+    type: Annotated[Literal["status"], Field(title="Type")]
     status: EngineStatus

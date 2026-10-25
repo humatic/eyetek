@@ -179,9 +179,6 @@ class Eyetek:
         """Merge a partial settings dict (None removes a model id entry)."""
         return self._send(Requests.update_settings(patch))
 
-    def replace_settings(self, settings):
-        return self._send(Requests.replace_settings(settings))
-
     # --- Streams ------------------------------------------------------------
 
     def events(self, types=DEFAULT_EVENT_TYPES):

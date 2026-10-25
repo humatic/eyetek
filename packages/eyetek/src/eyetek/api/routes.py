@@ -205,11 +205,6 @@ def get_settings(engine: EngineDep) -> Settings:
     return engine.settings.get()
 
 
-@router.put("/settings")
-def replace_settings(settings: Settings, engine: EngineDep) -> Settings:
-    return engine.settings.set(settings)
-
-
 @router.patch("/settings")
 def update_settings(
     engine: EngineDep, patch: Annotated[dict, Body()]

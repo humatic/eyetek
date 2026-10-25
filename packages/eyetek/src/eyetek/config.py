@@ -25,6 +25,16 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ResponseModel(BaseModel):
+    """
+    Base for models the API only sends. Every field is present in a
+    response, so the schema marks fields with defaults as required too,
+    which makes generated clients' types exact.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 class TrackingConfig(StrictModel):
     """Head and eye tracking, which produces the cursor position."""
 

@@ -12,7 +12,7 @@ import time
 
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 
 from .common import get_app_dir
 from .config import (
@@ -32,6 +32,8 @@ SETTINGS_FILE_NAME = "settings.json"
 
 
 class TrackingSettings(StrictModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     camera: str | None = Field(
         default=None,
         description="Default camera: UID, name, device path, or index.",
@@ -45,6 +47,8 @@ class TrackingSettings(StrictModel):
 
 
 class GestureSettings(StrictModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     enabled: bool = False
     camera: str | None = Field(
         default=None,
@@ -61,6 +65,8 @@ class GestureSettings(StrictModel):
 
 
 class Settings(StrictModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     version: Literal[1] = 1
     autostart: bool = Field(
         default=False,

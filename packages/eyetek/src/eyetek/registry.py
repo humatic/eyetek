@@ -16,9 +16,10 @@ import torch
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .common import get_calib_dir, get_gesture_dir
+from .config import ResponseModel
 
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ class ModelNotFound(KeyError):
     pass
 
 
-class ModelInfo(BaseModel):
+class ModelInfo(ResponseModel):
     id: str
     kind: ModelKind
     camera_uid: str | None = Field(
