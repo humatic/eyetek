@@ -17,3 +17,21 @@ default-groups = ["dev"]
 
 [tool.uv.sources]
 eyetek = {workspace = true}
+
+
+[tool.ruff]
+line-length = 79
+target-version = "py312"
+
+[tool.ruff.lint]
+# pycodestyle + pyflakes: the same checks flake8 ran before
+select = ["E", "F", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+# Re-export modules
+"__init__.py" = ["F401", "F403"]
+
+
+[tool.pytest.ini_options]
+testpaths = ["packages/eyetek/tests"]
+addopts = "-ra"
