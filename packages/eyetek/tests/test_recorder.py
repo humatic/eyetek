@@ -1,0 +1,72 @@
+import numpy as np
+import pytest
+
+from eyetek.common import np_load
+from eyetek.plugin import BasePlugin, validate_plugins
+from eyetek.recorder import (
+    BaseRecordHandler,
+    NumpyWriter,
+    TargetRecordHandler,
+    validate_handlers,
+    validate_out_path,
+)
+
+
+def test_validate_out_path(tmp_path):
+    root = tmp_path / "out"
+    root.mkdir()
+    assert validate_out_path(str(root / "new")) == str(root / "new")
+    assert validate_out_path(str(root)) == str(root)  # empty dir
+    (root / "file").touch()
+    with pytest.raises(OSError):
+        validate_out_path(str(root))  # no longer empty
+    assert validate_out_path(str(root), exist_ok=True)
+    with pytest.raises(OSError):
+        validate_out_path(str(root / "file"))  # not a directory
+    with pytest.raises(OSError):
+        validate_out_path(str(root / "missing" / "child"))
+
+
+def test_numpy_writer_casts_float64(tmp_path):
+    path = tmp_path / "out.npz"
+    with NumpyWriter(path) as writer:
+        writer.append("ts", 1)
+        writer.append("ts", 2)
+        writer.append("xy", (0.5, 1.5))
+        writer.append("xy", (2.5, 3.5))
+    data, extra = np_load(path)
+    assert extra is None
+    np.testing.assert_array_equal(data["ts"], [1, 2])
+    assert data["xy"].shape == (2, 2)
+    assert data["xy"].dtype == np.float32
+
+
+def test_validate_handlers():
+    assert validate_handlers([TargetRecordHandler]) == [TargetRecordHandler]
+    with pytest.raises(TypeError):
+        validate_handlers(TargetRecordHandler)
+    with pytest.raises(TypeError):
+        validate_handlers([object])
+
+
+def test_record_handler_np_writer_path(tmp_path):
+    with BaseRecordHandler(str(tmp_path)) as handler:
+        writer = handler.get_np_writer("thing")
+        assert handler.get_np_writer("thing") is writer
+        writer.append("a", 1)
+    assert (tmp_path / "thing.npz").is_file()
+
+
+class MyPlugin(BasePlugin):
+    RECORD_HANDLER = TargetRecordHandler
+
+
+def test_validate_plugins():
+    assert validate_plugins(MyPlugin) == [MyPlugin]
+    assert validate_plugins(f"{__name__}.MyPlugin") == [MyPlugin]
+    assert MyPlugin().get_record_handlers() == [TargetRecordHandler]
+    assert BasePlugin().get_record_handlers() == []
+    with pytest.raises(ImportError):
+        validate_plugins("eyetek.plugin.Missing")
+    with pytest.raises(TypeError):
+        validate_plugins([object])
