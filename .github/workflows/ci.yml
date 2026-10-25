@@ -50,8 +50,20 @@ jobs:
           uv export --frozen --no-hashes --no-emit-workspace --all-packages \
             --all-extras --group dev -o constraints.txt
           uv pip install --torch-backend cpu -c constraints.txt \
-            -e "packages/eyetek[demo]" --group dev
+            -e "packages/eyetek[demo]" -e packages/eyetek-client --group dev
       - run: uv run --no-sync pytest
+
+      # Generated code must match the committed API schema (the schema
+      # itself is checked by the tests)
+      - uses: extractions/setup-just@v3
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+      - name: Check generated code
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          UV_NO_SYNC: "1"  # keep the CPU-only environment
+        run: |
+          just codegen
+          git diff --exit-code
 
   build:
     runs-on: ubuntu-latest
