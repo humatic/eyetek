@@ -103,11 +103,15 @@ export function ErrorAlert({ title = "Something went wrong", message }: { title?
 export function TrainingCard({
   progress,
   saved,
+  savedTitle = "Calibration saved",
   savedText,
+  waitingText = "Saving the recording…",
 }: {
   progress: TrainingProgress | null
   saved: boolean
+  savedTitle?: string
   savedText: string
+  waitingText?: string // before the first progress report
 }) {
   const percent =
     progress?.total ? Math.round((100 * progress.step) / progress.total) : null
@@ -120,7 +124,7 @@ export function TrainingCard({
           ) : (
             <LoaderCircle className="size-6 animate-spin text-primary" aria-hidden />
           )}
-          {saved ? "Calibration saved" : "Training…"}
+          {saved ? savedTitle : "Training…"}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3" aria-live="polite">
@@ -129,7 +133,7 @@ export function TrainingCard({
           {saved
             ? savedText
             : percent === null
-              ? "Saving the recording…"
+              ? waitingText
               : `${percent}% — this takes a few seconds.`}
         </p>
       </CardContent>

@@ -1,22 +1,26 @@
 // Gestures: each camera has one gesture model, trained from a recording of
-// each gesture (a gesture calibration). Training a gesture retrains the
-// camera's model with it included. Combined gestures (e.g. "blink either")
-// have no recording of their own: they fire when one of their parts does.
+// each gesture (a gesture calibration). Recordings wait until the model is
+// trained, so several can be recorded and then trained together. Combined
+// gestures (e.g. "blink either") have no recording of their own: they fire
+// when one of their parts does.
 
 import { Activity, Check, Dot } from "lucide-react"
 import { Link } from "react-router"
+import { toast } from "sonner"
 
-import { api, type GestureMeta, type Settings } from "@/api/client"
+import { api, type GestureMeta, type GestureRecording, type Settings } from "@/api/client"
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
 import { findCamera } from "@/lib/cameras"
 import { formatDate, gestureAction, gestureLabel, groupLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
+import { useGestureTraining } from "@/state/useGestureTraining"
 import { useSettings } from "@/state/useSettings"
 
 // Gestures that can be reported given what's trained: trained ones, and
@@ -41,11 +45,22 @@ export function GesturesPage() {
     settings && cameras
       ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras)
       : undefined
-  const { data: model } = useData(
-    () => (camera ? api.activeModel("gesture", camera.camera_uid) : Promise.resolve(null)),
+  const { data, reload } = useData(
+    () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
     [camera?.camera_uid],
   )
+  const model = data?.model
   const trained = model?.gestures ?? []
+  const recordings = Object.fromEntries((data?.recordings ?? []).map((r) => [r.gesture, r]))
+  const pending = (data?.recordings ?? []).filter((r) => !r.trained)
+
+  const { job, training, train } = useGestureTraining(camera?.camera_uid, (done) => {
+    reload()
+    if (done.state === "succeeded") toast.success("Gesture model trained")
+    else if (done.state === "failed") toast.error("Training failed", { description: done.error ?? undefined })
+  })
+  const startTraining = () =>
+    train().catch((e: Error) => toast.error("Couldn't start training", { description: e.message }))
   const available = meta ? availableGestures(meta.gestures, trained) : []
   const reported = settings ? reportedGestures(settings, available) : []
 
@@ -94,11 +109,19 @@ export function GesturesPage() {
               disabled={!settings || saving}
             />
           </SettingRow>
-          <div className="py-4 text-muted-foreground">
-            {model
-              ? `This camera's gesture model was trained ${formatDate(model.created_ms)} with ${trained.length} gesture${trained.length === 1 ? "" : "s"}.`
-              : "No gestures trained for this camera yet. Train the ones you want to use below."}
-          </div>
+          <ModelStatus
+            trainedText={
+              model
+                ? `This camera's gesture model was trained ${formatDate(model.created_ms)} with ${trained.length} gesture${trained.length === 1 ? "" : "s"}.`
+                : data && data.recordings.length === 0
+                  ? "No gestures recorded for this camera yet. Record the ones you want to use below."
+                  : null
+            }
+            pending={pending}
+            training={training}
+            progress={job?.total ? Math.round((100 * (job.step ?? 0)) / job.total) : null}
+            onTrain={startTraining}
+          />
         </CardContent>
       </Card>
 
@@ -120,6 +143,7 @@ export function GesturesPage() {
                     key={g.name}
                     gesture={g}
                     trained={trained.includes(g.name)}
+                    recording={recordings[g.name]}
                     available={available.includes(g.name)}
                     reported={reported.includes(g.name)}
                     onReported={(on) => setReported(g.name, on)}
@@ -134,9 +158,52 @@ export function GesturesPage() {
   )
 }
 
+// What the model was trained on, what's recorded since, and training it
+function ModelStatus({
+  trainedText,
+  pending,
+  training,
+  progress,
+  onTrain,
+}: {
+  trainedText: string | null
+  pending: GestureRecording[]
+  training: boolean
+  progress: number | null
+  onTrain: () => void
+}) {
+  return (
+    <div className="space-y-4 py-4 last:pb-0" aria-live="polite">
+      {trainedText && <p className="text-muted-foreground">{trainedText}</p>}
+      {training ? (
+        <div className="space-y-2">
+          <p className="font-medium">Training the gesture model…</p>
+          <Progress value={progress ?? 0} aria-label="Training progress" />
+        </div>
+      ) : (
+        pending.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-accent/50 p-4 sm:flex-row sm:items-center">
+            <div className="flex-1">
+              <p className="font-medium">
+                {pending.length} new recording{pending.length === 1 ? "" : "s"} to train
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {pending.map((r) => gestureLabel(r.gesture)).join(", ")}. Train when you've recorded all the
+                gestures you want.
+              </p>
+            </div>
+            <Button onClick={onTrain}>Train model</Button>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+
 function GestureRow({
   gesture,
   trained,
+  recording,
   available,
   reported,
   onReported,
@@ -144,6 +211,7 @@ function GestureRow({
 }: {
   gesture: GestureMeta
   trained: boolean
+  recording: GestureRecording | undefined
   available: boolean
   reported: boolean
   onReported: (on: boolean) => void
@@ -156,14 +224,18 @@ function GestureRow({
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {gestureLabel(gesture.name)}
           {gesture.trainable ? (
-            trained ? (
+            recording && !recording.trained ? (
+              <Badge variant="outline" className="border-primary/40 text-primary">
+                Needs training
+              </Badge>
+            ) : trained ? (
               <Badge variant="secondary" className="gap-1">
                 <Check className="size-3.5" aria-hidden />
                 Trained
               </Badge>
             ) : (
               <Badge variant="outline" className="text-muted-foreground">
-                Not trained
+                Not recorded
               </Badge>
             )
           ) : (
@@ -187,13 +259,13 @@ function GestureRow({
         )}
         {gesture.trainable && (
           <Button variant="outline" asChild>
-            <Link to={`/gestures/calibrate/${gesture.name}`}>{trained ? "Retrain" : "Train"}</Link>
+            <Link to={`/gestures/calibrate/${gesture.name}`}>{trained || recording ? "Record again" : "Record"}</Link>
           </Button>
         )}
         {!gesture.trainable && !available && (
           <span className="flex items-center text-sm text-muted-foreground">
             <Dot aria-hidden />
-            Train a part first
+            Record a part first
           </span>
         )}
       </div>

@@ -1,6 +1,7 @@
 // Guided calibration sessions (WebSocket /api/v1/sessions/...). The server
-// claims the engine, records while this page shows the targets, then trains
-// and activates the new model. See eyetek/api/sessions.py for the protocol.
+// claims the engine and records while this page shows the targets; then it
+// trains and activates the new model, or (gestures) keeps the recording for
+// training later. See eyetek/api/sessions.py for the protocol.
 
 import { socketUrl, type Schemas } from "./client"
 
@@ -25,7 +26,7 @@ interface SessionCallbacks {
 
 export interface SessionController {
   sendTarget(target: TargetMessage): void
-  finish(): void
+  finish(options?: { train?: boolean }): void
   cancel(): void
 }
 
@@ -35,6 +36,7 @@ function openSession<Saved>(
   callbacks: SessionCallbacks & {
     onDwell?: (report: { value: number; target: number }) => void
     onSaved?: (saved: Saved) => void
+    onRecorded?: (recording: Schemas["GestureRecording"]) => void
   },
   savedKey: string,
 ) {
@@ -68,6 +70,9 @@ function openSession<Saved>(
       case "saved":
         end(() => callbacks.onSaved?.(data[savedKey]))
         break
+      case "recorded":
+        end(() => callbacks.onRecorded?.(data.recording))
+        break
       case "error":
         end(() => callbacks.onError?.(data.detail))
         break
@@ -78,7 +83,7 @@ function openSession<Saved>(
   return {
     send,
     sendTarget: (target: TargetMessage) => send({ type: "target", ...target }),
-    finish: () => send({ type: "finish" }),
+    finish: (options?: { train?: boolean }) => send({ type: "finish", ...options }),
     cancel: () => {
       ended = true // a cancel isn't an error
       send({ type: "cancel" })
@@ -106,13 +111,15 @@ export function calibrateTracking(options: {
 }
 
 // One gesture calibration: the gesture done in time with the sweeps, then
-// retraining the camera's gesture model
+// retraining the camera's gesture model (onSaved), or, finishing with
+// train: false, keeping the recording to train later (onRecorded)
 export function calibrateGesture(options: {
   camera?: string | null
   gesture: string
   settings: Record<string, unknown>
   screen: Record<string, unknown>
   onSaved?: (model: Schemas["ModelInfo"]) => void
+  onRecorded?: (recording: Schemas["GestureRecording"]) => void
 } & SessionCallbacks): SessionController {
   const { camera, gesture, settings, screen, ...callbacks } = options
   return openSession(

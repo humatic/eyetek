@@ -163,7 +163,7 @@ export function OverviewPage() {
               Gestures
             </CardTitle>
             <CardDescription>
-              Blinks, smiles, head and shoulder movements. Train each gesture once, then turn on the ones you use.
+              Blinks, smiles, head and shoulder movements. Record the ones you want, train once, then turn them on.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">

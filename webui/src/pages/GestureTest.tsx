@@ -89,7 +89,7 @@ export function GestureTestPage() {
     >
       {pipeline?.state === "error" && pipeline.error && <ErrorAlert message={pipeline.error} />}
       {pipeline?.state === "running" && pipeline.gesture_model_ids.length === 0 && (
-        <ErrorAlert title="No gestures to test" message="Train a gesture for this camera first." />
+        <ErrorAlert title="No gestures to test" message="Record and train a gesture for this camera first." />
       )}
       {pipeline?.state !== "running" && pipeline?.state !== "error" && (
         <p className="flex items-center gap-2 text-muted-foreground">

@@ -1,19 +1,20 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Play, Plus } from "lucide-react"
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, LoaderCircle, Minus, Play, Plus } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
-import { calibrateGesture, type SessionController, type TrainingProgress } from "@/api/sessions"
+import { calibrateGesture, type SessionController } from "@/api/sessions"
 import { CameraSelect } from "@/components/CameraSelect"
 import { ErrorAlert, SettingRow, TrainingCard } from "@/components/common"
 import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { findCamera } from "@/lib/cameras"
 import { gestureAction, gestureLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
+import { useGestureTraining } from "@/state/useGestureTraining"
 import { useSettings } from "@/state/useSettings"
 import { createGestureSweep, SWEEP_DEFAULTS, type Direction } from "@/stimulus/gestureSweep"
 import { getScreenGeometry } from "@/stimulus/geometry"
@@ -39,15 +40,38 @@ export function GestureCalibratePage() {
       : undefined)
 
   const [repeat, setRepeat] = useState(SWEEP_DEFAULTS.repeat)
-  const [phase, setPhase] = useState<"setup" | "record" | "training" | "saved">("setup")
+  const [phase, setPhase] = useState<"setup" | "record" | "saving" | "recorded" | "training" | "saved">(
+    "setup",
+  )
   const [sweep, setSweep] = useState<ReturnType<typeof createGestureSweep> | null>(null)
   const [cameraReady, setCameraReady] = useState(false)
   const [tracking, setTracking] = useState(true)
-  const [training, setTraining] = useState<TrainingProgress | null>(null)
   const controllerRef = useRef<SessionController | null>(null)
   const pushRef = useRef<ReturnType<typeof createTargetStream> | null>(null)
 
-  // One session per sweep: recording, then retraining the camera's model
+  // Training the camera's model, once the user chooses to
+  const { job, train } = useGestureTraining(camera?.camera_uid, (done) => {
+    if (phase !== "training") return
+    if (done.state === "succeeded") {
+      setPhase("saved")
+      setTimeout(() => navigate("/gestures"), SAVED_PAUSE_MS)
+    } else {
+      toast.error("Training failed", { description: done.error ?? undefined })
+      setPhase("recorded")
+    }
+  })
+  const startTraining = async () => {
+    setPhase("training")
+    try {
+      await train()
+    } catch (e) {
+      toast.error("Couldn't start training", { description: (e as Error).message })
+      setPhase("recorded")
+    }
+  }
+
+  // One session per sweep. It only records: training waits until the user
+  // asks, so several gestures can be recorded and trained together.
   useEffect(() => {
     if (!sweep || !camera) return
     const controller = calibrateGesture({
@@ -57,11 +81,7 @@ export function GestureCalibratePage() {
       screen: getScreenGeometry(),
       onState: (state) => setCameraReady(state === "ready"),
       onTracking: setTracking,
-      onTraining: setTraining,
-      onSaved: () => {
-        setPhase("saved")
-        setTimeout(() => navigate("/gestures"), SAVED_PAUSE_MS)
-      },
+      onRecorded: () => setPhase("recorded"),
       onError: (detail) => {
         toast.error("Calibration failed", { description: detail })
         setPhase("setup")
@@ -76,8 +96,8 @@ export function GestureCalibratePage() {
 
   if (meta && (!gesture || !gesture.trainable || !gesture.direction)) {
     return (
-      <SubflowPage backTo="/gestures" backLabel="Gestures" title="Train a gesture">
-        <ErrorAlert title="Can't train this gesture" message={`${name} isn't a gesture that can be trained.`} />
+      <SubflowPage backTo="/gestures" backLabel="Gestures" title="Record a gesture">
+        <ErrorAlert title="Can't record this gesture" message={`${name} isn't a gesture that can be recorded.`} />
       </SubflowPage>
     )
   }
@@ -89,7 +109,6 @@ export function GestureCalibratePage() {
   const start = () => {
     setCameraReady(false)
     setTracking(true)
-    setTraining(null)
     setPhase("record")
     setSweep(createGestureSweep(direction, { repeat }))
   }
@@ -103,8 +122,8 @@ export function GestureCalibratePage() {
         tracking={tracking}
         onFrame={({ coord, origin }) => pushRef.current?.(coord, origin)}
         onDone={() => {
-          setPhase("training")
-          controllerRef.current?.finish()
+          setPhase("saving")
+          controllerRef.current?.finish({ train: false })
         }}
         onCancel={(reason) => {
           controllerRef.current?.cancel()
@@ -116,16 +135,57 @@ export function GestureCalibratePage() {
     )
   }
 
-  const title = `Train “${gestureLabel(name)}”`
+  const title = `Record “${gestureLabel(name)}”`
 
   if (phase === "training" || phase === "saved") {
     return (
       <SubflowPage backTo="/gestures" backLabel="Gestures" title={title} description={camera?.name}>
         <TrainingCard
-          progress={training}
+          progress={job?.step != null ? { step: job.step, total: job.total } : null}
           saved={phase === "saved"}
+          savedTitle="Model trained"
+          waitingText="Starting…"
           savedText="The camera's gesture model now includes this gesture."
         />
+      </SubflowPage>
+    )
+  }
+
+  if (phase === "saving" || phase === "recorded") {
+    const saved = phase === "recorded"
+    return (
+      <SubflowPage
+        backTo="/gestures"
+        backLabel="Gestures"
+        title={title}
+        description={camera?.name}
+        footer={
+          <>
+            <Button size="lg" variant="outline" onClick={() => navigate("/gestures")} disabled={!saved}>
+              Record another gesture
+            </Button>
+            <Button size="lg" onClick={startTraining} disabled={!saved}>
+              Train now
+            </Button>
+          </>
+        }
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-xl" aria-live="polite">
+              {saved ? (
+                <CheckCircle2 className="size-6 text-success" aria-hidden />
+              ) : (
+                <LoaderCircle className="size-6 animate-spin text-primary" aria-hidden />
+              )}
+              {saved ? "Recording saved" : "Saving the recording…"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-muted-foreground">
+            Train the camera's gesture model to start using it. Recording several gestures? Record them all
+            first, then train once from the Gestures page.
+          </CardContent>
+        </Card>
       </SubflowPage>
     )
   }
