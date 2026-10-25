@@ -12,4 +12,3 @@ build
 flake8
 virtualenv
 wheel
-openapi-generator-cli==7.20.0

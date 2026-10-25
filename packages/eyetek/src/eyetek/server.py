@@ -411,28 +411,4 @@ def main():
 
 
 if __name__ == '__main__':
-    from .api import get_api_client
-
-    host = 'http://192.168.1.19:8080'
-    with get_api_client(host) as api:
-
-        # response = api.get_status()
-        # rich.print(response)
-
-        response = api.get_platform_info()
-        rich.print(response)
-
-        response = api.list_cameras()
-        rich.print(response)
-
-        # response = api.list_models()
-        # rich.print(response)
-
-        response = api.start_stream()
-        time.sleep(1)
-        response = api.start_record({})
-        print(response)
-        time.sleep(10)
-        response = api.stop_record()
-        time.sleep(2)
-        response = api.stop_stream()
+    main()

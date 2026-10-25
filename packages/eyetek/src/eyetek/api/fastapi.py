@@ -1,5 +1,4 @@
 import logging
-import yaml
 
 from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
@@ -152,11 +151,6 @@ def stop_calibrate() -> None:
     mgr = app.state.server_manager
     mgr.stop_calibrate()
     return None
-
-
-def get_openapi_yaml():
-    openapi_spec = app.openapi()
-    return yaml.dump(openapi_spec, sort_keys=False)
 
 
 def use_route_names_as_operation_ids(app: FastAPI) -> None:
