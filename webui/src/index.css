@@ -111,6 +111,11 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Tailwind 4 leaves buttons with the default cursor; anything clickable
+     gets the pointer, unless disabled */
+  :is(button, [role="button"], [role="switch"], [role="radio"], [role="option"], [role="slider"], label[for], summary):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv11", "ss01";
