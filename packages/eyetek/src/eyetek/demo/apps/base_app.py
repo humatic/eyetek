@@ -12,27 +12,30 @@ from PySide6.QtGui import QPainter
 from eyetek.camera import CameraInfo
 from eyetek.dwell import DwellAccumulator
 from eyetek.messages import FilteredPosition, DiscreteGesture
+from eyetek.tracking import (
+    DEFAULT_TRACK_MODE as _DEFAULT_TRACK_MODE,
+    TRACK_MODES as _TRACK_MODES,
+)
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
 
 logger = logging.getLogger(__name__)
 
 
-TRACK_MODE_BOTH = "Head + Eyes"
-TRACK_MODE_HEAD = "Head"
-TRACK_MODE_EYES = "Eyes"
+# The demo identifies tracking modes by their labels
+TRACK_MODE_BOTH = _TRACK_MODES["head_eyes"].label
+TRACK_MODE_HEAD = _TRACK_MODES["head"].label
+TRACK_MODE_EYES = _TRACK_MODES["eyes"].label
 TRACK_MODES = [
     TRACK_MODE_BOTH,
     TRACK_MODE_HEAD,
     TRACK_MODE_EYES,
 ]
 
-DEFAULT_TRACK_MODE = TRACK_MODE_BOTH
+DEFAULT_TRACK_MODE = _TRACK_MODES[_DEFAULT_TRACK_MODE].label
 
 DEFAULT_TRACK_MODE_WEIGHTS = {
-    TRACK_MODE_BOTH: [1, 1, 3],
-    TRACK_MODE_HEAD: [0, 0, 1],
-    TRACK_MODE_EYES: [1, 1, 0],
+    mode.label: list(mode.weights) for mode in _TRACK_MODES.values()
 }
 
 DEFAULT_SENS_SCALES = {

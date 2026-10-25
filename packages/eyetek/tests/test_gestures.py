@@ -124,3 +124,15 @@ def test_outdated_model_is_rejected(tmp_path):
     torch.save(data, path)
     with pytest.raises(ValueError):
         load_gesture_model(path, device="cpu")
+
+
+def test_calibration_directions_cover_recordable_gestures():
+    from eyetek.gestures import CALIBRATION_DIRECTIONS
+
+    assert set(CALIBRATION_DIRECTIONS) == set(RECORDABLE_GESTURES)
+    assert set(CALIBRATION_DIRECTIONS.values()) <= {
+        "up",
+        "down",
+        "left",
+        "right",
+    }

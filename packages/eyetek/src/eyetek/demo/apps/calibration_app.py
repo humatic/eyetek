@@ -19,6 +19,7 @@ from eyetek.dwell import (
     DWELL_PRESETS_DEFAULT_INDEX,
 )
 from eyetek.gestures import (
+    CALIBRATION_DIRECTIONS,
     Gesture,
     RECORDABLE_GESTURES,
     train_camera_model,
@@ -33,28 +34,7 @@ from .grid_app import get_gesture_label
 logger = logging.getLogger(__name__)
 
 
-GESTURE_MODE_MAP = {
-    Gesture.SHOULDER_UP_LEFT: "up",
-    Gesture.SHOULDER_UP_RIGHT: "up",
-    Gesture.SHOULDER_UP_BOTH: "up",
-    Gesture.HEAD_TURN_LEFT: "left",
-    Gesture.HEAD_TURN_RIGHT: "right",
-    Gesture.HEAD_NOD_UP: "up",
-    Gesture.HEAD_NOD_DOWN: "down",
-    Gesture.HEAD_TILT_LEFT: "left",
-    Gesture.HEAD_TILT_RIGHT: "right",
-    # Gesture.HEAD_TILT_EITHER: "",
-    Gesture.BROWS_UP: "up",
-    Gesture.BROWS_DOWN: "down",
-    Gesture.BLINK_LEFT: "down",
-    Gesture.BLINK_RIGHT: "down",
-    # Gesture.BLINK_EITHER: "",
-    Gesture.BLINK_BOTH: "down",
-    Gesture.PUCKER: "up",
-    Gesture.SMILE: "up",
-    Gesture.SMIRK_LEFT: "left",
-    Gesture.SMIRK_RIGHT: "right",
-}
+GESTURE_MODE_MAP = CALIBRATION_DIRECTIONS
 
 GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in RECORDABLE_GESTURES}
 GESTURE_LABELS = sorted(GESTURE_LABEL_MAP.keys())
