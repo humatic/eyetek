@@ -31,7 +31,7 @@ from eyetek.plugin import validate_plugins
 from eyetek.recorder import validate_out_path
 from eyetek.server import ServerMixin
 
-from . import __version__
+from .. import __version__
 from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop
 
 

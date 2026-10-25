@@ -1,7 +1,5 @@
 # flake8: noqa
 
-__version__ = '0.2.0'
-
 from .logging import config_logging, multiproc_logging
 from .multiproc import (
     BadInput,

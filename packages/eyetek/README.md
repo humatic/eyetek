@@ -1,43 +1,26 @@
-# Eyetek Server Package
+# Eyetek
 
-The core Eyetek backend server package.
+Webcam eye, head, and gesture tracking.
 
 
 ## Install
 
-Prerequisites:
+Requires Python 3.12 or newer:
 
-    sudo apt install python3 python3-pip python3-venv
+    pip install eyetek
 
-Configure a Python virtual environment at the root of the project:
+Include the transitional Qt demo app:
 
-    python3 -m venv .venv
+    pip install "eyetek[demo]"
 
-Enable the virtual environment:
+Commands:
 
-    source .venv/bin/activate
+- `eyetek-server` -- run the tracking server and its HTTP API
+- `eyetek-demo` -- Qt demo for calibration, recording, and testing (needs
+  the `demo` extra)
+- `eyetek-monitor` -- Qt camera and landmark monitor (needs the `demo` extra)
 
-Upgrade `pip` before installing any dependencies:
-
-    pip install -U pip
-
-Install all development dependencies:
-
-    pip install -r requirements.txt
-
-Build the project into a Python wheel and install:
-
-    python -m build
-    pip install dist/*.whl
-
-Alternatively, install the Python package in development mode:
-
-    pip install -e .
-
-Run unit suite:
-
-    python -m unittest
-
+For development, see the README at the root of the repository.
 
 
 ## Python 3.12 on Raspberry Pi 5

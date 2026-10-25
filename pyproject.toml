@@ -1,0 +1,19 @@
+# Workspace root (not a package). Each distribution lives in packages/.
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[dependency-groups]
+dev = [
+    "eyetek[demo]",
+    "hypothesis>=6.100",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.14",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.uv.sources]
+eyetek = {workspace = true}

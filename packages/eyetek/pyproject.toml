@@ -1,35 +1,66 @@
 [project]
-name = "eyetek-server"
-authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
-description = "The core Eyetek backend server package."
+name = "eyetek"
+description = "Webcam eye, head, and gesture tracking."
 readme = "README.md"
-requires-python = ">=3.10"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
 dynamic = ["version"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+    "Topic :: Scientific/Engineering :: Human Machine Interfaces",
+]
 dependencies = [
-    "eyetek-common",
     "cv2_enumerate_cameras>=1.3",
     "fastapi>=0.135.2",
-    "mediapipe>=0.10.18",
+    # MediaPipe 1.x changed the Tasks API namespacing; not yet verified
+    "mediapipe>=0.10.18,<0.11",
     "numpy>=1.26",
     "opencv-python-headless>=4.11",
     "pydantic>=2.12.5",
-    "python-dateutil>=2.9",
-    "PyYAML>=6.0.2",
-    "scipy>=1.17.1",
+    "pyzmq>=27.1.0",
+    "rich>=13.8.0",
     "torch>=2.3.1",
-    "urllib3>=2.6.3",
     "uvicorn>=0.42.0",
 ]
 
-
-[build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
-
-
-[tool.setuptools.dynamic]
-version = {attr = "eyetek.server.__version__"}
-
+[project.optional-dependencies]
+# Transitional Qt demo; removed once the web config app reaches parity
+demo = ["pyside6>=6.10.2"]
 
 [project.scripts]
-eyetek-server = "eyetek.server.server:main"
+eyetek-server = "eyetek.server:main"
+eyetek-demo = "eyetek.demo.gui:main"
+eyetek-monitor = "eyetek.demo.monitor:main"
+
+[project.urls]
+Homepage = "https://github.com/humatic/eyetek"
+Source = "https://github.com/humatic/eyetek"
+Issues = "https://github.com/humatic/eyetek/issues"
+
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# One version for the whole monorepo, taken from "v*" tags at the repo
+# root. Tags imported from the former repos (server-*, demo-*, common-*)
+# are ignored.
+raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eyetek"]
