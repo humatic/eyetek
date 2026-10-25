@@ -31,8 +31,8 @@ cov *args:
 # Lint and test, as CI does
 check: lint test
 
-# Build all distributions into dist/
-build:
+# Build all distributions into dist/ (with the web UI)
+build: webui-build
     uv build --all-packages
 
 # Run the server (extra arguments are passed through)
@@ -64,6 +64,22 @@ codegen: openapi
     uv run ruff format -q packages/eyetek-client/src/eyetek_client/models.py
     uv run ruff check -q --fix packages/eyetek-client/src/eyetek_client/models.py
     cd webui && npm run --silent gen:api
+
+# Install the web UI's dependencies (Node: see webui/.nvmrc)
+webui-setup:
+    cd webui && npm ci
+
+# Run the web UI's dev server against `just serve` (extra arguments go to Vite)
+webui-dev *args:
+    cd webui && npm run dev -- {{args}}
+
+# Lint, typecheck and test the web UI
+webui-check:
+    cd webui && npm run lint && npm run typecheck && npm test
+
+# Build the web UI into the eyetek package, which serves it
+webui-build:
+    cd webui && npm run build
 
 # Run the Qt demo app
 demo *args:

@@ -18,6 +18,24 @@ jobs:
       - run: uvx ruff check
       - run: uvx ruff format --check
 
+  webui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -81,7 +99,16 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
-      - run: uv build --all-packages
+      - uses: extractions/setup-just@v3
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - run: just webui-setup
+      - run: just build
+      - name: Check the wheel includes the web UI
+        run: unzip -l dist/eyetek-*.whl | grep -q 'eyetek/webui/index.html'
       - uses: actions/upload-artifact@v4
         with:
           name: dist

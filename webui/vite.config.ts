@@ -29,9 +29,12 @@ export default defineConfig({
       },
     },
   },
+  // The build goes straight into the eyetek package, which serves it
   build: {
-    outDir: "dist",
+    outDir: "../packages/eyetek/src/eyetek/webui",
     emptyOutDir: true,
+    // Served from the local server, so one bundle is fine
+    chunkSizeWarningLimit: 1024,
   },
   test: {
     environment: "node",
