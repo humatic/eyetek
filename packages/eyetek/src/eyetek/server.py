@@ -80,6 +80,7 @@ class ServerInstance(MultiprocMixin):
         inference_kwargs=None,
         broadcast_video=False,
         plugins=None,
+        event_proxy=True,
         **kwargs,
     ):
 
@@ -91,6 +92,13 @@ class ServerInstance(MultiprocMixin):
         super().__init__(*args, **kwargs)
 
         self._public = public
+
+        # The event proxy (bus) can instead be owned by the caller, e.g. the
+        # Engine, which keeps it running across pipeline restarts
+        self._enable_event_proxy = event_proxy
+
+        # Workers started by this instance: (name, process or thread)
+        self._workers = []
 
         self._cameras = _validate_camera_list(cameras or [])  # CameraInfo list
         self._camera_ready_events = [mp_context.Event() for _ in self._cameras]
@@ -124,12 +132,24 @@ class ServerInstance(MultiprocMixin):
     def is_broadcasting_video(self):
         return self._video_broadcast_ready_event.is_set()
 
+    @property
+    def cameras(self):
+        return list(self._cameras)
+
+    def dead_workers(self):
+        """Names of workers that have stopped (while the instance hasn't)."""
+        if self.stop_event.is_set():
+            return []
+        return [name for name, w in self._workers if not w.is_alive()]
+
     def trigger_stop_event(self):
         self.stop_record()
         super().trigger_stop_event()
 
-    # def stop(self, **kwargs):
-    #     super.stop(**kwargs)
+    def _start_worker(self, name, start_meth, meth_cls, **kwargs):
+        worker = start_meth(meth_cls, **kwargs)
+        self._workers.append((name, worker))
+        return worker
 
     def start(self):
 
@@ -141,7 +161,13 @@ class ServerInstance(MultiprocMixin):
         self.start_exit_stack()
 
         # Start event proxy that publishes all events over a single socket
-        self.start_thread(EventProxy, public=self._public)
+        if self._enable_event_proxy:
+            self._start_worker(
+                "event_proxy",
+                self.start_thread,
+                EventProxy,
+                public=self._public,
+            )
 
         # Start camera procs and camera manager thread
         if not self._cameras:
@@ -150,23 +176,41 @@ class ServerInstance(MultiprocMixin):
             # Note that the buffer should be started BEFORE any consumers,
             # otherwise we may see multiproc "resource_tracker" warnings
             # during shutdown due to bad order of operations.
-            self.start_proc(CameraWorker, cam_info=info, ready_event=event)
+            self._start_worker(
+                f"camera {info.name}",
+                self.start_proc,
+                CameraWorker,
+                cam_info=info,
+                ready_event=event,
+            )
 
         # Start mediapipe-based landmarker
         if self._enable_landmark:
-            self.start_proc(LandmarkWorker, **self._landmark_kwargs)
+            self._start_worker(
+                "landmarker",
+                self.start_proc,
+                LandmarkWorker,
+                **self._landmark_kwargs,
+            )
         else:
             logger.info("Landmarker disabled")
 
         # Start inference manager that produces screen coord predictions
         if self._enable_inference:
-            self.start_proc(InferenceWorker, **self._inference_kwargs)
+            self._start_worker(
+                "inference",
+                self.start_proc,
+                InferenceWorker,
+                **self._inference_kwargs,
+            )
         else:
             logger.info("Inferencer disabled")
 
         # Start video broadcast thread
         if self._enable_video_broadcast:
-            self.start_thread(
+            self._start_worker(
+                "video_broadcast",
+                self.start_thread,
                 VideoBroadcast,
                 public=self._public,
                 ready_event=self._video_broadcast_ready_event,

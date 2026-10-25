@@ -177,3 +177,32 @@ def test_camera_worker_clears_ready_event_on_failure():
         with pytest.raises(RuntimeError, match="Cannot open camera"):
             worker.run(zmq_mgr)
     assert not ready.is_set()
+
+
+def test_instance_reports_dead_workers():
+    import time
+
+    from eyetek.common.logging import multiproc_logging
+    from eyetek.server import ServerInstance
+
+    missing = CAMERA._replace(index=9999, backend_code=0)
+    with multiproc_logging() as log_queue:
+        instance = ServerInstance(
+            cameras=[missing],
+            landmark_kwargs=False,
+            inference_kwargs=False,
+            event_proxy=False,
+            log_queue=log_queue,
+        )
+        instance.start()
+        try:
+            deadline = time.monotonic() + 30
+            while not instance.dead_workers():
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+            assert instance.dead_workers() == ["camera Test Cam"]
+            assert not instance.is_streaming
+        finally:
+            instance.trigger_stop_event()
+            instance.stop()
+        assert instance.dead_workers() == []  # stopped on purpose
