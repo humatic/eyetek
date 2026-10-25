@@ -1,0 +1,26 @@
+{
+  "shiva Linux x86_64 x86_64 V4L2 HD Webcam C615": {
+    "label": "Robert's desktop",
+    "fixed": false,
+    "fov": {
+      "640x480": [54.4, 41.9],
+      "1920x1080": [65.2, 39.6]
+    }
+  },
+  "ramuh Linux x86_64 x86_64 V4L2 Integrated Camera: Integrated C": {
+    "label": "Robert's laptop",
+    "fixed": true,
+    "pos_x": -15.5,
+    "pos_y": 0.8,
+    "pos_z": 0.25,
+    "fov": {
+      "640x480": [55.4, 43.1],
+      "1280x720": [70.2, 43.1]
+    },
+    "aliases": [
+      "ramuh Linux 6.8.0-48-generic x86_64 x86_64 0x9f25387e599c 0 V4L2",
+      "ramuh Linux 6.8.0-48-generic x86_64 x86_64 0xc719e3a47568 0 V4L2",
+      "ramuh Linux x86_64 x86_64 V4L2"
+    ]
+  }
+}

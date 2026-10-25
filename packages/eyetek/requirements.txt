@@ -1,0 +1,15 @@
+# ------------------------------------------------------ #
+# Pip requirements file for DEVELOPMENT
+#
+# This file is used for setting up dependencies in a
+# development environment. Production dependencies must
+# be configured in the `pyproject.toml` file.
+# Development dependencies may be required for testing
+# or building, but should not be included in production.
+# ------------------------------------------------------ #
+
+build
+flake8
+virtualenv
+wheel
+openapi-generator-cli==7.20.0
