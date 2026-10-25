@@ -361,3 +361,21 @@ class StreamSample:
     @classmethod
     def unpack(cls, buf):
         return cls(**json.loads(bytes(buf)))
+
+
+@dataclass
+class EngineEvent:
+    """
+    A server-level event (status change, job progress), as the JSON event
+    dict of events.py. Published on the bus so that every consumer receives
+    it the same way as the tracking events.
+    """
+
+    data: dict
+
+    def pack(self):
+        return json.dumps(self.data).encode()
+
+    @classmethod
+    def unpack(cls, buf):
+        return cls(json.loads(bytes(buf)))

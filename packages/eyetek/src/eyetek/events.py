@@ -14,6 +14,7 @@ from . import event_proxy as ep
 from .gestures import Gesture, GestureState
 from .messages import (
     DiscreteGesture,
+    EngineEvent,
     FilteredPosition,
     RawGesture,
     RawPosition,
@@ -113,10 +114,19 @@ EVENT_TYPES = {
     "raw_gesture": ep.RAW_GESTURE_EVENT,
     "target": ep.TARGET_EVENT,
     "stream": ep.STREAM_SAMPLE_EVENT,
+    "status": ep.ENGINE_EVENT,
+    "job": ep.ENGINE_EVENT,
 }
 
 EventTypeName = Literal[
-    "position", "gesture", "raw_position", "raw_gesture", "target", "stream"
+    "position",
+    "gesture",
+    "raw_position",
+    "raw_gesture",
+    "target",
+    "stream",
+    "status",
+    "job",
 ]
 assert set(EventTypeName.__args__) == set(EVENT_TYPES)
 
@@ -185,6 +195,8 @@ def message_to_event(msg):
             coord=tuple(msg.coord),
             vel=tuple(msg.vel),
         )
+    if isinstance(msg, EngineEvent):
+        return dict(msg.data)
     if isinstance(msg, StreamSample):
         return dict(
             type="stream",

@@ -13,6 +13,7 @@ POSITION_EVENT = b"\x06"
 GESTURE_EVENT = b"\x07"
 TARGET_EVENT = b"\x08"
 STREAM_SAMPLE_EVENT = b"\x09"
+ENGINE_EVENT = b"\x0a"
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -25,6 +26,7 @@ _MSG_TYPE_TO_MSG_CLS = {
     GESTURE_EVENT: messages.DiscreteGesture,
     TARGET_EVENT: messages.TargetEvent,
     STREAM_SAMPLE_EVENT: messages.StreamSample,
+    ENGINE_EVENT: messages.EngineEvent,
 }
 
 _MSG_CLS_TO_MSG_TYPE = {v: k for k, v in _MSG_TYPE_TO_MSG_CLS.items()}

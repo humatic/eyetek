@@ -17,6 +17,7 @@ def test_ports_are_valid_and_distinct():
         addresses.EVENT_SINK_PORT,
         addresses.EVENT_PUB_PORT,
         addresses.VIDEO_BROADCAST_PORT,
+        addresses.PUBLIC_EVENTS_PORT,
         addresses.WEB_API_PORT,
     ]
     assert all(0 < p < 2**16 for p in ports)

@@ -66,3 +66,9 @@ def test_gesture_event_uses_names():
 def test_internal_messages_are_not_public():
     header = m.CameraFrameHeader("ab" * 8, 1, "shm", 0, 480, 640, 3)
     assert bus_to_event(ep.CAMERA_FRAME_EVENT, header.pack()) is None
+
+
+def test_engine_events_pass_through():
+    data = dict(type="job", job=dict(id="x"))
+    event = bus_to_event(ep.ENGINE_EVENT, m.EngineEvent(data).pack())
+    assert event == data

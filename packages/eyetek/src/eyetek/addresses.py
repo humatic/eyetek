@@ -6,6 +6,10 @@ EVENT_SINK_PORT = 15575
 EVENT_PUB_PORT = 15576
 VIDEO_BROADCAST_PORT = 15577
 
+# Public event stream: the JSON events of events.py, for native consumers
+# that prefer ZMQ over the API's WebSocket
+PUBLIC_EVENTS_PORT = 15578
+
 WEB_API_PORT = 8080
 
 
@@ -22,6 +26,10 @@ def get_event_sink_addr(port=None, public=False):
 
 def get_event_pub_addr(port=None, public=False):
     return get_zmq_addr(port or EVENT_PUB_PORT, public=public)
+
+
+def get_public_events_addr(port=None, public=False):
+    return get_zmq_addr(port or PUBLIC_EVENTS_PORT, public=public)
 
 
 def get_video_broadcast_addr(port=None, public=False):
