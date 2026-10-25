@@ -226,7 +226,7 @@ class JobManager:
             self.cancel(info.id)
 
 
-# --- Job targets -------------------------------------------------------------
+# --- Job targets -----------------------------------------------------------
 # These run in the job's subprocess, so they import the heavy modules there.
 
 

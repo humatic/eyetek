@@ -20,7 +20,7 @@ from eyetek.messages import RawGesture
 CAM = "0123456789abcdef"
 
 
-# --- Gesture registry ----------------------------------------------------
+# --- Gesture registry ------------------------------------------------------
 
 
 def test_every_gesture_is_recordable_or_combined():
@@ -56,7 +56,7 @@ def test_gesture_groups():
     assert len({g.name for g in GESTURE_GROUPS}) == len(GESTURE_GROUPS)
 
 
-# --- Discretizing raw signals ---------------------------------------------
+# --- Discretizing raw signals ----------------------------------------------
 
 
 def test_accumulator_activates_on_sustained_signal():

@@ -76,7 +76,7 @@ def test_find_camera_passes_camera_info_through():
     assert find_camera(CAMERA) is CAMERA
 
 
-# --- Server manager ----------------------------------------------------------
+# --- Server manager --------------------------------------------------------
 
 
 def test_idle_manager_status():
@@ -91,7 +91,7 @@ def test_idle_manager_status():
     mgr.cleanup()  # no-op when idle
 
 
-# --- HTTP API ----------------------------------------------------------------
+# --- HTTP API --------------------------------------------------------------
 
 
 class FakeManager:

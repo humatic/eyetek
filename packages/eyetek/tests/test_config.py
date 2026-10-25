@@ -8,7 +8,7 @@ from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
 from eyetek.settings import Settings, SettingsStore
 
 
-# --- PipelineConfig ----------------------------------------------------------
+# --- PipelineConfig --------------------------------------------------------
 
 
 def test_defaults():
@@ -46,7 +46,7 @@ def test_gesture_names_roundtrip_as_strings():
     assert GestureConfig.model_validate(data) == config
 
 
-# --- Settings ----------------------------------------------------------------
+# --- Settings --------------------------------------------------------------
 
 
 def test_settings_describe_a_pipeline():
