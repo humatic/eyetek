@@ -11,14 +11,11 @@ import pytest
 
 from eyetek import engine as engine_module
 from eyetek.common import ZmqManager
-from eyetek.common.logging import multiproc_logging
 from eyetek.config import PipelineConfig
-from eyetek.engine import Engine, EngineBusy, EngineError
+from eyetek.engine import EngineBusy, EngineError
 from eyetek.event_proxy import ENGINE_EVENT, subscribe_events
 from eyetek.events import bus_to_event
 from eyetek.pipeline import PipelineError
-from eyetek.registry import ModelRegistry
-from eyetek.settings import SettingsStore
 
 
 def wait_for(predicate, timeout=60, interval=0.1):
@@ -27,29 +24,6 @@ def wait_for(predicate, timeout=60, interval=0.1):
         if time.monotonic() > deadline:
             raise TimeoutError("Condition not met")
         time.sleep(interval)
-
-
-@pytest.fixture
-def make_engine(tmp_path, bus_ports):
-    engines = []
-
-    def make(cameras):
-        engine = Engine(
-            settings=SettingsStore(str(tmp_path / "settings.json")),
-            registry=ModelRegistry(
-                str(tmp_path / "calib"), str(tmp_path / "gesture")
-            ),
-            list_cameras=lambda: list(cameras),
-            log_queue=log_queue,
-        )
-        engine.start()
-        engines.append(engine)
-        return engine
-
-    with multiproc_logging() as log_queue:
-        yield make
-        for engine in engines:
-            engine.stop()
 
 
 def state(engine):
@@ -141,6 +115,18 @@ def test_claims(make_engine, video_camera):
     engine.release(claim)
     assert engine.status().session is None
     engine.stop_pipeline()  # anyone may again
+
+
+def test_release_stops_a_pipeline_started_by_the_session(
+    make_engine, video_camera
+):
+    engine = make_engine([video_camera])
+    claim = engine.claim("a calibration")
+    engine.apply(PipelineConfig(), claim=claim)
+    engine.release(claim)
+    status = engine.status()
+    assert status.pipeline.state == "stopped"
+    assert status.pipeline.config is None
 
 
 def test_release_restores_previous_pipeline(make_engine, video_camera):

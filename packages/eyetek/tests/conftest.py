@@ -70,3 +70,35 @@ def video_camera(tmp_path):
             header = CameraFrameHeader("00" * 8, 1000 + 50 * i, "s", 0, *shape)
             writer.write(frame, header)
     return file_camera(path, name="Test video")
+
+
+@pytest.fixture
+def make_engine(tmp_path, bus_ports):
+    """
+    Make running Engines (stopped afterwards) with the given cameras, data
+    in tmp_path, on a private port block.
+    """
+    from eyetek.common.logging import multiproc_logging
+    from eyetek.engine import Engine
+    from eyetek.registry import ModelRegistry
+    from eyetek.settings import SettingsStore
+
+    engines = []
+
+    def make(cameras):
+        engine = Engine(
+            settings=SettingsStore(str(tmp_path / "settings.json")),
+            registry=ModelRegistry(
+                str(tmp_path / "calib"), str(tmp_path / "gesture")
+            ),
+            list_cameras=lambda: list(cameras),
+            log_queue=log_queue,
+        )
+        engine.start()
+        engines.append(engine)
+        return engine
+
+    with multiproc_logging() as log_queue:
+        yield make
+        for engine in engines:
+            engine.stop()

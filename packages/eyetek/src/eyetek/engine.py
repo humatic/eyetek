@@ -328,6 +328,7 @@ class Engine(MultiprocMixin):
                         logger.exception("Failed to restore the pipeline")
                 else:
                     self._stop_instance()
+                    self._pipeline = PipelineStatus()
         self._emit_status()
 
     # --- Pipeline -----------------------------------------------------------
