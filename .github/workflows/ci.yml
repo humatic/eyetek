@@ -40,8 +40,18 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --python ${{ matrix.python }}
-      - run: uv run pytest
+      # CPU-only torch keeps CI fast (the CUDA wheels are ~3 GB). Every
+      # other package is pinned to its uv.lock version via constraints.
+      # Local `uv sync` still installs the GPU-enabled torch.
+      - name: Install dependencies (CPU-only torch)
+        shell: bash
+        run: |
+          uv venv --python ${{ matrix.python }}
+          uv export --frozen --no-hashes --no-emit-workspace --all-packages \
+            --all-extras --group dev -o constraints.txt
+          uv pip install --torch-backend cpu -c constraints.txt \
+            -e "packages/eyetek[demo]" --group dev
+      - run: uv run --no-sync pytest
 
   build:
     runs-on: ubuntu-latest
