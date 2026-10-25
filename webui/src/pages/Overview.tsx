@@ -1,5 +1,6 @@
-import { Crosshair, Hand, Play, Square, Target, X } from "lucide-react"
+import { Crosshair, Hand, Play, Square, Target, TriangleAlert, X } from "lucide-react"
 import { Link } from "react-router"
+import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { ErrorAlert, PageHeader, StateBadge } from "@/components/common"
@@ -8,8 +9,13 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
+import { findCamera } from "@/lib/cameras"
+import { gestureLabel } from "@/lib/labels"
 import { useAction } from "@/state/useAction"
 import { useServer } from "@/state/server"
+import { useData } from "@/state/useData"
+import { useGestureTraining } from "@/state/useGestureTraining"
+import { useSettings } from "@/state/useSettings"
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -17,6 +23,51 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="font-medium">{children}</dd>
     </div>
+  )
+}
+
+// Gestures recorded since the camera's model was last trained: they aren't
+// recognized until it's trained again
+function UntrainedGestures() {
+  const { settings } = useSettings()
+  const { data: cameras } = useData(api.cameras, [])
+  const camera =
+    settings && cameras ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras) : undefined
+  const { data, reload } = useData(
+    () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
+    [camera?.camera_uid],
+  )
+  const { training, train } = useGestureTraining(camera?.camera_uid, (done) => {
+    reload()
+    if (done.state === "succeeded") toast.success("Gesture model trained")
+    else if (done.state === "failed") toast.error("Training failed", { description: done.error ?? undefined })
+  })
+  const pending = (data?.recordings ?? []).filter((r) => !r.trained)
+  if (!pending.length || training) return null // training shows under Activity
+
+  return (
+    <Alert className="border-warning/50 bg-warning/5 has-[>svg]:grid-cols-[calc(var(--spacing)*5)_1fr]">
+      <TriangleAlert className="size-5! text-warning!" aria-hidden />
+      <AlertTitle className="text-base">
+        {pending.length} gesture recording{pending.length === 1 ? " isn't" : "s aren't"} trained yet
+      </AlertTitle>
+      <AlertDescription className="space-y-3 text-base">
+        <p>
+          {pending.map((r) => gestureLabel(r.gesture)).join(", ")}: not recognized until the gesture model is
+          trained.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            onClick={() => train().catch((e: Error) => toast.error("Couldn't start training", { description: e.message }))}
+          >
+            Train model
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/gestures">Review gestures</Link>
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -39,6 +90,8 @@ export function OverviewPage() {
           <AlertDescription>Other changes wait until it's done.</AlertDescription>
         </Alert>
       )}
+
+      <UntrainedGestures />
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
