@@ -18,6 +18,7 @@ from eyetek.common import (
     MainProgram,
     MultiprocMixin,
     get_now_ms,
+    mp_context,
     get_record_dir,
 )
 
@@ -87,13 +88,13 @@ class ServerInstance(MultiprocMixin):
         # The event can be provided externally or auto-created here. Either
         # way, the calling process is responsible for triggering the event.
         # Use `trigger_stop_event` when utilizing the auto-created event.
-        kwargs.setdefault("stop_event", mp.Event())
+        kwargs.setdefault("stop_event", mp_context.Event())
         super().__init__(*args, **kwargs)
 
         self._public = public
 
         self._cameras = _validate_camera_list(cameras or [])  # CameraInfo list
-        self._camera_ready_events = [mp.Event() for _ in self._cameras]
+        self._camera_ready_events = [mp_context.Event() for _ in self._cameras]
 
         self._enable_landmark = landmark_kwargs is not False
         self._landmark_kwargs = landmark_kwargs or dict()
@@ -102,7 +103,7 @@ class ServerInstance(MultiprocMixin):
         self._inference_kwargs = inference_kwargs or dict()
 
         self._enable_video_broadcast = broadcast_video
-        self._video_broadcast_ready_event = mp.Event()
+        self._video_broadcast_ready_event = mp_context.Event()
 
         self._plugins = validate_plugins(plugins) if plugins else []
 
@@ -201,7 +202,7 @@ class ServerInstance(MultiprocMixin):
 
         # Kick off new OutputRecorder with its own stop event for greater
         # control (e.g. we can start/stop stream recording multiple times)
-        events = RecorderEvents(mp.Event(), mp.Event())
+        events = RecorderEvents(mp_context.Event(), mp_context.Event())
         self._recorder_proc = self.start_proc(
             OutputRecorder,
             stop_event=events.stop_event,

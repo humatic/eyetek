@@ -8,6 +8,7 @@ import zmq
 from contextlib import contextmanager
 from multiprocessing.managers import EventProxy
 
+from .context import mp_context
 from .logging import config_logging_to_queue, multiproc_logging
 from .utils import ExitStackServer
 from .zmq import ZmqManager
@@ -61,7 +62,9 @@ def start_proc(meth_cls, *args, **kwargs):
         raise ValueError("log_queue required for child process")
     logger.debug("Starting %s subprocess", meth_cls.__name__)
     target = ProcMethodTarget(meth_cls, thread=False)
-    proc = mp.Process(target=target, daemon=True, args=args, kwargs=kwargs)
+    proc = mp_context.Process(
+        target=target, daemon=True, args=args, kwargs=kwargs
+    )
     proc.start()
     return proc
 
@@ -234,7 +237,7 @@ def single_instance(zmq_mgr, port):
 class MainProgram(MultiprocMixin):
     def __init__(self, *args, stop_event=None, **kwargs):
         # Always supply a stop event, even if self generated
-        kwargs["stop_event"] = stop_event or mp.Event()
+        kwargs["stop_event"] = stop_event or mp_context.Event()
         super().__init__(*args, **kwargs)
         self._zmq_mgr = None
 
@@ -247,11 +250,8 @@ class MainProgram(MultiprocMixin):
 
     def _run(self):
 
-        # The default fork start method on Linux can lead to issues with
-        # child processes hanging upon join. Using the spawn method seems
-        # to solves this as it starts a clean interpreter process.
-        if mp.get_start_method() != "spawn":
-            raise RuntimeError('Use "spawn" start method from __main__')
+        # Note: worker processes always use the "spawn" start method (see
+        # context.py), so the application's own start method doesn't matter.
 
         with self.new_exit_stack():
             # Parse user args

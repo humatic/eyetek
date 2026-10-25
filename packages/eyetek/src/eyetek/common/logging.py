@@ -1,6 +1,5 @@
 import logging
 import logging.handlers
-import multiprocessing as mp
 import os
 import pickle
 import sys
@@ -10,6 +9,8 @@ import traceback
 from contextlib import contextmanager
 from logging import _defaultFormatter, makeLogRecord
 from queue import Empty as QueueEmpty
+
+from .context import mp_context
 
 
 DEFAULT_THROTTLED = [
@@ -151,7 +152,7 @@ def multiproc_logging(*args, **kwargs):
     _logger.debug("Starting log queue")
 
     # Multiprocess queue for logging records
-    log_queue = mp.Queue()
+    log_queue = mp_context.Queue()
 
     # Start listener thread
     thread = threading.Thread(

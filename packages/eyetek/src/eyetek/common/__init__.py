@@ -1,5 +1,6 @@
 # flake8: noqa
 
+from .context import mp_context
 from .logging import config_logging, multiproc_logging
 from .multiproc import (
     BadInput,
