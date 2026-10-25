@@ -48,6 +48,22 @@ openapi:
     mkdir -p api
     uv run eyetek openapi -o api/openapi.json
 
+# Regenerate everything derived from the API schema (commit the result)
+codegen: openapi
+    uvx --from 'datamodel-code-generator==0.86.0' datamodel-codegen \
+        --input api/openapi.json --input-file-type openapi \
+        --output packages/eyetek-client/src/eyetek_client/models.py \
+        --output-model-type pydantic_v2.BaseModel \
+        --target-python-version 3.10 \
+        --use-standard-collections --use-union-operator --use-annotated \
+        --field-constraints --use-schema-description --use-field-description \
+        --enum-field-as-literal all --formatters builtin \
+        --collapse-root-models --strict-nullable \
+        --use-double-quotes --disable-timestamp \
+        --custom-file-header '# Generated from api/openapi.json by `just codegen`; do not edit.'
+    uv run ruff format -q packages/eyetek-client/src/eyetek_client/models.py
+    uv run ruff check -q --fix packages/eyetek-client/src/eyetek_client/models.py
+
 # Run the Qt demo app
 demo *args:
     uv run eyetek demo {{args}}

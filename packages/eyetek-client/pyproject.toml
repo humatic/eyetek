@@ -1,0 +1,45 @@
+[project]
+name = "eyetek-client"
+description = "Lightweight Python client for the Eyetek server's API."
+readme = "README.md"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+# Broader than the server: clients run inside other applications
+requires-python = ">=3.10"
+dynamic = ["version"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.6",
+    "websockets>=14.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/humatic/eyetek"
+Source = "https://github.com/humatic/eyetek"
+Issues = "https://github.com/humatic/eyetek/issues"
+
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Same version as the eyetek package (see packages/eyetek/pyproject.toml)
+raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eyetek_client"]
