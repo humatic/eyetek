@@ -70,3 +70,24 @@ def test_validate_plugins():
         validate_plugins("eyetek.plugin.Missing")
     with pytest.raises(TypeError):
         validate_plugins([object])
+
+
+def test_camera_record_handler_writes_video_and_timestamps(tmp_path):
+    from eyetek.camera import ShmCameraBuffer
+    from eyetek.event_proxy import CAMERA_FRAME_EVENT
+    from eyetek.messages import CameraFrameHeader
+    from eyetek.recorder import CameraRecordHandler
+    from eyetek.video_writer import count_frames
+
+    cam = "abcdef0123456789"
+    timestamps = [1000 + 33 * i for i in range(10)]
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    with ShmCameraBuffer(create=True, size=1 << 20) as shm:
+        with CameraRecordHandler(str(tmp_path)) as handler:
+            for ts in timestamps:
+                i = shm.add_frame(frame, ts)
+                header = CameraFrameHeader(cam, ts, shm.name, i, 48, 64, 3)
+                handler(CAMERA_FRAME_EVENT, header.pack())
+    assert count_frames(str(tmp_path / "camera_abcdef.mp4")) == 10
+    data, _ = np_load(tmp_path / "camera_abcdef.npz")
+    np.testing.assert_array_equal(data["frame_ts"], timestamps)

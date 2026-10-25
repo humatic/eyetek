@@ -1,42 +1,62 @@
-import shutil
-
-import cv2 as cv
+import av
 import numpy as np
 import pytest
 
 from eyetek.messages import CameraFrameHeader
-from eyetek.video_writer import StreamingVideoWriter, VideoWriter, count_frames
+from eyetek.video_writer import StreamingVideoWriter, count_frames, infer_codec
 
 
-def test_infer_fourcc():
-    assert VideoWriter.infer_fourcc("a.mp4") == "mp4v"
-    assert VideoWriter.infer_fourcc("a.avi") == "XVID"
-    assert VideoWriter.infer_fourcc("a.mkv") == "FFV1"
+def test_infer_codec():
+    assert infer_codec("a.mp4") == "mpeg4"
+    assert infer_codec("a.MKV") == "ffv1"
     with pytest.raises(ValueError):
-        VideoWriter.infer_fourcc("a.gif")
+        infer_codec("a.gif")
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-@pytest.mark.xfail(
-    strict=True,
-    reason="the ffmpeg setts rewrite changes pts but not dts, so the MP4 "
-    "keeps the initial 30 fps timing",
-)
-def test_streaming_writer_uses_measured_fps(tmp_path):
-    path = str(tmp_path / "out.mp4")
+def write_video(path, timestamps, shape=(48, 64, 3)):
     rng = np.random.default_rng(0)
-    n = 30
     with StreamingVideoWriter(path) as writer:
-        for i in range(n):
-            frame = rng.integers(0, 255, (48, 64, 3), dtype=np.uint8)
-            header = CameraFrameHeader(
-                "00" * 8, 1000 + 50 * i, "s", 0, 48, 64, 3
-            )
+        for ts in timestamps:
+            frame = rng.integers(0, 255, shape, dtype=np.uint8)
+            header = CameraFrameHeader("00" * 8, ts, "s", 0, *shape)
             writer.write(frame, header)
-        assert writer.estimate_fps() == pytest.approx(20.0)
-    assert count_frames(path) == n
-    cap = cv.VideoCapture(path)
-    try:
-        assert cap.get(cv.CAP_PROP_FPS) == pytest.approx(20.0, rel=0.01)
-    finally:
-        cap.release()
+    return writer
+
+
+def frame_times(path):
+    """Presentation time (s) of each frame in the file."""
+    with av.open(str(path)) as container:
+        return [float(f.time) for f in container.decode(video=0)]
+
+
+@pytest.mark.parametrize("ext", ["mp4", "mkv"])
+def test_writer_uses_capture_timestamps(tmp_path, ext):
+    path = tmp_path / f"out.{ext}"
+    timestamps = [1000 + 50 * i for i in range(30)]  # 20 fps
+    writer = write_video(path, timestamps)
+    assert writer.estimate_fps() == pytest.approx(20.0)
+    assert count_frames(str(path)) == 30
+    np.testing.assert_allclose(
+        frame_times(path), [(t - 1000) / 1000 for t in timestamps], atol=1e-3
+    )
+
+
+def test_writer_keeps_variable_timing(tmp_path):
+    path = tmp_path / "out.mp4"
+    timestamps = [0, 30, 70, 100, 180, 200]
+    write_video(path, timestamps)
+    np.testing.assert_allclose(
+        frame_times(path), [t / 1000 for t in timestamps], atol=1e-3
+    )
+
+
+def test_writer_drops_out_of_order_frames(tmp_path):
+    path = tmp_path / "out.mp4"
+    write_video(path, [0, 33, 33, 20, 66])
+    assert count_frames(str(path)) == 3
+
+
+def test_writer_without_frames_writes_nothing(tmp_path):
+    path = tmp_path / "out.mp4"
+    write_video(path, [])
+    assert not path.exists()

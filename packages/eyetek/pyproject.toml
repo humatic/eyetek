@@ -23,6 +23,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Human Machine Interfaces",
 ]
 dependencies = [
+    "av>=14.0",  # PyAV: bundles FFmpeg for writing recorded video
     "cv2_enumerate_cameras>=1.3",
     "fastapi>=0.135.2",
     # MediaPipe 1.x changed the Tasks API namespacing; not yet verified

@@ -1,12 +1,10 @@
+import av
 import cv2 as cv
 import logging
 import numpy as np
 import os
 
-# import rich
-import subprocess
-
-from tempfile import TemporaryDirectory
+from fractions import Fraction
 
 from .messages import CameraFrameHeader
 
@@ -14,23 +12,36 @@ from .messages import CameraFrameHeader
 logger = logging.getLogger(__name__)
 
 
-def get_cv_video_writer(path, fps, width, height, fourcc):
-    fourcc = cv.VideoWriter_fourcc(*fourcc)
-    return cv.VideoWriter(path, fourcc, fps, (width, height))
+# Frame timestamps are in milliseconds
+TIME_BASE = Fraction(1, 1000)
+
+# Codec per file extension. MPEG-4 Part 2 matches the "mp4v" fourcc that
+# OpenCV used previously; FFV1 in *.mkv is our lossless format.
+CODECS = {
+    ".mp4": "mpeg4",
+    ".avi": "mpeg4",
+    ".mkv": "ffv1",
+}
+
+# Constant-quality settings per codec (encoder options for libavcodec).
+# A quantizer cap keeps quality independent of the frame rate; qmax=4 gives
+# roughly the size and quality of OpenCV's mp4v output.
+CODEC_OPTIONS = {
+    "mpeg4": {"qmin": "2", "qmax": "4"},
+}
+
+PIXEL_FORMATS = {
+    "mpeg4": "yuv420p",
+    "ffv1": "bgr0",
+}
 
 
-def cv_rewrite_video(src_path, writer):
-    assert isinstance(src_path, str)
-    assert isinstance(writer, cv.VideoWriter)
-    cap = cv.VideoCapture(src_path)
+def infer_codec(out_path):
+    ext = os.path.splitext(out_path)[1].lower()
     try:
-        while cap.isOpened():
-            ret, frame = cap.read()
-            if not ret:
-                break
-            writer.write(frame)
-    finally:
-        cap.release()
+        return CODECS[ext]
+    except KeyError:
+        raise ValueError(f"Unable to infer video codec for {out_path!r}")
 
 
 def count_frames(src_path):
@@ -47,110 +58,84 @@ def count_frames(src_path):
     return i
 
 
-def ffmpeg_change_fps(src_path, out_path, fps):
-    if not src_path.endswith(".mp4"):
-        logger.warning("not MP4")
-    cmd = [
-        "ffmpeg",
-        "-y",  # overwrite output without prompting
-        "-i",
-        src_path,
-        "-c",
-        "copy",
-        "-bsf:v",
-        f"setts=pts=N/({fps}*TB)",
-        out_path,
-    ]
-    result = subprocess.run(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-    )
-    if result.returncode != 0:
-        raise RuntimeError("FFmpeg command failed: %s" % result.stderr)
+class StreamingVideoWriter:
+    """
+    Stream camera frames to a video file as they arrive.
 
+    Each frame is stamped with its capture time rather than an assumed frame
+    rate, so the file plays back with the camera's true (and possibly
+    variable) timing. This matters because OpenCV can't report a camera's
+    real FPS reliably. FFmpeg comes bundled with PyAV, so no system install
+    is needed.
+    """
 
-class VideoWriter:
-    def __init__(
-        self,
-        out_path,
-        width=None,
-        height=None,
-        fps=None,
-        fourcc=None,
-    ):
-        self._out_path = out_path
-        self._width = width  # can be inferred later
-        self._height = height  # can be inferred later
-        self._fps = fps or 30  # note: actual FPS may be unknown at write time
-        self._fourcc = fourcc or self.infer_fourcc(self._out_path)
-        self._writer = None
+    def __init__(self, out_path, codec=None):
+        self._out_path = os.fspath(out_path)
+        self._codec = codec or infer_codec(self._out_path)
+        self._container = None
+        self._stream = None
+        self._ts_arr = []
 
     @property
     def out_path(self):
         return self._out_path
 
-    @property
-    def fps(self):
-        return self._fps
-
     def __enter__(self):
-        # VideoWriter lazy loaded
+        # Container is opened lazily, once the frame size is known
         return self
 
     def __exit__(self, *args):
-        if self._writer:
-            self._writer.release()
+        self.close()
 
-    @classmethod
-    def infer_fourcc(cls, out_path):
-        if out_path.endswith(".avi"):
-            fourcc = "XVID"
-        elif out_path.endswith(".mp4"):
-            fourcc = "mp4v"
-        elif out_path.endswith(".mkv"):
-            # Let's choose to make *.mkv our lossless file format
-            fourcc = "FFV1"
-        else:
-            raise ValueError("Unabled to infer fourcc string")
-        return fourcc
+    def _open(self, width, height):
+        container = av.open(self._out_path, mode="w")
+        try:
+            stream = container.add_stream(self._codec)
+            stream.width = width
+            stream.height = height
+            stream.pix_fmt = PIXEL_FORMATS.get(self._codec, "yuv420p")
+            stream.time_base = TIME_BASE
+            stream.codec_context.time_base = TIME_BASE
+            stream.codec_context.options = CODEC_OPTIONS.get(self._codec, {})
+        except Exception:
+            container.close()
+            raise
+        self._container = container
+        self._stream = stream
 
-    def _init_writer(self):
-        """Return new VideoWriter using class members."""
-        return get_cv_video_writer(
-            self._out_path, self._fps, self._width, self._height, self._fourcc
-        )
+    def _mux(self, frame):
+        for packet in self._stream.encode(frame):
+            self._container.mux(packet)
 
-    def write(self, frame):
-        if not self._writer:
-            self._width = self._width or frame.shape[1]
-            self._height = self._height or frame.shape[0]
-            self._writer = self._init_writer()
-        self._writer.write(frame)
+    def write(self, frame, header):
+        if isinstance(header, bytes):
+            header = CameraFrameHeader.unpack(header)
+        timestamp = header.timestamp
 
+        # Timestamps must strictly increase
+        if self._ts_arr and timestamp <= self._ts_arr[-1]:
+            logger.warning("Dropping out-of-order video frame")
+            return
 
-class StreamingVideoWriter(VideoWriter):
-    """
-    Two unfortunate aspects of OpenCV necessitate extra logic on our part to
-    stream camera frames directly to video file. First, the FPS reported by
-    `cap.get(cv.CAP_PROP_FPS)` can be totally wrong. Second, the FPS used
-    by `VideoCapture` can only be set once, at initialization. Thus, if we
-    want accurate FPS, we must rewrite the video on-the-fly once we have an
-    accurate estimate of what the true FPS is.
-    """
+        if self._container is None:
+            self._open(width=frame.shape[1], height=frame.shape[0])
 
-    def __init__(self, *args, rewrite_thresh=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._ts_arr = []
-        self._tmp_dir = None
+        fmt = "bgr24" if frame.ndim == 3 else "gray"
+        video_frame = av.VideoFrame.from_ndarray(frame, format=fmt)
+        video_frame.pts = timestamp - (self._ts_arr or [timestamp])[0]
+        video_frame.time_base = TIME_BASE
+        self._mux(video_frame)
+        self._ts_arr.append(timestamp)
 
-    def __enter__(self):
-        self._tmp_dir = TemporaryDirectory()
-        return super().__enter__()
-
-    def __exit__(self, *args):
-        super().__exit__(*args)
-        self._rewrite_fps()
-        self._tmp_dir.cleanup()
-        self._tmp_dir = None
+    def close(self):
+        if self._container is None:
+            return
+        try:
+            self._mux(None)  # flush the encoder
+        finally:
+            self._container.close()
+            self._container = None
+            self._stream = None
 
     def estimate_fps(self):
         if len(self._ts_arr) < 2:
@@ -158,51 +143,3 @@ class StreamingVideoWriter(VideoWriter):
         # Find median of time deltas between frames (in ms)
         td = np.median(np.diff(self._ts_arr))
         return 1000 / td  # frames per second
-
-    def _get_tmp_video_path(self):
-        if not self._tmp_dir:
-            raise RuntimeError("Temporary directory not ready")
-        file_name = os.path.basename(self._out_path)
-        return os.path.join(self._tmp_dir.name, file_name)
-
-    def _init_writer(self, default=False):
-        assert self._width and self._height and self._fps
-        path = self._get_tmp_video_path()
-        logger.debug("Temporary video for initial streaming: %s", path)
-        return get_cv_video_writer(
-            path, self._fps, self._width, self._height, self._fourcc
-        )
-
-    def write(self, frame, header):
-
-        # Write frame using default mechanics. The first time this is called
-        # it will create a lossless writer directed to a temp file.
-        super().write(frame)
-
-        # Track timestamp for FPS estimation
-        if isinstance(header, bytes):
-            header = CameraFrameHeader.unpack(header)
-        self._ts_arr.append(header.timestamp)
-        # print('true FPS:', self.estimate_fps())
-
-    def _rewrite_fps(self):
-
-        # Use lossless temporary video as source
-        tmp_path = self._get_tmp_video_path()
-        assert os.path.isfile(tmp_path)
-
-        # Estimate a better FPS
-        fps = self._fps
-        if len(self._ts_arr) >= 2:
-            fps = self.estimate_fps()
-
-        # Rewrite old video using new FPS
-        logger.debug(
-            'Rewriting streamed video file "%s" with FPS=%0.2f',
-            os.path.basename(self._out_path),
-            fps,
-        )
-        ffmpeg_change_fps(tmp_path, self._out_path, fps)
-
-        # Sanity check: ensure identical numbers of frames
-        assert count_frames(tmp_path) == count_frames(self._out_path)

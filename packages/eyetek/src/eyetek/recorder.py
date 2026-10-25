@@ -163,12 +163,9 @@ class CameraRecordHandler(BaseRecordHandler):
         writer = self._cam_writers.get(cam_uid)
         if not writer:
             name = self.get_cam_name(cam_uid)
-            fourcc, ext = ("mp4v", "mp4")  # smaller files, good quality
-            cam_path = os.path.join(self.out_path, f"{name}.{ext}")
+            cam_path = os.path.join(self.out_path, f"{name}.mp4")
             logger.debug("Starting new video writer to %s", cam_path)
-            writer = self.enter_context(
-                StreamingVideoWriter(cam_path, fourcc=fourcc)
-            )
+            writer = self.enter_context(StreamingVideoWriter(cam_path))
             self._cam_writers[cam_uid] = writer
         return writer
 
