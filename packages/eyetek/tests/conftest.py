@@ -1,4 +1,20 @@
+import gc
+
 import pytest
+
+
+@pytest.fixture
+def collect_semaphores():
+    """
+    For tests that create multiprocessing events or queues: finalize the
+    discarded ones at the end of the test. Left to a later garbage
+    collection, they can be finalized while another test is registering
+    semaphores, which the resource tracker doesn't support ("ResourceTracker
+    called reentrantly ... might leak"). The Engine does the same after
+    stopping things. (Not autouse: collecting after every test is slow.)
+    """
+    yield
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +58,7 @@ def _free_port_block(size=5):
 
 
 @pytest.fixture
-def bus_ports(monkeypatch):
+def bus_ports(monkeypatch, collect_semaphores):
     """
     Move the ZMQ ports to a free block, so bus tests don't collide with a
     running Eyetek (or each other). Worker processes inherit the setting.

@@ -170,7 +170,9 @@ def test_streaming_status_follows_camera_ready_events():
     assert instance.is_streaming is False
 
 
-def test_camera_worker_clears_ready_event_on_failure():
+def test_camera_worker_clears_ready_event_on_failure(
+    collect_semaphores,
+):
     import multiprocessing as mp
 
     from eyetek.camera import CameraWorker
@@ -188,7 +190,7 @@ def test_camera_worker_clears_ready_event_on_failure():
     assert not ready.is_set()
 
 
-def test_instance_reports_dead_workers():
+def test_instance_reports_dead_workers(collect_semaphores):
     import time
 
     from eyetek.common.logging import multiproc_logging

@@ -36,3 +36,5 @@ select = ["E", "F", "W"]
 [tool.pytest.ini_options]
 testpaths = ["packages/eyetek/tests"]
 addopts = "-ra"
+# Warnings fail the suite, so new ones are fixed rather than piling up
+filterwarnings = ["error"]

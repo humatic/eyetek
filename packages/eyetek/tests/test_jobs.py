@@ -34,7 +34,7 @@ def crash(progress):
 
 
 @pytest.fixture
-def manager():
+def manager(collect_semaphores):
     updates = []
     manager = JobManager(on_update=updates.append)
     manager.updates = updates
