@@ -1,0 +1,180 @@
+"""
+Resolve a PipelineConfig into what the workers need: concrete cameras,
+model file paths, and the keyword arguments of ServerInstance.
+"""
+
+import logging
+
+from dataclasses import dataclass, field
+
+from .assets import get_base_model_path
+from .camera import CameraInfo, find_camera, list_opencv_cameras
+from .registry import BASE_MODEL_ID
+from .tracking import mixer_weights
+
+
+logger = logging.getLogger(__name__)
+
+
+class PipelineError(ValueError):
+    """The config can't be run (e.g. its camera isn't connected)."""
+
+
+@dataclass
+class ResolvedPipeline:
+    """A PipelineConfig with every default and reference resolved."""
+
+    tracking_camera: CameraInfo
+    gesture_camera: CameraInfo | None
+    tracking: bool
+    model_id: str  # tracking calibration id, or "base"
+    model_path: str
+    weights: list
+    smoothing: float | None
+    gestures: list = field(default_factory=list)  # names; empty means all
+    gesture_model_ids: list = field(default_factory=list)
+    gesture_model_paths: list = field(default_factory=list)
+    face: bool = True
+    pose: bool = True
+    broadcast_video: bool = False
+    plugins: list = field(default_factory=list)
+
+    @property
+    def cameras(self):
+        """Cameras to stream: tracking's, plus gestures' if different."""
+        cameras = [self.tracking_camera]
+        gesture = self.gesture_camera
+        if gesture and gesture.camera_uid != self.tracking_camera.camera_uid:
+            cameras.append(gesture)
+        return cameras
+
+    @property
+    def gestures_enabled(self):
+        return bool(self.gesture_model_paths)
+
+    def instance_kwargs(self, public=False):
+        """Keyword arguments for ServerInstance."""
+        if self.smoothing is None:
+            adaptive_thresh = None  # the filter's default
+        else:
+            adaptive_thresh = self.smoothing or False  # 0 disables
+        if self.gestures_enabled:
+            gesture_kwargs = dict(
+                model_paths=list(self.gesture_model_paths),
+                gestures=list(self.gestures),
+            )
+        else:
+            gesture_kwargs = False
+        return dict(
+            cameras=self.cameras,
+            public=public,
+            landmark_kwargs=dict(face=self.face, pose=self.pose),
+            inference_kwargs=dict(
+                model_path=self.model_path,
+                filter_kwargs=dict(
+                    mixer_kwargs=dict(
+                        weights=list(self.weights),
+                        adaptive_thresh=adaptive_thresh,
+                    ),
+                ),
+                gesture_kwargs=gesture_kwargs,
+            ),
+            broadcast_video=self.broadcast_video,
+            plugins=list(self.plugins) or None,
+        )
+
+
+def _find(spec, cameras, what):
+    try:
+        return find_camera(spec, cameras=cameras)
+    except ValueError:
+        raise PipelineError(f"{what} not connected: {spec}")
+
+
+def resolve_pipeline(config, registry, settings=None, cameras=None):
+    """
+    Resolve a PipelineConfig. Cameras default to those connected; settings
+    supply the default camera and each camera's active models.
+    """
+    if cameras is None:
+        cameras = list_opencv_cameras()
+    if not cameras:
+        raise PipelineError("No cameras connected")
+
+    # Tracking camera: the config's, else the settings' default, else first
+    spec = config.camera
+    if spec is None and settings is not None:
+        spec = settings.tracking.camera
+    if spec is None:
+        tracking_camera = cameras[0]
+    else:
+        tracking_camera = _find(spec, cameras, "Camera")
+
+    # Tracking model
+    tracking = config.tracking
+    model_id = tracking.model if tracking.enabled else BASE_MODEL_ID
+    if model_id is None:
+        info = registry.active(
+            "tracking", tracking_camera.camera_uid, settings
+        )
+        if info is None:
+            logger.warning(
+                "No calibration for camera %s; using the base model",
+                tracking_camera.name,
+            )
+            model_id = BASE_MODEL_ID
+        else:
+            model_id = info.id
+    if model_id == BASE_MODEL_ID:
+        model_path = get_base_model_path()
+    else:
+        try:
+            model_path = registry.path("tracking", model_id)
+        except KeyError as e:
+            raise PipelineError(str(e))
+
+    weights = list(tracking.weights or mixer_weights(tracking.mode))
+
+    # Gestures
+    gesture_camera = None
+    gesture_ids, gesture_paths = [], []
+    gestures = config.gestures
+    if gestures.enabled:
+        if gestures.camera is None:
+            gesture_camera = tracking_camera
+        else:
+            gesture_camera = _find(gestures.camera, cameras, "Gesture camera")
+        if gestures.models is None:
+            info = registry.active(
+                "gesture", gesture_camera.camera_uid, settings
+            )
+            gesture_ids = [info.id] if info else []
+        else:
+            gesture_ids = list(gestures.models)
+        try:
+            gesture_paths = [registry.path("gesture", i) for i in gesture_ids]
+        except KeyError as e:
+            raise PipelineError(str(e))
+        if not gesture_paths:
+            logger.warning(
+                "No gesture model for camera %s; gestures disabled",
+                gesture_camera.name,
+            )
+            gesture_camera = None
+
+    return ResolvedPipeline(
+        tracking_camera=tracking_camera,
+        gesture_camera=gesture_camera,
+        tracking=tracking.enabled,
+        model_id=model_id,
+        model_path=model_path,
+        weights=weights,
+        smoothing=tracking.smoothing,
+        gestures=[str(g) for g in gestures.gestures],
+        gesture_model_ids=gesture_ids,
+        gesture_model_paths=gesture_paths,
+        face=config.face,
+        pose=config.pose,
+        broadcast_video=config.broadcast_video,
+        plugins=list(config.plugins),
+    )

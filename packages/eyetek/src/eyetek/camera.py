@@ -166,14 +166,20 @@ def save_camera_list(path):
         json.dump(cameras, f, indent=2)
 
 
-def find_camera(camera):
+def find_camera(camera, cameras=None):
+    """
+    Find a camera by index, name, device path, or UID among the given
+    cameras (default: all connected cameras). Raises ValueError if absent.
+    """
     if isinstance(camera, CameraInfo):
         return camera
     try:
         camera = int(camera)
     except ValueError:
         pass
-    for c in list_opencv_cameras():
+    if cameras is None:
+        cameras = list_opencv_cameras()
+    for c in cameras:
         if isinstance(camera, str):
             if camera in (c.name, c.path, c.camera_uid):
                 return c

@@ -1,0 +1,130 @@
+import os
+
+import pytest
+
+from eyetek.assets import get_base_model_path
+from eyetek.camera import CameraInfo
+from eyetek.config import PipelineConfig
+from eyetek.gestures.train import new_camera_model
+from eyetek.pipeline import PipelineError, resolve_pipeline
+from eyetek.registry import ModelRegistry
+from eyetek.settings import Settings
+
+
+def camera(index, uid):
+    return CameraInfo(
+        index, f"Cam {index}", 200, "V4L2", f"/dev/video{index}", 1, index,
+        "test", uid,
+    )  # fmt: skip
+
+
+CAM0 = camera(0, "0000000000000000")
+CAM2 = camera(2, "2222222222222222")
+CAMERAS = [CAM0, CAM2]
+
+
+@pytest.fixture
+def registry(tmp_path):
+    registry = ModelRegistry(
+        calib_dir=str(tmp_path / "calib"),
+        gesture_dir=str(tmp_path / "gesture"),
+    )
+    calib = registry.model_dir("tracking")
+    for name, cam in (("model_1_0100.pt", CAM0), ("model_2_0100.pt", CAM2)):
+        path = os.path.join(calib, name)
+        open(path, "wb").close()
+        registry.register("tracking", path, camera_uid=cam.camera_uid)
+    gesture_path = os.path.join(registry.model_dir("gesture"), "g.pt")
+    new_camera_model(CAM2.camera_uid).save(
+        gesture_path, cam_uid=CAM2.camera_uid, time_ms=1
+    )
+    return registry
+
+
+def resolve(registry, settings=None, **config):
+    config = PipelineConfig.model_validate(config)
+    return resolve_pipeline(config, registry, settings, cameras=CAMERAS)
+
+
+def test_defaults(registry):
+    p = resolve(registry)
+    assert p.tracking_camera == CAM0  # first camera
+    assert p.cameras == [CAM0]
+    assert p.model_id == "model_1_0100.pt"  # CAM0's calibration
+    assert p.weights == [1, 1, 3]
+    assert not p.gestures_enabled
+
+
+def test_camera_selection(registry):
+    assert resolve(registry, camera="2").tracking_camera == CAM2
+    assert resolve(registry, camera="Cam 2").tracking_camera == CAM2
+    settings = Settings.model_validate(dict(tracking=dict(camera="Cam 2")))
+    assert resolve(registry, settings).tracking_camera == CAM2
+    with pytest.raises(PipelineError):
+        resolve(registry, camera="Cam 9")
+
+
+def test_no_cameras(registry):
+    with pytest.raises(PipelineError):
+        resolve_pipeline(PipelineConfig(), registry, cameras=[])
+
+
+def test_tracking_model_selection(registry):
+    assert resolve(registry, camera="2").model_id == "model_2_0100.pt"
+    p = resolve(registry, tracking=dict(model="base"))
+    assert p.model_path == get_base_model_path()
+    p = resolve(registry, tracking=dict(enabled=False))
+    assert p.model_id == "base"
+    with pytest.raises(PipelineError):
+        resolve(registry, tracking=dict(model="model_9_0100.pt"))
+
+
+def test_tracking_falls_back_to_base_model(tmp_path):
+    empty = ModelRegistry(str(tmp_path / "c"), str(tmp_path / "g"))
+    assert resolve(empty).model_id == "base"
+
+
+def test_weights(registry):
+    assert resolve(registry, tracking=dict(mode="eyes")).weights == [1, 1, 0]
+    p = resolve(registry, tracking=dict(mode="eyes", weights=(1, 2, 3)))
+    assert p.weights == [1, 2, 3]
+
+
+def test_gestures_on_another_camera(registry):
+    p = resolve(registry, gestures=dict(enabled=True, camera="2"))
+    assert p.gesture_camera == CAM2
+    assert p.cameras == [CAM0, CAM2]
+    assert p.gesture_model_ids == ["g.pt"]
+    kwargs = p.instance_kwargs()
+    gesture_kwargs = kwargs["inference_kwargs"]["gesture_kwargs"]
+    assert gesture_kwargs["model_paths"] == p.gesture_model_paths
+
+
+def test_gestures_without_a_model_are_disabled(registry):
+    p = resolve(registry, gestures=dict(enabled=True))  # CAM0 has none
+    assert not p.gestures_enabled
+    assert p.gesture_camera is None
+    kwargs = p.instance_kwargs()
+    assert kwargs["inference_kwargs"]["gesture_kwargs"] is False
+
+
+def test_instance_kwargs(registry):
+    p = resolve(
+        registry,
+        tracking=dict(mode="head", smoothing=0),
+        face=True,
+        pose=False,
+        broadcast_video=True,
+    )
+    kwargs = p.instance_kwargs(public=True)
+    assert kwargs["cameras"] == [CAM0]
+    assert kwargs["public"] is True
+    assert kwargs["landmark_kwargs"] == dict(face=True, pose=False)
+    assert kwargs["broadcast_video"] is True
+    mixer = kwargs["inference_kwargs"]["filter_kwargs"]["mixer_kwargs"]
+    assert mixer == dict(weights=[0, 0, 1], adaptive_thresh=False)
+    # Default smoothing leaves the filter's own default in place
+    mixer = resolve(registry).instance_kwargs()["inference_kwargs"][
+        "filter_kwargs"
+    ]["mixer_kwargs"]
+    assert mixer["adaptive_thresh"] is None
