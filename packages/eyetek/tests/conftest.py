@@ -17,3 +17,36 @@ def app_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
     monkeypatch.setenv("USERPROFILE", str(home))
     return home
+
+
+def _free_port_block(size=5):
+    """A base port with `size` free consecutive ports after it."""
+    import random
+    import socket
+
+    for _ in range(100):
+        base = random.randint(20000, 60000)
+        socks = []
+        try:
+            for port in range(base, base + size):
+                s = socket.socket()
+                s.bind(("127.0.0.1", port))
+                socks.append(s)
+        except OSError:
+            continue
+        finally:
+            for s in socks:
+                s.close()
+        return base
+    raise RuntimeError("No free port block found")
+
+
+@pytest.fixture
+def bus_ports(monkeypatch):
+    """
+    Move the ZMQ ports to a free block, so bus tests don't collide with a
+    running Eyetek (or each other). Worker processes inherit the setting.
+    """
+    base = _free_port_block()
+    monkeypatch.setenv("EYETEK_PORT_BASE", str(base))
+    return base

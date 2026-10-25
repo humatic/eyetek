@@ -23,10 +23,7 @@ from eyetek.common import (
 
 from . import __version__
 from .addresses import (
-    SINGLETON_PORT,
-    EVENT_SINK_PORT,
-    EVENT_PUB_PORT,
-    VIDEO_BROADCAST_PORT,
+    get_port,
     get_web_api_addr,
 )
 from .api import threaded_web_server
@@ -316,9 +313,9 @@ class ServerManager:
             broadcasting=self.is_broadcasting_video,
             calibrating=False,
             calib_progress=None,
-            event_port=EVENT_PUB_PORT,
-            sink_port=EVENT_SINK_PORT,
-            video_port=VIDEO_BROADCAST_PORT,
+            event_port=get_port("event_pub"),
+            sink_port=get_port("event_sink"),
+            video_port=get_port("video"),
         )
 
     @threadsafe
@@ -429,7 +426,7 @@ class ServerMixin:
 
     def single_instance(self, port=None):
         """Assert that only a single instance is running at a time."""
-        super().single_instance(port or SINGLETON_PORT)
+        super().single_instance(port or get_port("singleton"))
 
 
 class ServerProgram(ServerMixin, MainProgram):

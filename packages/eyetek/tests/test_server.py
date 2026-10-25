@@ -31,6 +31,14 @@ def test_addresses_default_to_loopback():
     assert addresses.get_web_api_addr(public=True) == "0.0.0.0:8080"
 
 
+def test_port_base_moves_every_port(monkeypatch):
+    monkeypatch.setenv("EYETEK_PORT_BASE", "30000")
+    assert addresses.get_port("singleton") == 30000
+    assert addresses.get_port("public_events") == 30004
+    assert addresses.get_event_sink_addr() == "tcp://127.0.0.1:30001"
+    assert addresses.get_event_pub_addr() == "tcp://127.0.0.1:30002"
+
+
 def test_validate_video_broadcast_addr():
     v = addresses.validate_video_broadcast_addr
     assert v("192.168.1.5") == "tcp://192.168.1.5:15577"
