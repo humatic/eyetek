@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+/* Dark mode follows the OS (the .dark class is set in main.tsx) */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Theme: neutral grays with a calm blue accent used sparingly (primary
+ * actions, focus, the active page), plus muted status colors. Meant to stay
+ * as is: readable, quiet, and dependable rather than fashionable.
+ */
+:root {
+  --radius: 0.625rem;
+
+  --background: oklch(0.985 0.002 247);
+  --foreground: oklch(0.22 0.012 257);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.5 0.12 255);
+  --primary-foreground: oklch(0.985 0.002 247);
+  --secondary: oklch(0.955 0.004 250);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.955 0.004 250);
+  --muted-foreground: oklch(0.47 0.014 257);
+  --accent: oklch(0.945 0.012 255);
+  --accent-foreground: oklch(0.32 0.08 257);
+  --destructive: oklch(0.55 0.17 27);
+  --border: oklch(0.9 0.006 250);
+  --input: oklch(0.86 0.008 250);
+  --ring: oklch(0.5 0.12 255);
+
+  --success: oklch(0.55 0.11 155);
+  --warning: oklch(0.62 0.12 70);
+
+  /* Calibration and test stages: dark, so targets stand out */
+  --stage: oklch(0.17 0.006 257);
+  --stage-foreground: oklch(0.86 0.006 250);
+  --target: oklch(0.7 0.12 35);
+}
+
+.dark {
+  --background: oklch(0.17 0.006 257);
+  --foreground: oklch(0.93 0.004 250);
+  --card: oklch(0.205 0.007 257);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.205 0.007 257);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.7 0.11 255);
+  --primary-foreground: oklch(0.17 0.006 257);
+  --secondary: oklch(0.26 0.008 257);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.26 0.008 257);
+  --muted-foreground: oklch(0.72 0.01 250);
+  --accent: oklch(0.28 0.03 257);
+  --accent-foreground: oklch(0.88 0.04 255);
+  --destructive: oklch(0.66 0.16 25);
+  --border: oklch(0.3 0.008 257);
+  --input: oklch(0.36 0.01 257);
+  --ring: oklch(0.7 0.11 255);
+
+  --success: oklch(0.72 0.12 155);
+  --warning: oklch(0.8 0.12 75);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-stage: var(--stage);
+  --color-stage-foreground: var(--stage-foreground);
+  --color-target: var(--target);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Calibration target "pop": a ring bursting out */
+  --animate-target-ring: target-ring 450ms ease-out forwards;
+  @keyframes target-ring {
+    0% { opacity: 0.9; transform: scale(0.25); }
+    100% { opacity: 0; transform: scale(1.6); }
+  }
+}
+
+@layer base {
+  /* A slightly larger base size than browsers' 16px, for readability */
+  html {
+    font-size: 17px;
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
