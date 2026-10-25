@@ -1,0 +1,193 @@
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Play, Plus } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { useNavigate, useParams } from "react-router"
+import { toast } from "sonner"
+
+import { api } from "@/api/client"
+import { calibrateGesture, type SessionController, type TrainingProgress } from "@/api/sessions"
+import { CameraSelect } from "@/components/CameraSelect"
+import { ErrorAlert, SettingRow, TrainingCard } from "@/components/common"
+import { SubflowPage } from "@/components/SubflowPage"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { findCamera } from "@/lib/cameras"
+import { gestureAction, gestureLabel } from "@/lib/labels"
+import { useServer } from "@/state/server"
+import { useData } from "@/state/useData"
+import { useSettings } from "@/state/useSettings"
+import { createGestureSweep, SWEEP_DEFAULTS, type Direction } from "@/stimulus/gestureSweep"
+import { getScreenGeometry } from "@/stimulus/geometry"
+import { SweepStage } from "@/stimulus/SweepStage"
+import { createTargetStream } from "@/stimulus/targetStream"
+
+const REPEATS = { min: 3, max: 20 }
+const SAVED_PAUSE_MS = 1500
+const DIRECTION_ICONS = { right: ArrowRight, left: ArrowLeft, up: ArrowUp, down: ArrowDown }
+
+export function GestureCalibratePage() {
+  const navigate = useNavigate()
+  const { name = "" } = useParams()
+  const { meta } = useServer()
+  const { settings } = useSettings()
+  const { data: cameras } = useData(api.cameras, [])
+  const gesture = meta?.gestures.find((g) => g.name === name)
+  const [cameraUid, setCameraUid] = useState<string>()
+  const camera =
+    cameras?.find((c) => c.camera_uid === cameraUid) ??
+    (settings && cameras
+      ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras)
+      : undefined)
+
+  const [repeat, setRepeat] = useState(SWEEP_DEFAULTS.repeat)
+  const [phase, setPhase] = useState<"setup" | "record" | "training" | "saved">("setup")
+  const [sweep, setSweep] = useState<ReturnType<typeof createGestureSweep> | null>(null)
+  const [cameraReady, setCameraReady] = useState(false)
+  const [tracking, setTracking] = useState(true)
+  const [training, setTraining] = useState<TrainingProgress | null>(null)
+  const controllerRef = useRef<SessionController | null>(null)
+  const pushRef = useRef<ReturnType<typeof createTargetStream> | null>(null)
+
+  // One session per sweep: recording, then retraining the camera's model
+  useEffect(() => {
+    if (!sweep || !camera) return
+    const controller = calibrateGesture({
+      camera: camera.camera_uid,
+      gesture: name,
+      settings: sweep.settings,
+      screen: getScreenGeometry(),
+      onState: (state) => setCameraReady(state === "ready"),
+      onTracking: setTracking,
+      onTraining: setTraining,
+      onSaved: () => {
+        setPhase("saved")
+        setTimeout(() => navigate("/gestures"), SAVED_PAUSE_MS)
+      },
+      onError: (detail) => {
+        toast.error("Calibration failed", { description: detail })
+        setPhase("setup")
+        setSweep(null)
+      },
+    })
+    controllerRef.current = controller
+    pushRef.current = createTargetStream(controller.sendTarget)
+    return () => controller.cancel()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sweep])
+
+  if (meta && (!gesture || !gesture.trainable || !gesture.direction)) {
+    return (
+      <SubflowPage backTo="/gestures" backLabel="Gestures" title="Train a gesture">
+        <ErrorAlert title="Can't train this gesture" message={`${name} isn't a gesture that can be trained.`} />
+      </SubflowPage>
+    )
+  }
+
+  const direction = (gesture?.direction ?? "up") as Direction
+  const Arrow = DIRECTION_ICONS[direction]
+  const action = gestureAction(name)
+
+  const start = () => {
+    setCameraReady(false)
+    setTracking(true)
+    setTraining(null)
+    setPhase("record")
+    setSweep(createGestureSweep(direction, { repeat }))
+  }
+
+  if (phase === "record" && sweep) {
+    return (
+      <SweepStage
+        sweep={sweep}
+        action={action}
+        cameraReady={cameraReady}
+        tracking={tracking}
+        onFrame={({ coord, origin }) => pushRef.current?.(coord, origin)}
+        onDone={() => {
+          setPhase("training")
+          controllerRef.current?.finish()
+        }}
+        onCancel={(reason) => {
+          controllerRef.current?.cancel()
+          if (reason === "hidden") toast.warning("Calibration stopped: the page was hidden. Start again.")
+          setPhase("setup")
+          setSweep(null)
+        }}
+      />
+    )
+  }
+
+  const title = `Train “${gestureLabel(name)}”`
+
+  if (phase === "training" || phase === "saved") {
+    return (
+      <SubflowPage backTo="/gestures" backLabel="Gestures" title={title} description={camera?.name}>
+        <TrainingCard
+          progress={training}
+          saved={phase === "saved"}
+          savedText="The camera's gesture model now includes this gesture."
+        />
+      </SubflowPage>
+    )
+  }
+
+  return (
+    <SubflowPage
+      backTo="/gestures"
+      backLabel="Gestures"
+      title={title}
+      description="Record the gesture a few times in time with a moving circle."
+      footer={
+        <Button size="lg" onClick={start} disabled={!camera || !gesture}>
+          <Play aria-hidden />
+          Start
+        </Button>
+      }
+    >
+      <Card>
+        <CardContent className="flex items-center gap-5">
+          <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <Arrow className="size-8" aria-hidden />
+          </span>
+          <div>
+            <p className="text-lg font-medium">{action} as the circle moves out,</p>
+            <p className="text-muted-foreground">
+              and relax as it comes back. Between sweeps, a countdown shows in the circle.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="divide-y">
+          <SettingRow label="Camera" htmlFor="camera">
+            <CameraSelect id="camera" cameras={cameras} value={camera?.camera_uid} onChange={setCameraUid} />
+          </SettingRow>
+          <SettingRow label="Repetitions" description="More repetitions make recognition more reliable.">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Fewer repetitions"
+                disabled={repeat <= REPEATS.min}
+                onClick={() => setRepeat(repeat - 1)}
+              >
+                <Minus aria-hidden />
+              </Button>
+              <span className="w-10 text-center tabular-nums" aria-live="polite">
+                {repeat}
+              </span>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="More repetitions"
+                disabled={repeat >= REPEATS.max}
+                onClick={() => setRepeat(repeat + 1)}
+              >
+                <Plus aria-hidden />
+              </Button>
+            </div>
+          </SettingRow>
+        </CardContent>
+      </Card>
+    </SubflowPage>
+  )
+}

@@ -1,0 +1,178 @@
+import { Crosshair, Hand, Play, Square, Target, X } from "lucide-react"
+import { Link } from "react-router"
+
+import { api } from "@/api/client"
+import { ErrorAlert, PageHeader, StateBadge } from "@/components/common"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Progress } from "@/components/ui/progress"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useAction } from "@/state/useAction"
+import { useServer } from "@/state/server"
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="font-medium">{children}</dd>
+    </div>
+  )
+}
+
+export function OverviewPage() {
+  const { status, jobs, meta } = useServer()
+  const { pending, run } = useAction()
+  const pipeline = status?.pipeline
+  const active = pipeline?.state === "running" || pipeline?.state === "starting"
+  const camera = pipeline?.cameras.find((c) => c.camera_uid === pipeline.tracking_camera_uid)
+  const runningJobs = Object.values(jobs).filter((j) => j.state === "running")
+
+  return (
+    <>
+      <PageHeader title="Overview" description="Eyetek tracks your head, eyes and gestures through a webcam." />
+
+      {status?.session && (
+        <Alert>
+          <Target aria-hidden />
+          <AlertTitle>Busy with {status.session.owner}</AlertTitle>
+          <AlertDescription>Other changes wait until it's done.</AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <CardTitle className="text-xl">Tracking</CardTitle>
+            <CardDescription>The camera, calibration and gestures in use right now.</CardDescription>
+          </div>
+          {pipeline ? <StateBadge state={pipeline.state} /> : <Skeleton className="h-8 w-24" />}
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {pipeline?.state === "error" && pipeline.error && (
+            <ErrorAlert title="Tracking stopped" message={pipeline.error} />
+          )}
+          {active && pipeline ? (
+            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Detail label="Camera">{camera?.name ?? "—"}</Detail>
+              <Detail label="Calibration">
+                {pipeline.model_id === "base" ? (
+                  <span className="text-warning">None (base model)</span>
+                ) : (
+                  "Calibrated"
+                )}
+              </Detail>
+              <Detail label="Mode">
+                {pipeline.config?.tracking?.weights
+                  ? "Custom"
+                  : (meta?.track_modes.find((m) => m.id === pipeline.config?.tracking?.mode)?.label ?? "—")}
+              </Detail>
+              <Detail label="Gestures">
+                {pipeline.gesture_model_ids.length
+                  ? pipeline.gestures.length
+                    ? `${pipeline.gestures.length} enabled`
+                    : "All trained"
+                  : "Off"}
+              </Detail>
+            </dl>
+          ) : (
+            pipeline && (
+              <p className="text-muted-foreground">
+                Tracking is stopped. Start it with your saved settings, or set it up first.
+              </p>
+            )
+          )}
+          <div className="flex flex-wrap gap-3">
+            {active ? (
+              <Button variant="outline" disabled={pending} onClick={() => run(api.stop, "Couldn't stop tracking")}>
+                <Square aria-hidden />
+                Stop tracking
+              </Button>
+            ) : (
+              <Button disabled={pending || !pipeline} onClick={() => run(api.start, "Couldn't start tracking")}>
+                <Play aria-hidden />
+                Start tracking
+              </Button>
+            )}
+            <Button variant="outline" asChild>
+              <Link to="/tracking/test">
+                <Crosshair aria-hidden />
+                Test tracking
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {(runningJobs.length > 0 || status?.recording) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl">Activity</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {status?.recording && (
+              <p className="flex items-center gap-2">
+                <span className="size-2.5 animate-pulse rounded-full bg-destructive" aria-hidden />
+                Recording to <code className="text-sm">{status.recording.path}</code>
+              </p>
+            )}
+            {runningJobs.map((job) => (
+              <div key={job.id} className="flex items-center gap-4">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="font-medium">
+                    {job.kind === "finetune" ? "Training a tracking calibration" : "Training gestures"}
+                  </p>
+                  <Progress
+                    value={job.total ? (100 * (job.step ?? 0)) / job.total : 0}
+                    aria-label="Training progress"
+                  />
+                </div>
+                <Button variant="ghost" size="icon" aria-label="Cancel" onClick={() => run(() => api.cancelJob(job.id))}>
+                  <X aria-hidden />
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Crosshair className="size-5 text-primary" aria-hidden />
+              Tracking
+            </CardTitle>
+            <CardDescription>
+              Choose the camera and how the cursor moves. Calibrate once per camera and seat.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button asChild>
+              <Link to="/tracking/calibrate">Calibrate</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link to="/tracking">Settings</Link>
+            </Button>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Hand className="size-5 text-primary" aria-hidden />
+              Gestures
+            </CardTitle>
+            <CardDescription>
+              Blinks, smiles, head and shoulder movements. Train each gesture once, then turn on the ones you use.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button variant="outline" asChild>
+              <Link to="/gestures">Set up gestures</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  )
+}

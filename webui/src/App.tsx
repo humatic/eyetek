@@ -1,0 +1,45 @@
+import { BrowserRouter, Route, Routes, useLocation } from "react-router"
+
+import { AppShell } from "@/components/AppShell"
+import { PageHeader } from "@/components/common"
+import { GestureCalibratePage } from "@/pages/GestureCalibrate"
+import { GesturesPage } from "@/pages/Gestures"
+import { GestureTestPage } from "@/pages/GestureTest"
+import { OverviewPage } from "@/pages/Overview"
+import { SystemPage } from "@/pages/System"
+import { TrackingPage } from "@/pages/Tracking"
+import { TrackingCalibratePage } from "@/pages/TrackingCalibrate"
+import { TrackingTestPage } from "@/pages/TrackingTest"
+
+function NotFound() {
+  const { pathname } = useLocation()
+  return <PageHeader title="Page not found" description={`There's nothing at ${pathname}.`} />
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Full-window stages, outside the page frame */}
+        <Route path="/tracking/test" element={<TrackingTestPage />} />
+        <Route
+          path="*"
+          element={
+            <AppShell>
+              <Routes>
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/tracking" element={<TrackingPage />} />
+                <Route path="/tracking/calibrate" element={<TrackingCalibratePage />} />
+                <Route path="/gestures" element={<GesturesPage />} />
+                <Route path="/gestures/calibrate/:name" element={<GestureCalibratePage />} />
+                <Route path="/gestures/test" element={<GestureTestPage />} />
+                <Route path="/system" element={<SystemPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </AppShell>
+          }
+        />
+      </Routes>
+    </BrowserRouter>
+  )
+}

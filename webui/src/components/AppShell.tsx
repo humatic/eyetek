@@ -1,0 +1,76 @@
+// Page frame: header with the navigation and the server's connection state.
+
+import { Hand, LayoutDashboard, Server, Crosshair } from "lucide-react"
+import type { ReactNode } from "react"
+import { NavLink } from "react-router"
+
+import { Logo } from "@/components/Logo"
+import { useServer } from "@/state/server"
+import { cn } from "@/lib/utils"
+
+const NAV = [
+  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/tracking", label: "Tracking", icon: Crosshair },
+  { to: "/gestures", label: "Gestures", icon: Hand },
+  { to: "/system", label: "System", icon: Server },
+]
+
+function ConnectionDot() {
+  const { connected } = useServer()
+  return (
+    <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <span
+        className={cn("size-2.5 rounded-full", connected ? "bg-success" : "animate-pulse bg-warning")}
+        aria-hidden
+      />
+      {connected ? "Connected" : "Connecting…"}
+    </span>
+  )
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-dvh">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+          <NavLink to="/" className="flex items-center gap-2.5 text-lg font-semibold">
+            <Logo className="size-8" />
+            Eyetek
+          </NavLink>
+          {/* Phones: a row of four tabs under the logo, icon above label */}
+          <nav aria-label="Main" className="order-last grid w-full grid-cols-4 gap-1 sm:order-none sm:flex sm:w-auto">
+            {NAV.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  cn(
+                    "flex h-14 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    "sm:h-11 sm:flex-row sm:gap-2 sm:px-3 sm:text-base",
+                    isActive && "bg-accent font-medium text-accent-foreground",
+                  )
+                }
+              >
+                <Icon className="size-5" aria-hidden />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="ml-auto">
+            <ConnectionDot />
+          </div>
+        </div>
+      </header>
+      <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        {children}
+      </main>
+    </div>
+  )
+}

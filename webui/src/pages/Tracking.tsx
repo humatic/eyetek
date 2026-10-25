@@ -1,0 +1,332 @@
+import { Check, Crosshair, Pencil, Plus, Trash2 } from "lucide-react"
+import { useState } from "react"
+import { Link } from "react-router"
+import { toast } from "sonner"
+
+import { api, type ModelInfo } from "@/api/client"
+import { CameraSelect } from "@/components/CameraSelect"
+import { PageHeader, SettingRow } from "@/components/common"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Slider } from "@/components/ui/slider"
+import { findCamera } from "@/lib/cameras"
+import { TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
+import { useServer } from "@/state/server"
+import { useData } from "@/state/useData"
+import { useSettings } from "@/state/useSettings"
+
+const DEFAULT_SMOOTHING = 2.5 // cm, the server's default
+
+export function TrackingPage() {
+  const { meta } = useServer()
+  const { settings, update, saving } = useSettings()
+  const { data: cameras } = useData(api.cameras, [])
+  const camera = settings && cameras ? findCamera(settings.tracking.camera, cameras) : undefined
+  const smoothing = settings?.tracking.smoothing ?? DEFAULT_SMOOTHING
+  const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
+
+  return (
+    <>
+      <PageHeader
+        title="Tracking"
+        description="How your head and eyes move the cursor."
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link to="/tracking/test">
+                <Crosshair aria-hidden />
+                Test
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/tracking/calibrate">
+                <Plus aria-hidden />
+                New calibration
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Settings</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y">
+          <SettingRow label="Camera" htmlFor="camera" description="The webcam that watches you.">
+            <CameraSelect
+              id="camera"
+              cameras={cameras}
+              value={camera?.camera_uid}
+              onChange={(uid) => update({ tracking: { camera: uid } })}
+              disabled={!settings || saving}
+            />
+          </SettingRow>
+
+          <div className="space-y-3 py-4">
+            <div>
+              <p className="font-medium" id="mode-label">
+                Mode
+              </p>
+              <p className="text-sm text-muted-foreground">What moves the cursor.</p>
+            </div>
+            <RadioGroup
+              aria-labelledby="mode-label"
+              value={settings?.tracking.mode}
+              onValueChange={(mode) => update({ tracking: { mode } })}
+              disabled={!settings || saving}
+              className="grid gap-3 sm:grid-cols-3"
+            >
+              {meta?.track_modes.map((mode) => (
+                <Label
+                  key={mode.id}
+                  htmlFor={`mode-${mode.id}`}
+                  className="flex cursor-pointer items-start gap-3 rounded-lg border p-4 font-normal has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent"
+                >
+                  <RadioGroupItem
+                    id={`mode-${mode.id}`}
+                    value={mode.id}
+                    className="mt-0.5"
+                    aria-labelledby={`mode-${mode.id}-label`}
+                    aria-describedby={`mode-${mode.id}-text`}
+                  />
+                  <span className="space-y-1">
+                    <span id={`mode-${mode.id}-label`} className="block font-medium">
+                      {mode.label}
+                    </span>
+                    <span id={`mode-${mode.id}-text`} className="block text-sm text-muted-foreground">
+                      {TRACK_MODE_DESCRIPTIONS[mode.id]}
+                    </span>
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
+          </div>
+
+          <SettingRow
+            label="Steadiness"
+            htmlFor="smoothing"
+            description="Filters out small jitters of the cursor. Higher is steadier but less responsive to fine movements."
+          >
+            <div className="flex items-center gap-4">
+              <Slider
+                id="smoothing"
+                min={0}
+                max={5}
+                step={0.5}
+                value={[smoothingDraft ?? smoothing]}
+                onValueChange={([v]) => setSmoothingDraft(v)}
+                onValueCommit={([v]) => {
+                  setSmoothingDraft(null)
+                  update({ tracking: { smoothing: v } })
+                }}
+                disabled={!settings || saving}
+                aria-label="Steadiness"
+              />
+              <span className="w-12 text-right tabular-nums text-muted-foreground">
+                {(smoothingDraft ?? smoothing) === 0 ? "Off" : (smoothingDraft ?? smoothing).toFixed(1)}
+              </span>
+            </div>
+          </SettingRow>
+        </CardContent>
+      </Card>
+
+      {camera && settings && (
+        <Calibrations
+          cameraUid={camera.camera_uid}
+          cameraName={camera.name}
+          chosen={settings.tracking.calibrations[camera.camera_uid]}
+          onUse={(id) => update({ tracking: { calibrations: { [camera.camera_uid]: id } } })}
+        />
+      )}
+    </>
+  )
+}
+
+function Calibrations({
+  cameraUid,
+  cameraName,
+  chosen,
+  onUse,
+}: {
+  cameraUid: string
+  cameraName: string
+  chosen: string | undefined
+  onUse: (id: string) => void
+}) {
+  // This camera's calibrations, plus older ones that don't record a camera
+  const { data: models, reload } = useData(() => api.models("tracking"), [])
+  const { data: active, reload: reloadActive } = useData(
+    () => api.activeModel("tracking", cameraUid),
+    [cameraUid, chosen],
+  )
+  const mine = (models ?? [])
+    .filter((m) => m.camera_uid === cameraUid || m.camera_uid === null)
+    .reverse() // newest first
+
+  const refresh = () => {
+    reload()
+    reloadActive()
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-xl">Calibrations</CardTitle>
+        <CardDescription>
+          For {cameraName}. The active one is used whenever tracking runs on this camera.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {models && mine.length === 0 ? (
+          <div className="rounded-lg border border-dashed p-8 text-center">
+            <p className="font-medium">Not calibrated yet</p>
+            <p className="mb-4 text-muted-foreground">
+              Without a calibration, tracking uses a generic model and is much less accurate.
+            </p>
+            <Button asChild>
+              <Link to="/tracking/calibrate">Calibrate this camera</Link>
+            </Button>
+          </div>
+        ) : (
+          <ul className="divide-y">
+            {mine.map((model) => (
+              <CalibrationRow
+                key={model.id}
+                model={model}
+                active={model.id === active?.id}
+                onUse={() => onUse(model.id)}
+                onChanged={refresh}
+              />
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function CalibrationRow({
+  model,
+  active,
+  onUse,
+  onChanged,
+}: {
+  model: ModelInfo
+  active: boolean
+  onUse: () => void
+  onChanged: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [label, setLabel] = useState(model.label ?? "")
+
+  const save = async () => {
+    try {
+      await api.labelModel("tracking", model.id, label.trim() || null)
+      setEditing(false)
+      onChanged()
+    } catch (e) {
+      toast.error("Couldn't rename it", { description: (e as Error).message })
+    }
+  }
+
+  const remove = async () => {
+    try {
+      await api.deleteModel("tracking", model.id)
+      onChanged()
+    } catch (e) {
+      toast.error("Couldn't delete it", { description: (e as Error).message })
+    }
+  }
+
+  return (
+    <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <Input
+              autoFocus
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={formatDate(model.created_ms)}
+              aria-label="Name"
+            />
+            <Button type="submit">Save</Button>
+            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </form>
+        ) : (
+          <>
+            <p className="flex flex-wrap items-center gap-2 font-medium">
+              {modelName(model)}
+              {active && (
+                <Badge className="gap-1">
+                  <Check className="size-3.5" aria-hidden />
+                  Active
+                </Badge>
+              )}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {model.label && `${formatDate(model.created_ms)} · `}
+              {model.loss !== null && model.loss !== undefined && `Fit error ${model.loss.toFixed(2)} cm`}
+              {model.camera_uid === null && " · camera not recorded"}
+            </p>
+          </>
+        )}
+      </div>
+      {!editing && (
+        <div className="flex gap-2">
+          {!active && (
+            <Button variant="outline" onClick={onUse}>
+              Use
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" aria-label="Rename" onClick={() => setEditing(true)}>
+            <Pencil aria-hidden />
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Delete">
+                <Trash2 aria-hidden />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this calibration?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {modelName(model)} will be deleted. This can't be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep it</AlertDialogCancel>
+                <AlertDialogAction onClick={remove}>Delete</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
+    </li>
+  )
+}

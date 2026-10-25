@@ -4,7 +4,10 @@ import "./index.css"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
-import { Logo } from "@/components/Logo"
+import { App } from "@/App"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { ServerProvider } from "@/state/server"
 
 // Follow the OS's light or dark mode
 const dark = window.matchMedia("(prefers-color-scheme: dark)")
@@ -14,9 +17,11 @@ dark.addEventListener("change", applyTheme)
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <main className="flex min-h-dvh items-center justify-center gap-3 text-2xl font-semibold">
-      <Logo className="size-10" />
-      Eyetek
-    </main>
+    <ServerProvider>
+      <TooltipProvider>
+        <App />
+        <Toaster position="bottom-center" />
+      </TooltipProvider>
+    </ServerProvider>
   </StrictMode>,
 )
