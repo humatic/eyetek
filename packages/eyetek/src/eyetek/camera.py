@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import numpy as np
+import os
 
 # import rich
 import time
@@ -166,6 +167,32 @@ def save_camera_list(path):
         json.dump(cameras, f, indent=2)
 
 
+# CameraInfo.index of a camera backed by a video file (see file_camera)
+FILE_CAMERA_INDEX = -1
+
+
+def file_camera(path, name=None):
+    """
+    A camera that plays a video file in a loop, at the file's frame rate.
+    Useful for testing the pipeline without a webcam, or replaying video.
+    """
+    path = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(path):
+        raise ValueError(f"Video file not found: {path}")
+    name = name or os.path.basename(path)
+    return CameraInfo(
+        index=FILE_CAMERA_INDEX,
+        name=name,
+        backend_code=cv.CAP_ANY,
+        backend_name="FILE",
+        path=path,
+        vid=None,
+        pid=None,
+        platform_name=get_platform_info()["platform_name"],
+        camera_uid=create_camera_uid(name=name, path=path, file=True),
+    )
+
+
 def find_camera(camera, cameras=None):
     """
     Find a camera by index, name, device path, or UID among the given
@@ -299,23 +326,40 @@ class CameraWorker(ZmqProcMethod):
                 self.cam_info.backend_name,
                 self.cam_info.camera_uid,
             )
-            with open_camera(cam_idx, backend) as cap:
-                cap.set(cv.CAP_PROP_FOURCC, cv.VideoWriter_fourcc(*"MJPG"))
-                cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
-                cap.set(cv.CAP_PROP_FPS, 30)  # note: fps may not be respected
+            is_file = cam_idx == FILE_CAMERA_INDEX
+            source = self.cam_info.path if is_file else cam_idx
+            with open_camera(source, backend) as cap:
+                if not is_file:
+                    fourcc = cv.VideoWriter_fourcc(*"MJPG")
+                    cap.set(cv.CAP_PROP_FOURCC, fourcc)
+                    cap.set(cv.CAP_PROP_FRAME_WIDTH, 640)
+                    cap.set(cv.CAP_PROP_FRAME_HEIGHT, 480)
+                    cap.set(cv.CAP_PROP_FPS, 30)  # may not be respected
 
                 W = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
                 H = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
                 fps = int(cap.get(cv.CAP_PROP_FPS))  # note: might be wrong
                 logger.debug("Camera connected: %ix%i @ %sfps", W, H, fps)
 
+                # Video files play at their own frame rate, in a loop
+                frame_interval = 1 / (fps or 30) if is_file else 0
+                next_frame_time = time.monotonic()
+
                 prev_now = None
                 read_attempts = 0
                 ready_triggered = False
                 while self.keep_running():
+                    if is_file:
+                        delay = next_frame_time - time.monotonic()
+                        if delay > 0:
+                            time.sleep(delay)
+                        next_frame_time += frame_interval
+
                     # Capture frame-by-frame
                     ret, frame = cap.read()
+                    if not ret and is_file:
+                        cap.set(cv.CAP_PROP_POS_FRAMES, 0)  # rewind
+                        ret, frame = cap.read()
                     if not ret:
                         # TODO: reconnect? signal to main process to restart?
                         logger.warning(
