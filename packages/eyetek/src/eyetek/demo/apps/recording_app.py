@@ -334,12 +334,17 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
     DEFAULT_PAUSE_DUR = 2
     DEFAULT_GEST_DUR = 1.5
 
+    # Each pause lasts pause_dur scaled by a random factor in
+    # [1 - jitter, 1 + jitter], so the user can't anticipate the rhythm
+    DEFAULT_PAUSE_JITTER = 0.2
+
     def __init__(
             self,
             *args,
             gesture_mode=DEFAULT_GESTURE_MODE,
             pause_dur=DEFAULT_PAUSE_DUR,
             gest_dur=DEFAULT_GEST_DUR,
+            pause_jitter=DEFAULT_PAUSE_JITTER,
             **kwargs
             ):
         super().__init__(*args, **kwargs)
@@ -356,12 +361,24 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
         self.gesture_mode = gesture_mode
         self.pause_dur = pause_dur
         self.gest_dur = gest_dur
+        self.pause_jitter = min(max(pause_jitter, 0), 0.9)
+
+        # Pause before each repetition, and when each repetition starts
+        # (including its pause)
+        rng = np.random.default_rng()
+        scales = rng.uniform(
+            1 - self.pause_jitter, 1 + self.pause_jitter, self.target_repeat)
+        self._pauses = self.pause_dur * scales
+        self._rep_starts = np.concatenate(
+            [[0], np.cumsum(self._pauses + self.gest_dur)])
 
         self.settings_dict.update(
             repeat=self.target_repeat,
             mode=self.gesture_mode,
             pause_dur=self.pause_dur,
             gest_dur=self.gest_dur,
+            pause_jitter=self.pause_jitter,
+            pauses=[round(float(p), 3) for p in self._pauses],
             )
 
         self._period_start = None
@@ -384,9 +401,7 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
                 self.render_acquiring_camera(widget, painter)
                 return
 
-        pause_dur = self.pause_dur
         gest_dur = self.gest_dur
-        period = pause_dur + gest_dur
 
         targ_text = ''
         x = 0
@@ -396,7 +411,8 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
             if td >= self.countdown:
                 self.countdown_done = True
             else:
-                targ_text = countdown_text(pause_dur + self.countdown - td)
+                targ_text = countdown_text(
+                    self._pauses[0] + self.countdown - td)
 
         if self.countdown_done:
 
@@ -407,11 +423,14 @@ class GestureRecordingApp(TargetMixin, BaseRecordingApp):
                 t = time.perf_counter() - self._period_start
 
             # Stop process after certain number of repetitions
-            if t >= self.target_repeat * period:
+            if t >= self._rep_starts[-1]:
                 self.stop_animation()
                 return
 
-            t = t % period
+            # Time within the current repetition (pause, then gesture)
+            k = np.searchsorted(self._rep_starts, t, side='right') - 1
+            t = t - self._rep_starts[k]
+            pause_dur = self._pauses[k]
             if t < pause_dur:
                 targ_text = countdown_text(pause_dur - t)
             else:

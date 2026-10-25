@@ -20,8 +20,8 @@ from eyetek.server.dwell import (
     )
 from eyetek.server.gestures import (
     Gesture,
-    EXTRACTOR_CLASSES,
-    train_on_demand,
+    RECORDABLE_GESTURES,
+    train_camera_model,
     )
 from eyetek.server.utils import EWMA
 from ..utils import get_abs_origin
@@ -56,7 +56,7 @@ GESTURE_MODE_MAP = {
     Gesture.SMIRK_RIGHT: "right",
     }
 
-GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in EXTRACTOR_CLASSES.keys()}
+GESTURE_LABEL_MAP = {get_gesture_label(x): x for x in RECORDABLE_GESTURES}
 GESTURE_LABELS = sorted(GESTURE_LABEL_MAP.keys())
 DEFAULT_GESTURE = get_gesture_label(Gesture.PUCKER)
 
@@ -309,16 +309,16 @@ class GestureCalibrationApp(GestureRecordingApp):
         assert len(self._cameras) == 1
         cam_uid = self._cameras[0].camera_uid
 
+        # Retrain the camera's model: this recording plus the newest
+        # recording of each other gesture in the gesture directory.
         # TODO: Trigger training in a way that it can be properly cancelled
         th = threading.Thread(
-            target=train_on_demand,
-            args=(
-                data_path,
-                gesture_dir,
-                cam_uid,
-                self.gesture_type,
-                ),
+            target=train_camera_model,
+            args=(cam_uid,),
             kwargs=dict(
+                recordings={self.gesture_type: data_path},
+                out_path=gesture_dir,
+                gesture_dir=gesture_dir,
                 progress=progress,
                 verbose=False,
                 ),
