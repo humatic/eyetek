@@ -23,13 +23,13 @@ from PySide6.QtGui import (
 
 from eyetek.common import BadInput, MainProgram
 
-from eyetek.server.addresses import validate_video_broadcast_addr
-from eyetek.server.camera import CameraFrameServer, list_opencv_cameras
-from eyetek.server.landmarker import LandmarkDataServer
-from eyetek.server.messages import CameraFrameHeader, LandmarkResultHeader
-from eyetek.server.plugin import validate_plugins
-from eyetek.server.recorder import validate_out_path
-from eyetek.server.server import ServerMixin
+from eyetek.addresses import validate_video_broadcast_addr
+from eyetek.camera import CameraFrameServer, list_opencv_cameras
+from eyetek.landmarker import LandmarkDataServer
+from eyetek.messages import CameraFrameHeader, LandmarkResultHeader
+from eyetek.plugin import validate_plugins
+from eyetek.recorder import validate_out_path
+from eyetek.server import ServerMixin
 
 from . import __version__
 from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop

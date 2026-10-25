@@ -8,9 +8,9 @@ import time
 from PySide6.QtCore import Qt, QObject, Signal
 from PySide6.QtGui import QPainter
 
-from eyetek.server.camera import CameraInfo
-from eyetek.server.dwell import DwellAccumulator
-from eyetek.server.messages import FilteredPosition, DiscreteGesture
+from eyetek.camera import CameraInfo
+from eyetek.dwell import DwellAccumulator
+from eyetek.messages import FilteredPosition, DiscreteGesture
 from ..utils import find_latest_calib_model, get_abs_origin, get_screen_ppcm
 
 

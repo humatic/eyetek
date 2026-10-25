@@ -7,8 +7,8 @@ import threading
 import time
 
 from eyetek.common.system import get_calib_dir, get_gesture_dir
-from eyetek.server.assets import get_base_model_path
-from eyetek.server.dwell import (
+from eyetek.assets import get_base_model_path
+from eyetek.dwell import (
     DEFAULT_DWELL_TIME,
     DEFAULT_ACT_THRESH,
     DEFAULT_WINDOW_DUR,
@@ -18,12 +18,12 @@ from eyetek.server.dwell import (
     DWELL_PRESETS,
     DWELL_PRESETS_DEFAULT_INDEX,
     )
-from eyetek.server.gestures import (
+from eyetek.gestures import (
     Gesture,
     RECORDABLE_GESTURES,
     train_camera_model,
     )
-from eyetek.server.utils import EWMA
+from eyetek.utils import EWMA
 from ..utils import get_abs_origin
 from .base_app import TRACK_MODE_EYES
 from .common import DwellTargetArtist

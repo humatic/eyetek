@@ -12,7 +12,7 @@ per recording:
 
 Usage::
 
-    python -m eyetek.server.gestures.evaluate CAMERA_UID [--gesture-dir DIR]
+    python -m eyetek.gestures.evaluate CAMERA_UID [--gesture-dir DIR]
         [--test-ratio 0.3] [--steps 1000] [--plot OUT.png]
 
 ``CAMERA_UID`` may be a prefix (e.g. the 6 characters in file names).

@@ -35,7 +35,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from eyetek.common import get_gesture_model_paths
-from eyetek.server.model.torch import SaveMixin
+from eyetek.model.torch import SaveMixin
 
 from .types import (
     COMBINED_GESTURES,

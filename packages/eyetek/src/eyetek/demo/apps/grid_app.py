@@ -6,7 +6,7 @@ from operator import itemgetter
 from PySide6.QtCore import QPointF, QLineF
 from PySide6.QtGui import QPen, QBrush, QColor
 
-from eyetek.server.gestures import Gesture
+from eyetek.gestures import Gesture
 
 from .base_app import BaseApp
 from .common import (

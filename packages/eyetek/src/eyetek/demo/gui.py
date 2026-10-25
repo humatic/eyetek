@@ -30,9 +30,9 @@ from PySide6.QtWidgets import (
     )
 
 from eyetek.common import MainProgram, BadInput
-from eyetek.server.camera import list_opencv_cameras
-from eyetek.server.server import ServerMixin
-from eyetek.server.plugin import validate_plugins
+from eyetek.camera import list_opencv_cameras
+from eyetek.server import ServerMixin
+from eyetek.plugin import validate_plugins
 
 from . import __version__
 from .apps import (

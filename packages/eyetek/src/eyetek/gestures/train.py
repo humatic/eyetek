@@ -560,7 +560,7 @@ def main():
     """Retrain a camera's model from its existing recordings, e.g. after
     upgrading from the per-gesture models:
 
-        python -m eyetek.server.gestures.train CAMERA_UID [--gesture-dir DIR]
+        python -m eyetek.gestures.train CAMERA_UID [--gesture-dir DIR]
     """
     import argparse
 

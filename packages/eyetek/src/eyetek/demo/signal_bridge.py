@@ -3,11 +3,11 @@ import rich  # noqa: F401
 from PySide6.QtCore import Qt, QObject, Slot, Signal
 
 from eyetek.common import ZmqProcMethod, ZmqManager, get_now_ms
-from eyetek.server.addresses import get_event_sink_addr
-from eyetek.server.event_proxy import (
+from eyetek.addresses import get_event_sink_addr
+from eyetek.event_proxy import (
     subscribe_events, unpack_event_message, send_target_event)
-from eyetek.server.server import ServerManager
-from eyetek.server.video_broadcast import decompress_frame
+from eyetek.server import ServerManager
+from eyetek.video_broadcast import decompress_frame
 
 
 class SignalBridge(QObject):
