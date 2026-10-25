@@ -169,3 +169,59 @@ def test_status_events_reach_the_bus(make_engine, video_camera):
     assert {e["type"] for e in events} == {"status"}
     states = [e["status"]["pipeline"]["state"] for e in events]
     assert states[0] == "starting" and states[-1] == "running"
+
+
+# Stand-ins for the training targets (run in the job's subprocess)
+
+
+def fake_finetune(progress, data_path, out_dir, camera_uid, dwell_time):
+    progress(1, 1)
+    path = os.path.join(out_dir, "model_1790000000_0123.pt")
+    open(path, "wb").close()
+    return path
+
+
+def fake_train_gestures(progress, camera_uid, recordings, gesture_dir,
+                        out_dir):  # fmt: skip
+    from eyetek.gestures.train import new_camera_model
+
+    path = os.path.join(out_dir, "gestures_test.pt")
+    new_camera_model(camera_uid).save(
+        path, cam_uid=camera_uid, time_ms=1, recordings=recordings
+    )
+    return path
+
+
+def test_finetune_registers_and_activates(
+    make_engine, video_camera, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(engine_module, "finetune_tracking", fake_finetune)
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    job = engine.finetune(
+        str(tmp_path / "record_1"), uid, 2.5, settings=dict(repeat=1)
+    )
+    job = engine.jobs.wait(job.id, timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["id"] == "model_1790000000_0123.pt"
+    assert job.result["camera_uid"] == uid
+    info = engine.registry.get("tracking", job.result["id"])
+    assert info.meta == dict(settings=dict(repeat=1), recording="record_1")
+    calibrations = engine.settings.get().tracking.calibrations
+    assert calibrations == {uid: job.result["id"]}
+    # The next pipeline uses the new calibration
+    status = engine.apply(PipelineConfig())
+    assert status.pipeline.model_id == job.result["id"]
+
+
+def test_gesture_training_registers_and_activates(
+    make_engine, video_camera, monkeypatch
+):
+    monkeypatch.setattr(engine_module, "train_gestures", fake_train_gestures)
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    job = engine.train_gestures(uid, recordings={"SMILE": "/r"})
+    job = engine.jobs.wait(job.id, timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["gestures"] == ["SMILE"]
+    assert engine.settings.get().gestures.models == {uid: "gestures_test.pt"}
