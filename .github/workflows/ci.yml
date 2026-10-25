@@ -57,6 +57,15 @@ jobs:
       # itself is checked by the tests)
       - uses: extractions/setup-just@v3
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+      - uses: actions/setup-node@v5
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Install web UI dependencies (for its generated types)
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: npm ci --prefix webui
       - name: Check generated code
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         env:

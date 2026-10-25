@@ -63,6 +63,7 @@ codegen: openapi
         --custom-file-header '# Generated from api/openapi.json by `just codegen`; do not edit.'
     uv run ruff format -q packages/eyetek-client/src/eyetek_client/models.py
     uv run ruff check -q --fix packages/eyetek-client/src/eyetek_client/models.py
+    cd webui && npm run --silent gen:api
 
 # Run the Qt demo app
 demo *args:
