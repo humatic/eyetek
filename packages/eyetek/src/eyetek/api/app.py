@@ -21,7 +21,7 @@ from ..events import (
 from ..pipeline import PipelineError
 from ..registry import ModelNotFound
 from . import routes, sessions, ws
-from .schemas import API_VERSION
+from .schemas import API_VERSION, JobEvent, StatusEvent
 from .security import SecurityConfig, SecurityMiddleware
 
 
@@ -48,6 +48,8 @@ EVENT_MODELS = [
     RawGestureEvent,
     TargetEventModel,
     StreamSampleEvent,
+    StatusEvent,
+    JobEvent,
 ]
 
 

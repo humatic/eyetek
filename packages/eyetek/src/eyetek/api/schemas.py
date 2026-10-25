@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 from ..config import StrictModel
 from ..dwell import DWELL_PRESETS, DWELL_PRESETS_DEFAULT_INDEX
+from ..engine import EngineStatus
+from ..jobs import JobInfo
 from ..gestures import (
     CALIBRATION_DIRECTIONS,
     COMBINED_GESTURES,
@@ -34,6 +36,20 @@ class Info(BaseModel):
     public: bool = Field(
         description="Whether the server listens beyond localhost."
     )
+
+
+class StatusEvent(BaseModel):
+    """The server's status changed (sent first on every event stream)."""
+
+    type: Literal["status"] = "status"
+    status: EngineStatus
+
+
+class JobEvent(BaseModel):
+    """A job's progress or state changed."""
+
+    type: Literal["job"] = "job"
+    job: JobInfo
 
 
 class StartRecording(StrictModel):
