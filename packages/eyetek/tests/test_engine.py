@@ -1,0 +1,171 @@
+"""
+Engine tests with real worker processes, driven by a file-backed camera on
+a private block of ports.
+"""
+
+import json
+import os
+import time
+
+import pytest
+
+from eyetek import engine as engine_module
+from eyetek.common import ZmqManager
+from eyetek.common.logging import multiproc_logging
+from eyetek.config import PipelineConfig
+from eyetek.engine import Engine, EngineBusy, EngineError
+from eyetek.event_proxy import ENGINE_EVENT, subscribe_events
+from eyetek.events import bus_to_event
+from eyetek.pipeline import PipelineError
+from eyetek.registry import ModelRegistry
+from eyetek.settings import SettingsStore
+
+
+def wait_for(predicate, timeout=60, interval=0.1):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise TimeoutError("Condition not met")
+        time.sleep(interval)
+
+
+@pytest.fixture
+def make_engine(tmp_path, bus_ports):
+    engines = []
+
+    def make(cameras):
+        engine = Engine(
+            settings=SettingsStore(str(tmp_path / "settings.json")),
+            registry=ModelRegistry(
+                str(tmp_path / "calib"), str(tmp_path / "gesture")
+            ),
+            list_cameras=lambda: list(cameras),
+            log_queue=log_queue,
+        )
+        engine.start()
+        engines.append(engine)
+        return engine
+
+    with multiproc_logging() as log_queue:
+        yield make
+        for engine in engines:
+            engine.stop()
+
+
+def state(engine):
+    return engine.status().pipeline.state
+
+
+def test_idle_status(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    status = engine.status()
+    assert status.pipeline.state == "stopped"
+    assert status.recording is None and status.session is None
+    assert status.ports.event_pub == int(os.environ["EYETEK_PORT_BASE"]) + 2
+
+
+def test_pipeline_runs_and_records(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    status = engine.apply(PipelineConfig())
+    pipeline = status.pipeline
+    assert pipeline.state == "starting"
+    assert pipeline.tracking_camera_uid == video_camera.camera_uid
+    assert pipeline.model_id == "base"  # nothing calibrated yet
+    wait_for(lambda: state(engine) == "running")
+
+    # Re-applying the same config doesn't restart anything
+    started = engine.status().pipeline.started_ms
+    engine.apply(PipelineConfig())
+    assert engine.status().pipeline.started_ms == started
+
+    info = engine.start_recording(extra=dict(note="test"))
+    assert info.kind == "record"
+    with pytest.raises(EngineError):
+        engine.start_recording()
+    wait_for(lambda: engine.status().recording.ready)
+    time.sleep(1)
+    info = engine.stop_recording()
+    assert info.stopped_ms and engine.status().recording is None
+    with open(os.path.join(info.path, "record.json")) as f:
+        meta = json.load(f)
+    assert meta["extra"] == dict(note="test")
+    assert [c["camera_uid"] for c in meta["cameras"]] == [
+        video_camera.camera_uid
+    ]
+    assert os.path.isfile(
+        os.path.join(
+            info.path, "camera_" + video_camera.camera_uid[:6] + ".mp4"
+        )
+    )
+
+    engine.discard_recording(info)
+    assert not os.path.exists(info.path)
+
+    engine.stop_pipeline()
+    assert state(engine) == "stopped"
+
+
+def test_unknown_camera_is_rejected(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    with pytest.raises(PipelineError):
+        engine.apply(PipelineConfig(camera="Nope"))
+    assert state(engine) == "stopped"
+
+
+def test_failing_camera_is_restarted_then_reported(
+    make_engine, video_camera, monkeypatch
+):
+    monkeypatch.setattr(engine_module, "MAX_RESTARTS", 1)
+    broken = video_camera._replace(index=9999, path="", name="Broken")
+    engine = make_engine([broken])
+    engine.apply(PipelineConfig())
+    wait_for(lambda: state(engine) == "error", timeout=90)
+    error = engine.status().pipeline.error
+    assert "camera Broken" in error
+    # A new config clears the error
+    engine.stop_pipeline()
+    assert engine.status().pipeline.error is None
+
+
+def test_claims(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    claim = engine.claim("a calibration")
+    assert engine.status().session.owner == "a calibration"
+    with pytest.raises(EngineBusy):
+        engine.claim("another")
+    with pytest.raises(EngineBusy):
+        engine.stop_pipeline()
+    with pytest.raises(EngineBusy):
+        engine.start_recording()
+    engine.stop_pipeline(claim=claim)  # the holder may
+    engine.release(claim)
+    assert engine.status().session is None
+    engine.stop_pipeline()  # anyone may again
+
+
+def test_release_restores_previous_pipeline(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    engine.apply(PipelineConfig(tracking=dict(mode="head")))
+    claim = engine.claim("a calibration")
+    engine.apply(PipelineConfig(tracking=dict(mode="eyes")), claim=claim)
+    assert engine.status().pipeline.config.tracking.mode == "eyes"
+    engine.release(claim)
+    assert engine.status().pipeline.config.tracking.mode == "head"
+
+
+def test_status_events_reach_the_bus(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    with ZmqManager() as zmq_mgr:
+        socket = subscribe_events(zmq_mgr, filters=[ENGINE_EVENT])
+        time.sleep(0.5)  # let the subscription propagate
+        engine.apply(PipelineConfig())
+        events = []
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if socket.poll(200):
+                events.append(bus_to_event(*socket.recv_multipart()))
+                if events[-1]["status"]["pipeline"]["state"] == "running":
+                    break
+    assert {e["type"] for e in events} == {"status"}
+    states = [e["status"]["pipeline"]["state"] for e in events]
+    assert states[0] == "starting" and states[-1] == "running"

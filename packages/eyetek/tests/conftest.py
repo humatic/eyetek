@@ -50,3 +50,23 @@ def bus_ports(monkeypatch):
     base = _free_port_block()
     monkeypatch.setenv("EYETEK_PORT_BASE", str(base))
     return base
+
+
+@pytest.fixture
+def video_camera(tmp_path):
+    """A file-backed camera playing a short synthetic video (no face)."""
+    import numpy as np
+
+    from eyetek.camera import file_camera
+    from eyetek.messages import CameraFrameHeader
+    from eyetek.video_writer import StreamingVideoWriter
+
+    path = str(tmp_path / "video.mp4")
+    rng = np.random.default_rng(0)
+    shape = (120, 160, 3)
+    with StreamingVideoWriter(path) as writer:
+        for i in range(20):
+            frame = rng.integers(0, 255, shape, dtype=np.uint8)
+            header = CameraFrameHeader("00" * 8, 1000 + 50 * i, "s", 0, *shape)
+            writer.write(frame, header)
+    return file_camera(path, name="Test video")

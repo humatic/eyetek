@@ -1,0 +1,614 @@
+"""
+The Engine: the long-lived core of the Eyetek server.
+
+It owns the event bus for its whole lifetime, runs the tracking pipeline
+(one ServerInstance at a time) from a PipelineConfig, supervises the
+pipeline's workers, records, runs training jobs, and arbitrates exclusive
+sessions such as calibrations. The HTTP API is a thin layer over it.
+
+The legacy ServerManager (server.py) remains for the Qt demo and existing
+integrations until they move to the API.
+"""
+
+import gc
+import logging
+import os
+import shutil
+import threading
+import time
+import uuid
+
+from typing import Literal
+
+import zmq
+
+from pydantic import BaseModel, Field
+
+from . import __version__
+from .addresses import (
+    get_event_sink_addr,
+    get_port,
+)
+from .camera import list_opencv_cameras
+from .common import (
+    MultiprocMixin,
+    get_now_ms,
+    get_record_dir,
+    mp_context,
+)
+from .common.multiproc import start_proc
+from .config import PipelineConfig
+from .event_proxy import ENGINE_EVENT, EventProxy
+from .jobs import JobInfo, JobManager, finetune_tracking, train_gestures
+from .messages import EngineEvent
+from .pipeline import resolve_pipeline
+from .plugin import validate_plugins
+from .recorder import OutputRecorder
+from .registry import ModelRegistry
+from .relay import PublicEventRelay
+from .server import ServerInstance
+from .settings import SettingsStore
+
+
+logger = logging.getLogger(__name__)
+
+
+# Seconds to wait for the cameras to deliver frames before giving up
+CAMERA_TIMEOUT = 45
+
+# Restart a pipeline whose worker died at most this often...
+MAX_RESTARTS = 3
+# ...within this many seconds
+RESTART_WINDOW = 120
+
+# Seconds to wait for the recorder to write its files
+RECORDER_STOP_TIMEOUT = 30
+
+SUPERVISE_INTERVAL = 0.5
+
+PipelineState = Literal["stopped", "starting", "running", "error"]
+RecordingKind = Literal["record", "calib", "gesture"]
+
+
+class EngineError(RuntimeError):
+    """A request the engine can't carry out in its current state."""
+
+
+class EngineBusy(EngineError):
+    """Another session has exclusive control of the engine."""
+
+
+# --- Status models -----------------------------------------------------------
+
+
+class CameraModel(BaseModel):
+    index: int
+    name: str
+    backend_code: int
+    backend_name: str
+    path: str
+    vid: int | None
+    pid: int | None
+    platform_name: str
+    camera_uid: str
+
+
+class PipelineStatus(BaseModel):
+    state: PipelineState = "stopped"
+    error: str | None = None
+    config: PipelineConfig | None = None
+    started_ms: int | None = None
+    cameras: list[CameraModel] = Field(default_factory=list)
+    tracking_camera_uid: str | None = None
+    model_id: str | None = Field(
+        default=None, description='Tracking calibration id, or "base".'
+    )
+    gesture_camera_uid: str | None = None
+    gesture_model_ids: list[str] = Field(default_factory=list)
+    gestures: list[str] = Field(default_factory=list)
+
+
+class RecordingInfo(BaseModel):
+    id: str
+    kind: RecordingKind
+    path: str
+    started_ms: int
+    stopped_ms: int | None = None
+    ready: bool = Field(
+        default=False, description="Whether data has started arriving."
+    )
+    extra: dict | None = None
+
+
+class SessionInfo(BaseModel):
+    owner: str
+    since_ms: int
+
+
+class Ports(BaseModel):
+    event_sink: int = Field(default_factory=lambda: get_port("event_sink"))
+    event_pub: int = Field(default_factory=lambda: get_port("event_pub"))
+    public_events: int = Field(
+        default_factory=lambda: get_port("public_events")
+    )
+    video: int = Field(default_factory=lambda: get_port("video"))
+
+
+class EngineStatus(BaseModel):
+    version: str
+    time_ms: int
+    public: bool
+    pipeline: PipelineStatus
+    recording: RecordingInfo | None = None
+    session: SessionInfo | None = None
+    jobs: list[JobInfo] = Field(
+        default_factory=list, description="Running jobs."
+    )
+    ports: Ports = Field(default_factory=Ports)
+
+
+class Claim:
+    """Exclusive control of the engine, held by a session."""
+
+    def __init__(self, owner):
+        self.owner = owner
+        self.token = uuid.uuid4().hex
+        self.since_ms = get_now_ms()
+        self.previous_config = None  # pipeline to restore on release
+
+
+class _Recording:
+    def __init__(self, info, proc, stop_event, ready_event):
+        self.info = info
+        self.proc = proc
+        self.stop_event = stop_event
+        self.ready_event = ready_event
+
+
+# --- Engine ------------------------------------------------------------------
+
+
+class Engine(MultiprocMixin):
+    def __init__(
+        self,
+        *args,
+        public=False,
+        settings=None,
+        registry=None,
+        list_cameras=None,
+        **kwargs,
+    ):
+        kwargs.setdefault("stop_event", mp_context.Event())
+        super().__init__(*args, **kwargs)
+        self._public = public
+        self.settings = settings or SettingsStore()
+        self.registry = registry or ModelRegistry()
+        self._list_cameras = list_cameras or list_opencv_cameras
+        self.jobs = None  # created on start (needs the log queue)
+
+        self._lock = threading.RLock()
+        self._emit_lock = threading.Lock()
+        self._event_socket = None
+
+        # Pipeline
+        self._instance = None
+        self._resolved = None
+        self._pipeline = PipelineStatus()
+        self._restarts = []  # times of automatic restarts
+
+        self._recording = None
+        self._claim = None
+        self._supervisor = None
+
+    @property
+    def public(self):
+        return self._public
+
+    # --- Lifecycle -----------------------------------------------------------
+
+    def start(self):
+        super().start()  # exit stack
+        self.jobs = JobManager(
+            log_queue=self.log_queue, on_update=self._on_job_update
+        )
+        self.add_finalizer(self.jobs.shutdown)
+
+        # The event bus, plus its public JSON mirror
+        self.start_thread(EventProxy, public=self._public)
+        self.start_thread(PublicEventRelay, public=self._public)
+
+        # Socket for publishing engine events onto the bus
+        socket = zmq.Context.instance().socket(zmq.PUB)
+        socket.setsockopt(zmq.LINGER, 0)
+        socket.connect(get_event_sink_addr())
+        self._event_socket = socket
+        self.add_finalizer(self._close_event_socket)
+
+        self._supervisor = threading.Thread(
+            target=self._supervise, name="engine-supervisor", daemon=True
+        )
+        self._supervisor.start()
+        self.add_finalizer(self._supervisor.join, 5)
+
+        # Stop the pipeline and recording before the bus goes away (the
+        # exit stack unwinds in reverse order)
+        self.add_finalizer(self._shutdown)
+
+    def _shutdown(self):
+        logger.debug("Shutting down engine")
+        with self._lock:
+            self._claim = None
+            self._stop_recording()
+            self._stop_instance()
+        self.trigger_stop_event()  # stops the bus threads and supervisor
+
+    def _close_event_socket(self):
+        with self._emit_lock:
+            if self._event_socket is not None:
+                self._event_socket.close()
+                self._event_socket = None
+
+    # --- Events --------------------------------------------------------------
+
+    def _emit(self, event):
+        with self._emit_lock:
+            if self._event_socket is None:
+                return
+            payload = EngineEvent(event).pack()
+            self._event_socket.send_multipart([ENGINE_EVENT, payload])
+
+    def _emit_status(self):
+        self._emit(dict(type="status", status=self.status().model_dump()))
+
+    def _on_job_update(self, info):
+        self._emit(dict(type="job", job=info.model_dump()))
+
+    # --- Status --------------------------------------------------------------
+
+    def status(self):
+        recording = self._recording
+        if recording is not None:
+            recording.info.ready = recording.ready_event.is_set()
+        claim = self._claim
+        return EngineStatus(
+            version=__version__,
+            time_ms=get_now_ms(),
+            public=self._public,
+            pipeline=self._pipeline.model_copy(deep=True),
+            recording=recording.info.model_copy() if recording else None,
+            session=(
+                SessionInfo(owner=claim.owner, since_ms=claim.since_ms)
+                if claim
+                else None
+            ),
+            jobs=self.jobs.running() if self.jobs else [],
+        )
+
+    @property
+    def is_streaming(self):
+        return self._pipeline.state == "running"
+
+    # --- Sessions ------------------------------------------------------------
+
+    def _check_claim(self, claim):
+        current = self._claim
+        if current is not None and claim is not current:
+            raise EngineBusy(f"Eyetek is busy with {current.owner}")
+
+    def claim(self, owner):
+        """
+        Take exclusive control (e.g. for a calibration). Others' changes are
+        refused until release(). The current pipeline is restored then.
+        """
+        with self._lock:
+            self._check_claim(None)
+            claim = Claim(owner)
+            if self._pipeline.state in ("starting", "running"):
+                claim.previous_config = self._pipeline.config
+            self._claim = claim
+            logger.info("Engine claimed by %s", owner)
+        self._emit_status()
+        return claim
+
+    def release(self, claim, restore=True):
+        with self._lock:
+            if self._claim is not claim:
+                return
+            self._claim = None
+            logger.info("Engine released by %s", claim.owner)
+            if restore:
+                if claim.previous_config is not None:
+                    try:
+                        self._apply(claim.previous_config)
+                    except Exception:
+                        logger.exception("Failed to restore the pipeline")
+                else:
+                    self._stop_instance()
+        self._emit_status()
+
+    # --- Pipeline ------------------------------------------------------------
+
+    def apply(self, config, claim=None):
+        """
+        Run the pipeline described by `config`, (re)starting it if anything
+        differs from what is running. Returns the engine status.
+        """
+        if not isinstance(config, PipelineConfig):
+            config = PipelineConfig.model_validate(config)
+        with self._lock:
+            self._check_claim(claim)
+            self._apply(config)
+        self._emit_status()
+        return self.status()
+
+    def start_pipeline(self, claim=None):
+        """Run the pipeline described by the settings."""
+        return self.apply(self.settings.get().pipeline_config(), claim)
+
+    def stop_pipeline(self, claim=None):
+        with self._lock:
+            self._check_claim(claim)
+            self._stop_instance()
+            self._pipeline = PipelineStatus()
+        self._emit_status()
+        return self.status()
+
+    def _apply(self, config):
+        resolved = resolve_pipeline(
+            config,
+            self.registry,
+            self.settings.get(),
+            cameras=self._list_cameras(),
+        )
+        running = self._pipeline.state in ("starting", "running")
+        if running and resolved == self._resolved:
+            self._pipeline.config = config
+            return  # nothing to change
+        # TODO: apply cheap changes (mixer weights, smoothing, gestures)
+        # to the running workers instead of restarting the pipeline
+        self._stop_instance()
+        self._restarts = []
+        self._start_instance(config, resolved)
+
+    def _start_instance(self, config, resolved):
+        instance = ServerInstance(
+            event_proxy=False,
+            log_queue=self.log_queue,
+            **resolved.instance_kwargs(public=self._public),
+        )
+        logger.info(
+            "Starting pipeline: camera %s, model %s",
+            resolved.tracking_camera.name,
+            resolved.model_id,
+        )
+        instance.start()
+        self._instance = instance
+        self._resolved = resolved
+        gesture_camera = resolved.gesture_camera
+        self._pipeline = PipelineStatus(
+            state="starting",
+            config=config,
+            started_ms=get_now_ms(),
+            cameras=[c._asdict() for c in resolved.cameras],
+            tracking_camera_uid=resolved.tracking_camera.camera_uid,
+            model_id=resolved.model_id,
+            gesture_camera_uid=(
+                gesture_camera.camera_uid if gesture_camera else None
+            ),
+            gesture_model_ids=list(resolved.gesture_model_ids),
+            gestures=list(resolved.gestures),
+        )
+
+    def _stop_instance(self):
+        instance, self._instance = self._instance, None
+        self._resolved = None
+        if instance is not None:
+            logger.info("Stopping pipeline")
+            instance.trigger_stop_event()
+            instance.stop()  # waits for the workers to exit
+            # Finalize the instance's semaphores (events) now. Left to a
+            # later garbage collection, they can be finalized from inside the
+            # resource tracker while it registers new ones, which it doesn't
+            # support ("ResourceTracker called reentrantly").
+            del instance
+            gc.collect()
+
+    def _fail(self, error):
+        logger.error("Pipeline failed: %s", error)
+        self._stop_instance()
+        self._pipeline.state = "error"
+        self._pipeline.error = error
+
+    def _supervise(self):
+        while not self.stop_event.wait(SUPERVISE_INTERVAL):
+            try:
+                if self._check_pipeline():
+                    self._emit_status()
+            except Exception:
+                logger.exception("Supervisor error")
+
+    def _check_pipeline(self):
+        """Watch the pipeline; returns True if its status changed."""
+        with self._lock:
+            instance = self._instance
+            pipeline = self._pipeline
+            if instance is None:
+                return False
+
+            dead = instance.dead_workers()
+            if dead:
+                error = "Stopped unexpectedly: " + ", ".join(dead)
+                now = time.monotonic()
+                self._restarts = [
+                    t for t in self._restarts if now - t < RESTART_WINDOW
+                ]
+                if len(self._restarts) >= MAX_RESTARTS:
+                    self._fail(error)
+                    return True
+                logger.warning("%s; restarting the pipeline", error)
+                self._restarts.append(now)
+                config, resolved = pipeline.config, self._resolved
+                self._stop_instance()
+                self._start_instance(config, resolved)
+                self._pipeline.error = error  # kept until it runs again
+                return True
+
+            if pipeline.state == "starting":
+                if instance.is_streaming:
+                    pipeline.state = "running"
+                    pipeline.error = None
+                    logger.info("Pipeline running")
+                    return True
+                elapsed = (get_now_ms() - pipeline.started_ms) / 1000
+                if elapsed > CAMERA_TIMEOUT:
+                    self._fail("The camera didn't start. Is it in use?")
+                    return True
+        return False
+
+    # --- Recording -----------------------------------------------------------
+
+    def _recording_dir(self, kind):
+        if kind == "calib":
+            return self.registry.model_dir("tracking")
+        if kind == "gesture":
+            return self.registry.model_dir("gesture")
+        return get_record_dir()
+
+    def start_recording(self, kind="record", extra=None, plugins=None,
+                        claim=None):  # fmt: skip
+        """
+        Record the bus (camera video, landmarks, positions, targets, and
+        external streams) into a new folder. Returns the recording's info.
+        """
+        with self._lock:
+            self._check_claim(claim)
+            if self._recording is not None:
+                raise EngineError("Already recording")
+            if plugins is None and self._pipeline.config is not None:
+                plugins = self._pipeline.config.plugins
+            handlers = []
+            for plugin_cls in validate_plugins(plugins) if plugins else []:
+                handlers += plugin_cls().get_record_handlers()
+
+            started_ms = get_now_ms()
+            record_id = f"record_{started_ms}"
+            path = os.path.join(self._recording_dir(kind), record_id)
+            cameras = self._resolved.cameras if self._resolved else []
+            stop_event, ready_event = mp_context.Event(), mp_context.Event()
+            proc = start_proc(
+                OutputRecorder,
+                stop_event=stop_event,
+                ready_event=ready_event,
+                log_queue=self.log_queue,
+                out_path=path,
+                handlers=handlers,
+                extra=extra,
+                cameras=cameras,
+            )
+            info = RecordingInfo(
+                id=record_id,
+                kind=kind,
+                path=path,
+                started_ms=started_ms,
+                extra=extra,
+            )
+            self._recording = _Recording(info, proc, stop_event, ready_event)
+        self._emit_status()
+        return info.model_copy()
+
+    def stop_recording(self, claim=None):
+        """Stop recording (writing the files). Returns the info, or None."""
+        with self._lock:
+            self._check_claim(claim)
+            info = self._stop_recording()
+        self._emit_status()
+        return info
+
+    def _stop_recording(self):
+        recording, self._recording = self._recording, None
+        if recording is None:
+            return None
+        recording.info.ready = recording.ready_event.is_set()
+        recording.stop_event.set()
+        recording.proc.join(RECORDER_STOP_TIMEOUT)
+        if recording.proc.is_alive():
+            logger.error("Recorder did not exit; terminating")
+            recording.proc.terminate()
+            recording.proc.join()
+        recording.info.stopped_ms = get_now_ms()
+        logger.info("Recording saved: %s", recording.info.path)
+        return recording.info
+
+    def discard_recording(self, info):
+        """Delete a stopped recording's folder."""
+        folder = os.path.dirname(os.path.abspath(info.path))
+        if folder != os.path.abspath(self._recording_dir(info.kind)):
+            raise EngineError("Not an Eyetek recording")
+        if os.path.isdir(info.path):
+            shutil.rmtree(info.path)
+            logger.info("Discarded recording %s", info.path)
+
+    # --- Training ------------------------------------------------------------
+
+    def finetune(self, recording_path, camera_uid, dwell_time,
+                 settings=None, activate=True):  # fmt: skip
+        """
+        Start a job that fine-tunes the base model on a dwell calibration
+        recording. On success the calibration is registered (and made the
+        camera's active one, if `activate`); its info is the job's result.
+        """
+        out_dir = self.registry.model_dir("tracking")
+
+        def on_done(model_path):
+            info = self.registry.register(
+                "tracking",
+                model_path,
+                camera_uid=camera_uid,
+                settings=settings,
+                recording=os.path.basename(recording_path),
+            )
+            if activate:
+                self.settings.set_active_calibration(camera_uid, info.id)
+            return info.model_dump()
+
+        return self.jobs.submit(
+            "finetune",
+            finetune_tracking,
+            dict(
+                data_path=recording_path,
+                out_dir=out_dir,
+                camera_uid=camera_uid,
+                dwell_time=dwell_time,
+            ),
+            params=dict(camera_uid=camera_uid, recording=recording_path),
+            on_done=on_done,
+        )
+
+    def train_gestures(self, camera_uid, recordings=None, activate=True):
+        """
+        Start a job that retrains a camera's gesture model: the newest
+        recording of each gesture in the gesture directory, plus the given
+        `recordings` ({gesture name: path}).
+        """
+        gesture_dir = self.registry.model_dir("gesture")
+
+        def on_done(model_path):
+            info = self.registry.register(
+                "gesture", model_path, camera_uid=camera_uid
+            )
+            if activate:
+                self.settings.set_active_gesture_model(camera_uid, info.id)
+            return info.model_dump()
+
+        return self.jobs.submit(
+            "gesture_training",
+            train_gestures,
+            dict(
+                camera_uid=camera_uid,
+                recordings=dict(recordings or {}),
+                gesture_dir=gesture_dir,
+                out_dir=gesture_dir,
+            ),
+            params=dict(camera_uid=camera_uid, recordings=recordings or {}),
+            on_done=on_done,
+        )
