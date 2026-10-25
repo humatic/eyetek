@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# Node / web UI
+node_modules/
+.next/
+webui/out/
+
+# Built web UI copied into the package (placeholder index.html is tracked)
+packages/eyetek/src/eyetek/webui/*
+!packages/eyetek/src/eyetek/webui/index.html
+
+# Docs
+site/
+
+# Misc
+*.sqlite3
+*.sqlite3-journal
+.DS_Store
+/.claude
