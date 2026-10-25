@@ -12,6 +12,7 @@ RAW_GESTURE_EVENT = b"\x05"
 POSITION_EVENT = b"\x06"
 GESTURE_EVENT = b"\x07"
 TARGET_EVENT = b"\x08"
+STREAM_SAMPLE_EVENT = b"\x09"
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -23,6 +24,7 @@ _MSG_TYPE_TO_MSG_CLS = {
     POSITION_EVENT: messages.FilteredPosition,
     GESTURE_EVENT: messages.DiscreteGesture,
     TARGET_EVENT: messages.TargetEvent,
+    STREAM_SAMPLE_EVENT: messages.StreamSample,
 }
 
 _MSG_CLS_TO_MSG_TYPE = {v: k for k, v in _MSG_TYPE_TO_MSG_CLS.items()}
@@ -44,6 +46,7 @@ def subscribe_events(
     position=False,
     gesture=False,
     target=False,
+    stream_sample=False,
 ):
     if not isinstance(zmq_mgr, ZmqManager):
         raise TypeError("ZmqManager expected")
@@ -71,6 +74,8 @@ def subscribe_events(
         filters.add(GESTURE_EVENT)
     if target:
         filters.add(TARGET_EVENT)
+    if stream_sample:
+        filters.add(STREAM_SAMPLE_EVENT)
 
     filters = list(filters) or b""  # subscribe all by default
     socket_addr = socket_addr or get_event_pub_addr()

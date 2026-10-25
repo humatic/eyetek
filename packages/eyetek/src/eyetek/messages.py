@@ -1,4 +1,6 @@
 import dataclasses
+import json
+import re
 import struct
 
 from dataclasses import dataclass
@@ -331,3 +333,31 @@ class TargetEvent(BaseMessage):
     def unpack(cls, buf):
         args = cls._unpack(buf)
         return cls(args[0], args[1:3], args[3:5], args[5:])
+
+
+# Names of external data streams (used in recording file names)
+STREAM_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@dataclass
+class StreamSample:
+    """
+    One sample of an external data stream (e.g. a wearable sensor) sent in
+    by a client, so that the recorder can save it alongside the camera data.
+    Streams vary in shape, so samples are packed as JSON.
+    """
+
+    name: str
+    timestamp: int  # at the source, in ms
+    values: list[float]
+
+    def __post_init__(self):
+        if not STREAM_NAME_RE.match(self.name):
+            raise ValueError(f"Invalid stream name: {self.name!r}")
+
+    def pack(self):
+        return json.dumps(dataclasses.asdict(self)).encode()
+
+    @classmethod
+    def unpack(cls, buf):
+        return cls(**json.loads(bytes(buf)))

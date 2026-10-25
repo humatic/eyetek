@@ -105,3 +105,31 @@ def test_record_info_lists_streamed_cameras(tmp_path):
     info = json.loads((tmp_path / "record.json").read_text())
     assert info["cameras"] == [camera._asdict()]
     assert info["uid"] == "uid"
+
+
+def test_stream_sample_roundtrip():
+    from eyetek.messages import StreamSample
+
+    msg = StreamSample("mote_1", 123, [0.5, -1.0, 2.0])
+    assert StreamSample.unpack(msg.pack()) == msg
+    with pytest.raises(ValueError):
+        StreamSample("bad name!", 1, [])
+
+
+def test_stream_record_handler(tmp_path):
+    from eyetek.event_proxy import STREAM_SAMPLE_EVENT
+    from eyetek.messages import StreamSample
+    from eyetek.recorder import StreamRecordHandler
+
+    with StreamRecordHandler(str(tmp_path)) as handler:
+        for i in range(3):
+            msg = StreamSample("imu", 100 + i, [i, 2 * i, 3 * i])
+            handler(STREAM_SAMPLE_EVENT, msg.pack())
+        # A sample of a different shape is dropped rather than corrupting
+        # the file
+        handler(STREAM_SAMPLE_EVENT, StreamSample("imu", 200, [1]).pack())
+        handler(STREAM_SAMPLE_EVENT, b"not json")
+    data, _ = np_load(tmp_path / "stream_imu.npz")
+    np.testing.assert_array_equal(data["ts"], [100, 101, 102])
+    assert data["values"].shape == (3, 3)
+    assert data["ts_recv"].shape == (3,)

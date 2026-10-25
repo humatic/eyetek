@@ -23,6 +23,7 @@ from .event_proxy import (
     POSE_RESULT_EVENT,
     RAW_POSITION_EVENT,
     POSITION_EVENT,
+    STREAM_SAMPLE_EVENT,
     TARGET_EVENT,
 )
 from .landmarker import LandmarkDataServer
@@ -236,6 +237,43 @@ class TargetRecordHandler(BaseRecordHandler):
         np_writer.append("target_ts_recv", ts_recv)
 
 
+class StreamRecordHandler(BaseRecordHandler):
+    """
+    Records samples of external data streams, one stream_<name>.npz file
+    per stream (source timestamps, receipt timestamps, values).
+    """
+
+    EVENT_TYPES = [STREAM_SAMPLE_EVENT]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._lengths = {}  # stream name -> number of values per sample
+
+    def __call__(self, msg_type, msg):
+        try:
+            msg = unpack_event_message(msg_type, msg)
+        except (ValueError, TypeError) as e:
+            logger.warning("Dropping invalid stream sample: %s", e)
+            return
+
+        # Samples must keep the same shape for the stream to be saved
+        n = len(msg.values)
+        expected = self._lengths.setdefault(msg.name, n)
+        if n != expected:
+            logger.warning(
+                "Dropping %s sample with %i values (expected %i)",
+                msg.name,
+                n,
+                expected,
+            )
+            return
+
+        np_writer = self.get_np_writer(f"stream_{msg.name}")
+        np_writer.append("ts", msg.timestamp)
+        np_writer.append("ts_recv", get_now_ms())
+        np_writer.append("values", list(msg.values))
+
+
 class FilteredPositionRecordHandler(BaseRecordHandler):
     EVENT_TYPES = [POSITION_EVENT]
 
@@ -275,6 +313,7 @@ class OutputRecorder(ZmqProcMethod):
                 CameraRecordHandler,
                 TargetRecordHandler,
                 FilteredPositionRecordHandler,
+                StreamRecordHandler,
             ]
         )
         self._handlers += validate_handlers(handlers or [])
