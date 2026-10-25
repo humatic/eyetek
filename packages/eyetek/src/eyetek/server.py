@@ -71,7 +71,7 @@ class ServerInstance(MultiprocMixin):
     def __init__(
             self,
             *args,
-            public=True,
+            public=False,
             cameras=None,
             landmark_kwargs=None,
             inference_kwargs=None,
@@ -346,6 +346,21 @@ class ServerManager:
     #     rich.print('[red]TODO[/red]')
 
 
+def add_public_argument(parser):
+    parser.add_argument(
+        '--public',
+        action='store_true',
+        help='listen on all network interfaces instead of localhost only '
+             '(no authentication yet; use on trusted networks only)')
+
+
+def warn_if_public(public):
+    if public:
+        logger.warning(
+            'Listening on all network interfaces without authentication. '
+            'Anyone on this network can control Eyetek and send it events.')
+
+
 class ServerMixin:
 
     def init_server_manager(self, **defaults):
@@ -358,7 +373,7 @@ class ServerMixin:
         self.add_finalizer(manager.cleanup)
         return manager
 
-    def start_web_server(self, server_manager, port=None, public=True):
+    def start_web_server(self, server_manager, port=None, public=False):
         """
         Start the API web server. It will automatically exit upon program
         shutdown.
@@ -382,6 +397,7 @@ class ServerProgram(ServerMixin, MainProgram):
         #     '--broadcast',
         #     action='store_true',
         #     help='enable video broadcasting')
+        add_public_argument(parser)
         parser.add_argument(
             '-v', '--verbose',
             action='store_true',
@@ -396,8 +412,10 @@ class ServerProgram(ServerMixin, MainProgram):
         self.single_instance()
 
         # Start API web server
-        manager = self.init_server_manager()
-        self.start_web_server(manager)
+        public = getattr(args, 'public', False)
+        warn_if_public(public)
+        manager = self.init_server_manager(public=public)
+        self.start_web_server(manager, public=public)
 
         # Run until SIGINT
         while not self.stop_event.is_set():

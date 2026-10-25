@@ -29,7 +29,8 @@ from eyetek.landmarker import LandmarkDataServer
 from eyetek.messages import CameraFrameHeader, LandmarkResultHeader
 from eyetek.plugin import validate_plugins
 from eyetek.recorder import validate_out_path
-from eyetek.server import ServerMixin
+from eyetek.server import (
+    ServerMixin, add_public_argument, warn_if_public)
 
 from .. import __version__
 from .signal_bridge import SignalBridgeMixin, SignalBridgeLoop
@@ -328,6 +329,7 @@ class MonitorProgram(ServerMixin, MainProgram):
             '--show-pose',
             action='store_true',
             help='display pose landmarks')
+        add_public_argument(parser)
         parser.add_argument(
             '-v', '--verbose',
             action='store_true',
@@ -371,8 +373,9 @@ class MonitorProgram(ServerMixin, MainProgram):
 
         signal.signal(signal.SIGINT, sigint_handler)
 
+        warn_if_public(args.public)
         server_mgr = self.init_server_manager(
-            public=True,
+            public=args.public,
             cameras=camera_list,
             # model_path=,
             # landmark_kwargs=

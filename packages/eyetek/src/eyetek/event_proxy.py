@@ -92,7 +92,7 @@ def send_target_event(sink_socket, **kwargs):
 
 class EventProxy(ZmqProcMethod):
 
-    def __init__(self, *args, public=True, **kwargs):
+    def __init__(self, *args, public=False, **kwargs):
         super().__init__(*args, **kwargs)
         self._public = public
 

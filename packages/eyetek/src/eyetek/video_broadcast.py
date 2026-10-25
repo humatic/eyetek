@@ -42,7 +42,7 @@ def decompress_frame(buf):
 
 class VideoBroadcast(ZmqProcMethod):
 
-    def __init__(self, *args, public=True, quality=20, **kwargs):
+    def __init__(self, *args, public=False, quality=20, **kwargs):
         super().__init__(*args, **kwargs)
         self._public = public
         self._quality = quality
