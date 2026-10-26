@@ -1,0 +1,178 @@
+# Repository and builds
+
+How the repository is organized, how its packages are built and versioned,
+and what CI checks. For operating the GitHub repository (settings,
+releases, what's left to do), see
+[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
+
+- [Layout](#layout)
+- [Packages](#packages)
+- [The workspace](#the-workspace)
+- [Building](#building)
+- [Versions](#versions)
+- [Generated code](#generated-code)
+- [Dependencies](#dependencies)
+- [Continuous integration](#continuous-integration)
+- [Bundled assets](#bundled-assets)
+- [History](#history)
+
+
+## Layout
+
+```text
+eyetek/
+├── packages/
+│   ├── eyetek/              # the eyetek package: server, CLI, web app, demo
+│   │   ├── src/eyetek/
+│   │   └── tests/
+│   └── eyetek-client/       # the eyetek-client package: Python client
+│       ├── src/eyetek_client/
+│       └── tests/
+├── webui/                   # the web app's source (React, TypeScript)
+├── api/openapi.json         # the HTTP API's schema: the clients' contract
+├── docs/                    # documentation
+├── .github/workflows/       # CI
+├── pyproject.toml           # the uv workspace, and shared tool settings
+├── uv.lock                  # locked Python dependencies
+├── justfile                 # development tasks
+├── MAINTAINING.md           # GitHub setup and release notes
+└── LICENSE, NOTICE
+```
+
+
+## Packages
+
+The repository builds two Python packages, which share a version:
+
+- **`eyetek`**: the server, the `eyetek` command, the built web app, and
+  (with the `demo` extra) the Qt demo app. It needs PyTorch, MediaPipe and
+  OpenCV, and Python 3.12 or newer.
+- **`eyetek-client`**: a small client for the HTTP API, with only `httpx`,
+  `pydantic` and `websockets` as dependencies, for Python 3.10 or newer. It
+  lets apps use Eyetek without its heavy dependencies, on the same machine
+  or another one. `eyetek` depends on it, and uses it for `eyetek status`.
+
+Both use the `src/` layout, and are built with
+[hatchling](https://hatch.pypa.io/).
+
+
+## The workspace
+
+The root `pyproject.toml` makes the repository a
+[uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/):
+`uv sync` installs both packages in editable mode into one `.venv`, with
+the development tools (the `dev` dependency group: pytest, ruff, and
+friends). `uv.lock` locks every dependency for reproducible environments;
+update it with `uv lock`.
+
+Tool settings shared by both packages live in the root `pyproject.toml`
+too: ruff (79-character lines) and pytest (which tests to run, and
+warnings as errors).
+
+
+## Building
+
+```bash
+just build
+```
+
+builds the web app, then wheels and source distributions of both
+packages into `dist/`.
+
+The web app isn't committed: Vite builds it from `webui/` straight into
+the `eyetek` package, at `packages/eyetek/src/eyetek/webui/` (`just
+webui-build`), which git ignores. The package's build configuration lists
+that folder as an *artifact*, so the wheel and source distribution include
+it even though git ignores it. A package built without it serves a
+placeholder page (`eyetek/api/placeholder.html`) instead; CI checks that
+the wheel includes the web app.
+
+
+## Versions
+
+Both packages take their version from git tags, with
+[hatch-vcs](https://github.com/ofek/hatch-vcs):
+
+- A tag `vX.Y.Z` on a commit makes that commit version X.Y.Z.
+- Commits after it get a development version, like `0.6.1.dev3+g1234abc`
+  (3 commits after `v0.6.0`, at commit `1234abc`), plus a date when the
+  working tree has uncommitted changes.
+
+Builds therefore need the git history with its tags (`fetch-depth: 0` in
+CI). How releases are tagged is in
+[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
+
+The HTTP API has a version of its own, separate from the packages': it's
+part of the API's paths (`/api/v1`), and in the schema, so the schema only
+changes when the API does.
+
+
+## Generated code
+
+The HTTP API's OpenAPI schema, `api/openapi.json`, is generated from the
+server, and committed: it's the contract that clients are built against.
+Two clients' types are generated from it:
+
+| Generated | From | By |
+|---|---|---|
+| `api/openapi.json` | The FastAPI app | `eyetek openapi` |
+| `packages/eyetek-client/src/eyetek_client/models.py` | The schema | [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator), pinned in the `justfile` |
+| `webui/src/api/schema.d.ts` | The schema | [openapi-typescript](https://openapi-ts.dev/) |
+
+`just codegen` regenerates all three; commit the results with the change
+that caused them. The WebSocket events aren't REST responses, so the
+server adds their models to the schema explicitly (`EVENT_MODELS` in
+`eyetek/api/app.py`).
+
+Two checks keep them in sync: a test fails when the committed schema
+differs from the server's, and CI fails when `just codegen` changes any
+generated file.
+
+
+## Dependencies
+
+- **Python**: each package declares its dependencies in its
+  `pyproject.toml`; `uv.lock` pins them for development and CI.
+- **PyTorch**: development environments get PyTorch with CUDA (on Linux).
+  CI installs the CPU-only build instead, which is much smaller, pinning
+  every other dependency to `uv.lock` (see `.github/workflows/ci.yml`).
+- **The web app**: `webui/package.json` and `package-lock.json`, with the
+  Node version in `webui/.nvmrc`. TypeScript stays on 5.x until
+  openapi-typescript and typescript-eslint support version 7.
+
+
+## Continuous integration
+
+GitHub Actions runs two workflows (`.github/workflows/`):
+
+- **CI** (`ci.yml`), on pushes to `main` and `dev`, and on pull requests:
+  linting, the web app's checks and build, the tests, the generated-code
+  check, and the distributions' build. It runs on Linux only, to save
+  Actions minutes while the repository is private.
+- **Platforms** (`platforms.yml`), started by hand: the tests on every
+  supported Python version, and on macOS and Windows.
+
+[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md)
+has the details, and what changes once the repository is public.
+
+
+## Bundled assets
+
+The `eyetek` package includes model files, in
+`packages/eyetek/src/eyetek/assets/`:
+
+- `base.pt`: Eyetek's generic gaze model.
+- `mediapipe/`: MediaPipe's face and pose landmarker models (Apache
+  License 2.0, as noted in `NOTICE`).
+- `cameras.json`: known cameras' fields of view and positions.
+
+The web app bundles the [Inter](https://rsms.me/inter/) font (SIL Open Font
+License).
+
+
+## History
+
+This repository replaced the former `eyetek-meta` repository and its
+`common`, `server` and `demo` submodules. Their histories are merged in
+here, and their tags are prefixed with their name (e.g. `server-0.4.0`).
+Version tags of this repository start at `v0.5.0`.

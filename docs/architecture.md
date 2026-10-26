@@ -1,0 +1,239 @@
+# Architecture
+
+How Eyetek works inside: the processes it runs, how a video frame becomes
+a position or a gesture, and where each part lives in the code. Read this
+before working on Eyetek; [Development](development.md) covers the
+workflow.
+
+Module paths below are relative to the `eyetek` package,
+[`packages/eyetek/src/eyetek/`](https://github.com/humatic/eyetek/tree/main/packages/eyetek/src/eyetek).
+
+- [The big picture](#the-big-picture)
+- [Processes](#processes)
+- [The event bus](#the-event-bus)
+- [Tracking: from frame to position](#tracking-from-frame-to-position)
+- [Gestures](#gestures)
+- [The engine](#the-engine)
+- [The HTTP API and the web app](#the-http-api-and-the-web-app)
+- [Module map](#module-map)
+- [Where to start reading](#where-to-start-reading)
+
+
+## The big picture
+
+```mermaid
+flowchart LR
+    cam([Webcam]) --> camera["Camera worker<br/>(OpenCV)"]
+    camera -- frames --> landmarker["Landmarker<br/>(MediaPipe face + pose)"]
+    landmarker -- landmarks --> inference["Inference<br/>(gaze model, gesture models)"]
+    inference -- "estimates per camera" --> filter["Filter<br/>(fuse, mix, smooth;<br/>gestures on/off)"]
+    filter -- "positions, gestures" --> bus{{Event bus}}
+    bus --> api["HTTP API<br/>(REST, WebSocket)"]
+    bus --> relay["JSON relay<br/>(ZeroMQ)"]
+    bus --> recorder[Recorder]
+    api --> webapp([Web app])
+    api --> apps([Apps])
+    relay --> apps
+```
+
+A webcam's frames go through a chain of workers, each in its own process:
+the **camera worker** captures them, the **landmarker** finds the face and
+body in them with [MediaPipe](https://ai.google.dev/edge/mediapipe), and
+**inference** runs Eyetek's PyTorch models on the landmarks, estimating
+where the eyes and head point on the screen and how likely each gesture
+is. The **filter** turns those per-frame estimates into the final position
+and into gesture start and stop events.
+
+The workers talk over an **event bus** built on
+[ZeroMQ](https://zeromq.org/). Everything else listens to it too: the
+**HTTP API** (and through it the web app and Python apps), a **JSON
+relay** for native apps, and the **recorder**. The **engine** runs it all:
+it starts and supervises the workers, records, trains models, and keeps
+settings.
+
+
+## Processes
+
+`eyetek serve` runs one main process, and starts others as needed:
+
+| Process | Runs | Lives |
+|---|---|---|
+| Main | The engine, the event bus, the JSON relay, the web server (uvicorn), the pipeline supervisor, and optional video broadcasting, as threads | While Eyetek runs |
+| Camera worker | Capture from one camera (one process per camera) | While tracking runs |
+| Landmarker | MediaPipe's face and pose landmarkers, one pair per camera | While tracking runs |
+| Inference | The gaze model and gesture models, plus the filter (as a thread) | While tracking runs |
+| Recorder | Writing a recording to disk | While recording |
+| Job | One training job (a calibration, or a gesture model) | Until the job ends |
+
+The set of processes for tracking is one `ServerInstance` (`server.py`):
+the engine starts a new one whenever what should run changes, and stops
+it when tracking stops. Processes use multiprocessing's `spawn` start
+method on every platform (`common/context.py`), so a worker's arguments
+must be picklable, and it imports its modules afresh.
+
+
+## The event bus
+
+The bus is a ZeroMQ proxy (`event_proxy.py`): publishers connect to its
+sink (an XSUB socket), subscribers to its output (an XPUB socket), so no
+worker needs to know about any other. The engine owns it for its whole
+life, so it survives pipeline restarts.
+
+- **Messages** are a one-byte type and a packed binary payload
+  (`messages.py`, with the types in `event_proxy.py`). They're internal,
+  and may change at any time.
+- **Large data doesn't go over the bus.** Camera frames and landmark
+  results are written into shared-memory ring buffers
+  (`common/shared_mem.py`); the bus only carries small headers saying which
+  buffer and slot to read.
+- **Public events** are the JSON versions of the messages that apps may
+  use (`events.py`), whose schema is part of the HTTP API. The WebSocket
+  event stream and the JSON relay (`relay.py`) both send them.
+
+| Port | Use |
+|---|---|
+| 15574 | Held by the running Eyetek, so that only one runs per machine |
+| 15575 | Bus sink: publishers connect here |
+| 15576 | Bus output: subscribers connect here |
+| 15577 | Video broadcast (compressed frames for monitoring; off by default) |
+| 15578 | JSON relay: the public events, for apps |
+| 8080 | HTTP: the API and the web app |
+
+`EYETEK_PORT_BASE` moves the ZeroMQ ports together (`addresses.py`).
+They listen on `127.0.0.1`, or on every interface with `--public`.
+
+
+## Tracking: from frame to position
+
+1. **Capture** (`camera.py`): the camera worker reads frames with OpenCV,
+   asking for 640×480 MJPG, and timestamps each at capture. Each camera
+   has a UID, a hash of its name, backend, USB IDs and device path, and of
+   the installation's ID (stored in the data folder as `.instance-id`).
+   Calibrations and gesture models refer to their camera by it.
+2. **Landmarks** (`landmarker.py`, `mediapipe.py`): MediaPipe's Face
+   Landmarker finds 478 face landmarks, blendshapes (e.g. how far each eye
+   looks up), and the head's transformation matrix. Its Pose Landmarker
+   finds the shoulders and body, for shoulder gestures. Both models ship
+   with Eyetek (`assets/mediapipe/`).
+3. **Gaze** (`inference.py`, `model/`): the gaze model, in PyTorch, takes
+   the face landmarks, the eye blendshapes and the head's matrix, plus the
+   camera's intrinsics (its field of view and position relative to the
+   screen). It estimates the eyes' and head's positions and orientations,
+   and where the left eye, the right eye and the head point on the screen,
+   in centimeters from its top-left corner. It runs batched, on the GPU
+   when there is one (`device.py`).
+4. **Filter** (`inference.py`, `FilterWorker`): for each of the three
+   estimates, combines the cameras (weighting precise and recent
+   estimates more), then mixes the three, weighted by how precise each is
+   and by the tracking mode (`tracking.py`; Head + Eyes is 1 : 1 : 3 for
+   left eye, right eye and head). An adaptive filter smooths the result,
+   with the Steadiness setting as its threshold. The result is the
+   `position` event.
+
+The generic model (`assets/base.pt`) works with any camera. A calibration
+is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).
+During calibration the user looks at targets whose screen positions are
+known; Eyetek measures how steadily they look at each (`dwell.py`), and
+moves on once they have. The steady moments become the training data.
+
+
+## Gestures
+
+- **Model** (`gestures/model.py`): each camera has one gesture model, made
+  of independent groups of mutually exclusive gestures, such as the mouth
+  gestures (`gestures/types.py`). Each group reads either the face or the
+  pose landmarks, and gives each of its gestures a probability, so that at
+  most one per group is likely at a time.
+- **Live** (`gestures/processor.py`): the inference worker runs the models
+  on every frame, publishing `raw_gesture` probabilities. The filter turns
+  them into `gesture` events: a gesture becomes active once its (smoothed)
+  probability stays above 0.5 for 0.15 s, and inactive when it drops
+  again.
+- **Training** (`gestures/train.py`): a gesture recording follows a target
+  sweeping out and back, so its timing says when the gesture should be
+  active. A recording labels its own gesture, and is a negative example for
+  the other gestures of its group. Training uses the newest recording of
+  each gesture, and runs as a job.
+
+
+## The engine
+
+The engine (`engine.py`) is the long-lived core of the server:
+
+- **Pipeline**: runs one pipeline at a time, described by a
+  `PipelineConfig` (`config.py`). `pipeline.py` resolves a config into
+  concrete cameras, model files and worker arguments, filling defaults
+  from the settings, such as each camera's active calibration.
+- **Supervision**: watches the workers, restarts the pipeline when one
+  dies (up to three times in two minutes), and reports a camera that
+  doesn't start.
+- **Sessions**: a calibration claims the engine, so that other changes
+  are refused until it ends (`EngineBusy`, HTTP 409). The previous
+  pipeline is restored afterwards.
+- **Recording** (`recorder.py`): a recorder process subscribes to the bus,
+  and writes video, landmarks, positions and other data to a folder.
+- **Jobs** (`jobs.py`): training runs in subprocesses, reporting progress
+  back; the engine then registers the new model and makes it active.
+- **Models and settings**: `registry.py` lists calibrations and gesture
+  models (a model's ID is its file name; metadata lives next to it in a
+  JSON file), and `settings.py` keeps the user's settings in
+  `settings.json`.
+- **Status**: changes to the pipeline, recordings, sessions and jobs are
+  published on the bus as engine events, which the API forwards as
+  `status` and `job` events.
+
+
+## The HTTP API and the web app
+
+- **API** (`api/`): `api/app.py` builds a [FastAPI](https://fastapi.tiangolo.com/)
+  app with the REST endpoints (`api/routes.py`), the WebSocket event
+  stream and ingest (`api/ws.py`), the calibration sessions
+  (`api/sessions.py`), and the security checks (`api/security.py`). uvicorn
+  serves it from a thread of the main process (`api/uvicorn.py`).
+- **Web app**: a React app ([`webui/`](https://github.com/humatic/eyetek/tree/main/webui))
+  that only uses the API. Eyetek serves its built files from
+  `eyetek/webui/`, falling back to its page for unknown paths so that it
+  can handle its own routes.
+- **Clients**: the API's OpenAPI schema is the contract. The Python
+  client's models and the web app's types are generated from it (see
+  [Repository and builds](repository.md#generated-code)).
+
+`server.py`'s `ServerManager`, and the older API in `api/fastapi.py`, are a
+legacy control layer kept for the Qt demo and monitor (`demo/`) until they
+move to the engine and the API. New code should use the engine.
+
+
+## Module map
+
+| Module | Responsibility |
+|---|---|
+| `cli.py`, `doctor.py` | The `eyetek` command, and `eyetek doctor` |
+| `engine.py` | The engine: pipeline, supervision, sessions, recording, jobs |
+| `config.py`, `pipeline.py`, `tracking.py` | What runs: the pipeline config, its resolution, tracking modes |
+| `server.py` | `ServerInstance`: the worker processes of one pipeline |
+| `camera.py` | Finding cameras, their UIDs, and the camera worker |
+| `landmarker.py`, `mediapipe.py` | The landmarker worker, and MediaPipe glue |
+| `inference.py` | The inference worker and the filter |
+| `model/` | The gaze model, camera intrinsics, and calibration fine-tuning |
+| `dwell.py` | Detecting when the user looks steadily at a target |
+| `gestures/` | Gesture types, models, live processing, training, evaluation |
+| `event_proxy.py`, `messages.py` | The bus and its binary messages |
+| `events.py`, `relay.py` | Public JSON events, and their ZeroMQ relay |
+| `recorder.py`, `video_writer.py`, `data_loader.py`, `plugin.py` | Recording, and reading recordings back |
+| `registry.py`, `settings.py`, `jobs.py` | Models, settings, background jobs |
+| `screen.py` | Physical screen size, for converting pixels to centimeters |
+| `api/` | The HTTP API and the web app's serving |
+| `common/` | Multiprocessing, ZeroMQ, shared memory, logging, app directories |
+| `addresses.py`, `device.py` | Ports, and the PyTorch device |
+| `assets/` | Bundled models: the generic gaze model, MediaPipe's models, camera specs |
+| `demo/` | The Qt demo app and camera monitor (legacy) |
+
+
+## Where to start reading
+
+1. `engine.py`: its docstring, then `apply()` and `_supervise()`.
+2. `pipeline.py`: how a config becomes a running pipeline.
+3. `server.py`, `ServerInstance.start()`: the workers it starts.
+4. `inference.py`, `InferenceWorker.run()` and `FilterWorker`: where
+   landmarks become positions and gestures.
+5. `api/routes.py` and `api/ws.py`: the API, the same way apps see it.
