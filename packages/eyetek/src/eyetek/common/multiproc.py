@@ -230,7 +230,9 @@ def single_instance(zmq_mgr, port):
     try:
         zmq_mgr.bind("REQ", addr)
     except zmq.error.ZMQError:
-        raise BadInput("Singleton already running elsewhere")
+        raise BadInput(
+            "Eyetek is already running (only one can run at a time)"
+        )
     yield
 
 
