@@ -292,9 +292,23 @@ def plot_held_out(predict, held_out, out_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("camera", help="camera UID or prefix")
-    parser.add_argument("--gesture-dir", default=None)
-    parser.add_argument("--test-ratio", type=float, default=0.3)
-    parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument(
+        "--gesture-dir",
+        default=None,
+        help="folder of recordings and models (default: the app's)",
+    )
+    parser.add_argument(
+        "--test-ratio",
+        type=float,
+        default=0.3,
+        help="share of each recording held out for testing (default: 0.3)",
+    )
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=1000,
+        help="training steps (default: 1000)",
+    )
     parser.add_argument("--plot", default=None, help="save a plot here")
     args = parser.parse_args()
 

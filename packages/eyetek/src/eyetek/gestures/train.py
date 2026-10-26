@@ -601,8 +601,9 @@ def print_metrics(metrics):
 
 
 def main():
-    """Retrain a camera's model from its existing recordings, e.g. after
-    upgrading from the per-gesture models:
+    """Retrain a camera's gesture model from its existing recordings.
+
+    E.g. after upgrading from the per-gesture models:
 
         python -m eyetek.gestures.train CAMERA_UID [--gesture-dir DIR]
     """
@@ -610,7 +611,11 @@ def main():
 
     parser = argparse.ArgumentParser(description=main.__doc__.split("\n")[0])
     parser.add_argument("camera", help="camera UID or prefix")
-    parser.add_argument("--gesture-dir", default=None)
+    parser.add_argument(
+        "--gesture-dir",
+        default=None,
+        help="folder of recordings and models (default: the app's)",
+    )
     parser.add_argument("--out", default=None, help="model file or folder")
     args = parser.parse_args()
 
