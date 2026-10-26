@@ -1,0 +1,172 @@
+# Troubleshooting
+
+Start with `eyetek doctor`: it checks the most common problems, and says
+what's wrong. To see more of what Eyetek is doing, run it with `eyetek
+serve -v`, which logs in detail to the terminal.
+
+- [Starting Eyetek](#starting-eyetek)
+- [The web app](#the-web-app)
+- [Cameras](#cameras)
+- [Tracking](#tracking)
+- [Gestures](#gestures)
+- [Performance](#performance)
+- [Apps and the API](#apps-and-the-api)
+- [Starting over](#starting-over)
+
+
+## Starting Eyetek
+
+**"Eyetek is already running (only one can run at a time)"**: another
+Eyetek is running, perhaps in another terminal, or as the demo app (`eyetek
+demo` or `eyetek monitor`). Stop it first. To run a second Eyetek on
+purpose (e.g. for testing), give it its own ports and data folder:
+
+```bash
+EYETEK_PORT_BASE=25570 EYETEK_HOME=~/eyetek-test eyetek serve --port 8081
+```
+
+**"Can't serve on port 8080: is another program using it?"**: another
+program uses port 8080. Choose another port with `eyetek serve --port 8081`
+(and use that address in the web app and your apps).
+
+**"Ports" fails in `eyetek doctor`**: Eyetek's ports are in use, usually by
+an Eyetek that's already running.
+
+
+## The web app
+
+**The page doesn't load**: check that `eyetek serve` is still running, and
+that the address matches the one it printed.
+
+**"Connecting…" at the top right**: the web app has lost its connection to
+Eyetek, usually because `eyetek serve` stopped. It reconnects by itself
+once Eyetek runs again.
+
+**"Eyetek is busy with a tracking calibration"** (or a gesture
+calibration): a calibration is running, perhaps in another browser tab.
+Other changes wait until it ends; finish or cancel it there. Closing that
+tab cancels it too.
+
+**A placeholder page ("Eyetek is running") instead of the web app**: this
+copy of Eyetek was built without its web app, e.g. a source checkout
+without `just webui-build`. See [Install from
+source](installation.md#install-from-source).
+
+
+## Cameras
+
+**No cameras found**: check that the camera is connected, and works in
+another app. Then:
+
+- **Linux**: your user needs access to `/dev/video*`, usually by being in
+  the `video` group.
+- **macOS**: allow camera access for the terminal app you start Eyetek from
+  (System Settings → Privacy & Security → Camera).
+- **Windows**: allow desktop apps to use the camera (Settings → Privacy &
+  security → Camera).
+
+**"The camera didn't start. Is it in use?"**: another app (e.g. a video
+call) may be using the camera; most cameras serve one app at a time. Close
+that app, and start tracking again.
+
+**"Stopped unexpectedly"**: part of the pipeline crashed. Eyetek restarts
+it, but gives up after three crashes in two minutes. Run `eyetek serve -v`
+to see why in the log.
+
+**The wrong camera is used**: choose the camera on the **Tracking** page.
+Calibrations belong to a camera, so the other camera needs its own.
+
+**Calibrations or gesture models are missing after moving the data
+folder**: cameras' IDs include the data folder's `.instance-id` file. Copy
+it along with the rest (see [Where Eyetek keeps your
+data](installation.md#where-eyetek-keeps-your-data)).
+
+
+## Tracking
+
+**The face isn't found** (the calibration or test shows a hint): light
+your face from the front, keep it fully in view, and avoid a bright window
+behind you.
+
+**Calibration targets won't complete**: choose a more lenient **Dwell
+sensitivity**, and keep your face in view and your head still while
+looking at each target.
+
+**The cursor is offset from where you look**: calibrate again, sitting as
+you will when using Eyetek. A calibration only fits the seat, camera
+position and screen it was made with. Without a calibration (*None (base
+model)* on the overview), tracking is much less accurate.
+
+**The cursor jitters**: raise **Steadiness**, or use the **Head + Eyes**
+mode. Eye-only tracking is the jitteriest.
+
+**The cursor lags**: lower **Steadiness**, and see
+[Performance](#performance).
+
+**Glasses**: reflections on the lenses can make eye tracking less
+reliable. Avoid lights reflecting in them, or rely more on the head with
+the **Head + Eyes** or **Head** mode.
+
+
+## Gestures
+
+**A gesture isn't recognized**: check on the **Gestures** page that:
+
+- **Detect gestures** is on.
+- The gesture is trained: it doesn't say **Not recorded** or **Needs
+  training**.
+- Its **Report** switch is on.
+- The gesture camera is the one you face.
+
+Then try **Test gestures**: if its bar barely moves when you make the
+gesture, record it again, making it clearly and the same way you'll use
+it, and train the model.
+
+**A gesture triggers by accident**: record it again with a clearer, larger
+movement, and also record the gestures it's confused with (gestures in the
+same group learn from each other's recordings). Turn off **Report** for
+gestures you don't use, so they can't trigger.
+
+**Shoulder gestures don't work**: the camera needs to see your shoulders.
+
+
+## Performance
+
+Eyetek runs fastest with an NVIDIA GPU. `eyetek doctor` shows the device
+it uses (*Model device*):
+
+- **It says `cpu`, but there's an NVIDIA GPU**: PyTorch may be a CPU-only
+  build, or the GPU driver may be missing. Reinstall PyTorch with GPU
+  support (see [Installation](installation.md)), and check the driver with
+  `nvidia-smi`.
+- **"CUDA requested but not available"**: `EYETEK_DEVICE=cuda` is set, but
+  PyTorch can't use the GPU. Unset it to let Eyetek choose.
+
+On a slower computer, close other demanding apps, and if you don't use
+gestures, turn off **Detect gestures**.
+
+
+## Apps and the API
+
+**"Can't reach Eyetek at http://127.0.0.1:8080"**: Eyetek isn't running,
+or runs at another address. Set the client's address (`Eyetek(url)`, or
+`$EYETEK_URL`).
+
+**HTTP 401 or 403** (`Unauthorized` in the Python client): Eyetek runs with
+`--public` or a token, and the request lacks it; or it came from a web page
+on another site, which Eyetek refuses. See [Security and remote
+access](integration.md#security-and-remote-access).
+
+**HTTP 409** (`Busy`): a calibration is running, and changes wait until it
+ends.
+
+**No position events**: tracking isn't running; start it (e.g.
+`eyetek.start()`), and check that the camera sees a face.
+
+
+## Starting over
+
+To reset Eyetek's settings, stop it and delete `settings.json` from its
+data folder. Deleting the whole data folder also removes all calibrations,
+gesture models and recordings. See [where it
+is](installation.md#where-eyetek-keeps-your-data).

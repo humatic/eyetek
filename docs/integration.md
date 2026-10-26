@@ -1,0 +1,308 @@
+# Integration
+
+How apps use Eyetek: receiving gaze positions and gestures, controlling
+tracking, and recording data. Eyetek runs as a local server (`eyetek
+serve`); apps talk to it over HTTP, WebSocket or ZeroMQ, from any language.
+
+- [Choosing a connection](#choosing-a-connection)
+- [Events](#events)
+- [Python client](#python-client)
+- [WebSocket](#websocket)
+- [ZeroMQ](#zeromq)
+- [HTTP API](#http-api)
+- [Recording data](#recording-data)
+- [Custom calibration screens](#custom-calibration-screens)
+- [Security and remote access](#security-and-remote-access)
+
+
+## Choosing a connection
+
+| Connection | Best for | Address |
+|---|---|---|
+| [Python client](#python-client) | Python apps | `eyetek_client.Eyetek()` |
+| [WebSocket](#websocket) | Events in any language; the web app uses it | `ws://127.0.0.1:8080/api/v1/events` |
+| [ZeroMQ](#zeromq) | Native apps that already use ZeroMQ | `tcp://127.0.0.1:15578` |
+| [HTTP API](#http-api) | Controlling Eyetek: tracking, settings, models | `http://127.0.0.1:8080/api/v1` |
+
+Events are the same JSON messages over all three event connections.
+
+
+## Events
+
+| Type | Sent | Contents |
+|---|---|---|
+| `position` | For every frame, while tracking | Where on the screen the user points |
+| `gesture` | When a gesture starts or ends | The gesture's name, and `ACTIVE` or `INACTIVE` |
+| `raw_gesture` | For every frame, per trained gesture | How likely the gesture is right now, from 0 to 1 |
+| `raw_position` | For every frame, per camera | One camera's estimates, before combining cameras |
+| `target` | When an app sends one | An on-screen target (e.g. during calibration) |
+| `stream` | When an app sends one | A sample of an external data stream |
+| `status` | When the server's state changes | Tracking, recording, session and job status |
+| `job` | As training jobs progress | A job's progress and result |
+
+A position event:
+
+```json
+{
+  "type": "position",
+  "timestamp": 1792966847587,
+  "mixed_pos": [21.4, 13.8],
+  "mixed_var": [0.21, 0.17],
+  "eye_l_pos": [20.9, 14.1], "eye_l_var": [0.62, 0.55],
+  "eye_r_pos": [21.2, 13.5], "eye_r_var": [0.58, 0.51],
+  "head_pos": [21.6, 13.9], "head_var": [0.35, 0.29]
+}
+```
+
+- **`mixed_pos` is the position to use**: the left eye, right eye and head
+  estimates combined according to the tracking mode, and smoothed.
+- Positions are in **centimeters from the screen's top-left corner**, with
+  y pointing down. To get pixels, multiply by the screen's pixels per
+  centimeter. `POST /api/v1/screen` returns the density Eyetek uses
+  (`pxPerCm`); calibration used the same one.
+- `*_var` are the estimates' variances (cm²); lower means more confident.
+- Timestamps are milliseconds since the Unix epoch: when the camera
+  captured the frame.
+
+A gesture event:
+
+```json
+{"type": "gesture", "timestamp": 1792966848120, "gesture": "SMILE", "state": "ACTIVE"}
+```
+
+A gesture becomes `ACTIVE` once it has been likely for a short moment, and
+`INACTIVE` when it ends. Only the gestures chosen to be reported (see
+[Gestures](user-guide.md#gestures)) are sent. Gesture names are listed by
+`GET /api/v1/meta`.
+
+The full schemas of all events are in the API schema
+([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent` and
+`GestureEvent`.
+
+
+## Python client
+
+The `eyetek-client` package is a small client for the HTTP and WebSocket
+API. It comes with Eyetek, and installs on its own (`pip install
+eyetek-client`) for apps that run elsewhere: it doesn't need PyTorch,
+MediaPipe or OpenCV, and works with Python 3.10 or newer.
+
+```python
+from eyetek_client import Eyetek
+
+with Eyetek() as eyetek:  # http://127.0.0.1:8080, or $EYETEK_URL
+    eyetek.start()  # start tracking with the saved settings
+    for event in eyetek.events(["position", "gesture"]):
+        if event.type == "position":
+            x, y = event.mixed_pos  # cm from the screen's top-left corner
+        elif event.state == "ACTIVE":
+            print("Gesture:", event.gesture)
+```
+
+Events arrive as typed objects (`PositionEvent`, `GestureEvent`, ...). The
+client can also control Eyetek:
+
+```python
+eyetek.status()  # what's running
+eyetek.wait_until_running()  # after start(), until the camera delivers
+eyetek.apply({"tracking": {"mode": "head"}, "gestures": {"enabled": True}})
+eyetek.stop()
+
+eyetek.settings()  # the saved settings
+eyetek.update_settings({"tracking": {"smoothing": 3.0}})
+eyetek.cameras()
+eyetek.models("tracking")  # calibrations; "gesture" for gesture models
+```
+
+`start()` runs tracking as the saved settings describe; while it runs,
+calling it again applies changed settings. `apply()` runs a pipeline you
+describe instead (options you leave out take their defaults), without
+changing the saved settings. Errors raise `EyetekError` subclasses:
+`BadRequest`, `Unauthorized`, `NotFound`, and `Busy` (e.g. while a
+calibration runs).
+
+The same client for asyncio is `AsyncEyetek`:
+
+```python
+import asyncio
+from eyetek_client import AsyncEyetek
+
+
+async def main():
+    async with AsyncEyetek() as eyetek:
+        async for event in eyetek.events(["gesture"]):
+            print(event.gesture, event.state)
+
+
+asyncio.run(main())
+```
+
+An app can also run Eyetek itself, as a child process that stops with it:
+
+```python
+from eyetek_client import serve
+
+with serve("--start") as eyetek:  # runs `eyetek serve --start`
+    for event in eyetek.events(["gesture"]):
+        ...
+```
+
+
+## WebSocket
+
+`ws://127.0.0.1:8080/api/v1/events?types=position,gesture` streams events
+as JSON text messages. `types` is a comma-separated list of the event types
+above; without it, the stream sends `position`, `gesture`, `status` and
+`job`. When `status` is among the types, the current status comes first.
+
+`ws://127.0.0.1:8080/api/v1/ingest` takes messages from apps:
+
+```json
+{"type": "target", "origin": [0, 0], "coord": [640, 360]}
+{"type": "stream", "name": "heart_rate", "values": [72.0]}
+```
+
+- **`target`**: an on-screen target, in pixels (`origin` is the drawing
+  area's offset on the screen), e.g. to record where the user was asked to
+  look.
+- **`stream`**: a sample of any external data stream, recorded alongside the
+  camera data.
+
+`timestamp` (ms) is optional in both; it defaults to when the message
+arrives. Invalid messages are answered with `{"type": "error", "detail":
+...}`. In Python, `eyetek.ingest()` sends these.
+
+Browsers can only connect from the web app's own address (see
+[Security](#security-and-remote-access)); other programs can connect from
+any WebSocket library.
+
+
+## ZeroMQ
+
+Eyetek also publishes its events on a ZeroMQ PUB socket, at
+`tcp://127.0.0.1:15578`. Each message has two frames: the event type (e.g.
+`b"position"`), and the JSON event. Subscribe by type:
+
+```python
+import json
+import zmq
+
+socket = zmq.Context().socket(zmq.SUB)
+socket.connect("tcp://127.0.0.1:15578")
+socket.setsockopt(zmq.SUBSCRIBE, b"gesture")
+while True:
+    kind, data = socket.recv_multipart()
+    print(json.loads(data))
+```
+
+The `EYETEK_PORT_BASE` environment variable moves all of Eyetek's ZeroMQ
+ports together (see [Command line](cli.md#environment-variables)). Eyetek's
+other ZeroMQ ports carry its internal messages, whose format may change at
+any time; use this one.
+
+
+## HTTP API
+
+The HTTP API, under `/api/v1`, controls everything the web app does. A
+running Eyetek serves interactive documentation at
+<http://127.0.0.1:8080/docs> (the page loads its scripts from a CDN, so it
+needs internet access), and its OpenAPI schema is committed as
+[`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json) (`eyetek openapi` prints it).
+
+| Endpoints | Purpose |
+|---|---|
+| `GET /health`, `/info`, `/status`, `/meta` | Liveness; version and machine; current state; gestures, tracking modes and calibration options |
+| `GET /cameras` | Connected cameras |
+| `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings, or stop it |
+| `GET`, `PATCH /settings` | The saved settings (a partial object merges into them) |
+| `GET /models/{kind}`, `/models/{kind}/active/{camera_uid}`; `PATCH`, `DELETE /models/{kind}/{id}` | Tracking calibrations and gesture models |
+| `GET /gestures/{camera_uid}`; `POST /gestures/{camera_uid}/train` | A camera's gesture recordings and model; train it |
+| `GET /jobs`; `GET`, `DELETE /jobs/{id}` | Training jobs; cancel one |
+| `GET`, `POST /recording`; `POST /recording/stop` | Recording |
+| `POST /screen` | The screen's pixel density |
+
+For example, to start tracking with gestures on, from the shell:
+
+```bash
+curl -X PUT http://127.0.0.1:8080/api/v1/pipeline \
+     -H "Content-Type: application/json" \
+     -d '{"gestures": {"enabled": true}}'
+```
+
+The API's version is part of its path (`/api/v1`), and `GET /api/v1/info`
+reports it.
+
+
+## Recording data
+
+Eyetek can record everything it sees, time-aligned, for research or for
+training models of your own:
+
+```python
+# While tracking runs
+info = eyetek.start_recording(extra={"participant": "P01"})
+...
+eyetek.stop_recording()
+print(info.path)
+```
+
+Recordings go to the data folder's `record/` folder (see
+[Installation](installation.md#where-eyetek-keeps-your-data)), one folder
+each:
+
+| File | Contents |
+|---|---|
+| `record.json` | When it started, which cameras, and your `extra` data |
+| `camera_<id>.mp4` | Each camera's video |
+| `camera_<id>.npz` | Each camera's frame times, face and pose landmarks, and raw position estimates |
+| `filtered_positions.npz` | The position events |
+| `targets.npz` | Targets sent to `/ingest` |
+| `stream_<name>.npz` | Samples of each external stream sent to `/ingest` |
+
+`.npz` files are NumPy archives (`numpy.load`). External streams, such as
+data from other sensors, are a way to line them up with the video and
+tracking data.
+
+
+## Custom calibration screens
+
+The web app calibrates over two WebSocket sessions, which other apps can
+drive with screens of their own: `/api/v1/sessions/tracking-calibration`
+and `/api/v1/sessions/gesture-calibration`. The client draws the targets
+and streams their positions; the server records, trains, and activates the
+new model. Their message protocols are documented in
+[`api/sessions.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/sessions.py), and
+the web app's [`sessions.ts`](https://github.com/humatic/eyetek/blob/main/webui/src/api/sessions.ts) is a complete
+client.
+
+While a session runs, Eyetek is reserved for it: other changes are refused
+with HTTP 409 until it ends.
+
+
+## Security and remote access
+
+Eyetek controls a camera and emits events that can drive a computer, so by
+default it only answers on this computer:
+
+- The HTTP API and web app listen on `127.0.0.1`, and refuse requests that
+  address them by another name (which blocks DNS rebinding attacks).
+- Requests from web pages on other sites are refused: browsers send their
+  origin, and only the web app's own is accepted.
+- The ZeroMQ ports listen on `127.0.0.1` only.
+
+To use Eyetek from another machine, start it with `--public`:
+
+```bash
+eyetek serve --public            # generates an access token
+eyetek serve --public --token mysecret
+```
+
+It then listens on all network interfaces, and every API request needs the
+token: as an `Authorization: Bearer <token>` header, a `?token=` query
+parameter, or the cookie that the web app's address (printed at startup,
+with `?token=...`) sets for browsers. `eyetek-client` takes it as
+`Eyetek(url, token=...)`, or from `$EYETEK_TOKEN`.
+
+> **The token doesn't cover ZeroMQ.** With `--public`, Eyetek's ZeroMQ ports
+> are open to the network without authentication too. Use `--public` on
+> trusted networks only.
