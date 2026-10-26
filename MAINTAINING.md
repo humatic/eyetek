@@ -99,7 +99,7 @@ repository, need a public one, or would only fail until then.
 
 | To do | Why it waits | How |
 |---|---|---|
-| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import |
+| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import. The current files too: e.g. `assets/cameras.json` names machines and people ("Robert's desktop") |
 | Run Platforms automatically | macOS and Windows minutes are costly on a private repo; free on a public one | In `platforms.yml`, add `pull_request: branches: [main]` and a weekly `schedule`; then require the macOS and Windows checks on `main` |
 | More Python versions in CI | Minutes | Add a `python` matrix (3.12, 3.14) to `ci.yml`'s `test` job |
 | Coverage report and badge | Codecov is free for public repositories | Run the CI tests with `--cov --cov-report=xml`, upload with `codecov/codecov-action`, connect the repository at codecov.io |
@@ -109,8 +109,8 @@ repository, need a public one, or would only fail until then.
 | Private vulnerability reporting, `SECURITY.md` | Only for public repositories | Settings > Advanced Security; `SECURITY.md` says how to report |
 | Dependabot version updates | Each update pull request runs CI | A `.github/dependabot.yml` for `github-actions`, `npm` (`/webui`) and `uv`: monthly, grouped |
 | Code scanning (CodeQL) | Free on public repositories | Settings > Advanced Security > Code scanning: default setup |
-| Docs site on GitHub Pages | Pages from a private repository needs a paid plan | A `docs.yml` workflow (Phase 5) that builds on pull requests and deploys from `main` |
-| Community files | Only useful with outside contributors | `CONTRIBUTING.md` (pull requests target `dev`), issue and pull request templates, code of conduct |
+| Docs website and landing page | Waits for the domain; GitHub Pages from a private repository needs a paid plan | `docs/` is ready for a static site generator (e.g. MkDocs Material): plain Markdown, relative links inside `docs/`, absolute GitHub URLs to files outside it, images in `docs/images/`, Mermaid diagrams. Add a `docs.yml` workflow that builds it on pull requests and deploys it from `main`, and a landing page from the README's introduction and features; then link the package READMEs to it |
+| Community files | Only useful with outside contributors | `CONTRIBUTING.md` (pull requests target `dev`; it can point to `docs/development.md`), issue and pull request templates, code of conduct |
 | Repository profile | Only seen once public | Description, website, topics, social preview image |
 
 
@@ -119,4 +119,5 @@ repository, need a public one, or would only fail until then.
 | To do | Notes |
 |---|---|
 | Fix the platform tests | Linux and Windows jobs failed on GitHub; their logs are needed |
-| Release workflow and PyPI | `release.yml` on `v*` tags: build, check, publish with PyPI trusted publishing (no token) behind a `pypi` environment that needs approval, TestPyPI first; create the GitHub release. Planned after the Phase 5 docs |
+| Release workflow and PyPI | `release.yml` on `v*` tags: build, check, publish with PyPI trusted publishing (no token) behind a `pypi` environment that needs approval, TestPyPI first; create the GitHub release. After the first release, remove the "Not on PyPI yet" notes from `README.md` and `docs/installation.md` |
+| Replace placeholder screenshots | `docs/images/calibration.png`, `tracking-test.png`, `gesture-recording.png`, `gesture-test.png` and `demo.png` are placeholders, as they need a camera. Overwrite them with screenshots of the same proportions; the docs need no changes. The others were taken with headless Chrome at twice the density of a 1280-pixel-wide window, scaled to 1600 pixels wide, from a data folder with sample calibrations and gestures |
