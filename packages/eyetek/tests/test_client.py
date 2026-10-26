@@ -6,9 +6,12 @@ import threading
 
 import pytest
 
+from fastapi import FastAPI
+
 from eyetek.api.app import create_app
 from eyetek.api.security import SecurityConfig
 from eyetek.api.uvicorn import threaded_web_server
+from eyetek.common import BadInput
 from eyetek_client import (
     AsyncEyetek,
     BadRequest,
@@ -26,6 +29,16 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def test_web_server_reports_a_taken_port():
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        with pytest.raises(BadInput, match=f"port {port}"):
+            with threaded_web_server(f"127.0.0.1:{port}", app=FastAPI()):
+                pass
 
 
 @pytest.fixture
