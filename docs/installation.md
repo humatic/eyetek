@@ -186,6 +186,9 @@ separate setups apart. Inside:
 
 Recordings include webcam video. See [Your data](user-guide.md#your-data).
 
+Apps that use Eyetek work with this data through its API, not these
+files: see [Settings and data](integration.md#settings-and-data).
+
 To move your data to another folder or computer, copy the whole folder,
 including `.instance-id`. Without it, cameras get new IDs, and calibrations
 and gesture models wouldn't find their camera.

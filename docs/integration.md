@@ -10,6 +10,7 @@ serve`); apps talk to it over HTTP, WebSocket or ZeroMQ, from any language.
 - [Positions in pixels](#positions-in-pixels)
 - [Gesture names](#gesture-names)
 - [Python client](#python-client)
+- [Settings and data](#settings-and-data)
 - [Python client reference](#python-client-reference)
 - [WebSocket](#websocket)
 - [ZeroMQ](#zeromq)
@@ -247,6 +248,77 @@ changing the saved settings. Errors raise `EyetekError` subclasses:
 `BadRequest`, `Unauthorized`, `NotFound`, and `Busy` (e.g. while a
 calibration runs).
 
+The same client for asyncio is `AsyncEyetek`:
+
+```python
+import asyncio
+from eyetek_client import AsyncEyetek
+
+
+async def main():
+    async with AsyncEyetek() as eyetek:
+        async for event in eyetek.events(["gesture"]):
+            print(event.gesture, event.state)
+
+
+asyncio.run(main())
+```
+
+An app can also run Eyetek itself, as a child process that stops with it:
+
+```python
+from eyetek_client import serve
+
+with serve("--start") as eyetek:  # runs `eyetek serve --start`
+    for event in eyetek.events(["gesture"]):
+        ...
+```
+
+
+## Settings and data
+
+Eyetek keeps the user's calibrations, gesture models, recordings and
+settings in its [data folder](installation.md#where-eyetek-keeps-your-data),
+and its web app is where the user manages them. Apps use them through the
+API, and keep only their own choices.
+
+- [Who keeps what](#who-keeps-what)
+- [Settings of your own](#settings-of-your-own)
+- [Example: a setup per user](#example-a-setup-per-user)
+
+### Who keeps what
+
+| Data | Kept by | How apps use it |
+|---|---|---|
+| Calibrations and gesture models | Eyetek | By ID (`ModelInfo.id`), through the API |
+| Recordings | Eyetek | By the path or ID the API returns |
+| Settings (`settings.json`) | Eyetek, changed in its web app | Read with `settings()`; run with them, or with [overrides](#settings-of-your-own) |
+| Which model, mode or gestures your app wants, per user or otherwise | Your app | Passed as overrides when it starts tracking |
+
+A few rules follow from that:
+
+- **Refer to models by ID; don't read or copy their files.** A model
+  belongs to a camera by its [camera UID](glossary.md), which depends on
+  the Eyetek installation, and Eyetek lists, labels and deletes models in
+  its own folders only. A copy elsewhere is invisible to Eyetek and its
+  web app, and goes out of date as soon as the user calibrates again.
+- **Store only what you mean to change.** Whatever your app doesn't
+  override follows the user's saved settings, so a new calibration or a
+  setting changed in the web app reaches your app too.
+- **Make models where Eyetek keeps them.** Your app can calibrate with
+  its own screens ([custom calibration screens](#custom-calibration-screens)):
+  the new model lands in Eyetek's data folder, and with `"activate":
+  false` it doesn't replace the user's active model, so your app can keep
+  its ID as its own choice. A `label` names it in the web app.
+- **Expect models to go away.** The user can delete a model in the web
+  app. If an override names a model that no longer exists, Eyetek uses the
+  camera's active model instead (and logs it); `pipeline.model_id` and
+  `pipeline.gesture_model_ids` in the status say what actually runs.
+- **Copy data only on purpose,** for example to export a setup for
+  another computer. To move everything, copy the whole data folder,
+  including `.instance-id`; otherwise cameras get new UIDs, and models no
+  longer find their camera.
+
 ### Settings of your own
 
 An app with settings of its own, such as a choice of mode or calibration
@@ -281,31 +353,41 @@ eyetek.start(
   The web app shows a notice naming the client, marks the settings it
   overrides, and offers the user to switch back to their own.
 
-The same client for asyncio is `AsyncEyetek`:
+### Example: a setup per user
+
+An app that serves several users keeps each one's choices in its own
+storage, in the shape overrides take, and starts tracking with them:
 
 ```python
-import asyncio
-from eyetek_client import AsyncEyetek
+import json
+from pathlib import Path
 
+from eyetek_client import Eyetek
 
-async def main():
-    async with AsyncEyetek() as eyetek:
-        async for event in eyetek.events(["gesture"]):
-            print(event.gesture, event.state)
+SETUPS = Path("setups.json")  # your app's file, not Eyetek's
 
+with Eyetek() as eyetek:
+    setups = json.loads(SETUPS.read_text()) if SETUPS.exists() else {}
 
-asyncio.run(main())
+    # Setting up Alex: head only, with the newest calibration of this
+    # camera. Everything else follows Eyetek's saved settings.
+    camera = eyetek.cameras()[0]
+    tracking = {"mode": "head"}
+    calibrations = eyetek.models("tracking", camera.camera_uid)  # oldest first
+    if calibrations:
+        tracking["calibrations"] = {camera.camera_uid: calibrations[-1].id}
+    setups["alex"] = {"tracking": tracking}
+    SETUPS.write_text(json.dumps(setups, indent=2))
+
+    # Later: track for Alex
+    eyetek.start(overrides=setups["alex"], client="Keyboard (Alex)")
+    pipeline = eyetek.wait_until_running()
+    print("Calibration in use:", pipeline.model_id)
 ```
 
-An app can also run Eyetek itself, as a child process that stops with it:
-
-```python
-from eyetek_client import serve
-
-with serve("--start") as eyetek:  # runs `eyetek serve --start`
-    for event in eyetek.events(["gesture"]):
-        ...
-```
+When Alex is done, `eyetek.stop()` stops tracking, or
+`eyetek.start(overrides=None, client=None)` hands it back to the saved
+settings.
 
 
 ## Python client reference

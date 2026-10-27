@@ -44,7 +44,8 @@ built on it turn those into actions. New here? Start with the
 ## Building on Eyetek
 
 - [Integration](integration.md): events, gesture names, converting
-  positions to pixels, the Python client and its reference, WebSocket,
+  positions to pixels, the Python client, settings and data (what Eyetek
+  keeps, and what apps keep), the client reference, WebSocket,
   ZeroMQ, the HTTP API, recording, and remote access.
 
 <!-- Add here: a tutorial, examples, recipes. -->
