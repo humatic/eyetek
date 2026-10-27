@@ -1,6 +1,6 @@
 // Page frame: header with the navigation and the server's connection state.
 
-import { Hand, LayoutDashboard, Server, Crosshair } from "lucide-react"
+import { Crosshair, Hand, LayoutDashboard, Server, Video } from "lucide-react"
 import type { ReactNode } from "react"
 import { NavLink } from "react-router"
 
@@ -12,6 +12,7 @@ const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/tracking", label: "Tracking", icon: Crosshair },
   { to: "/gestures", label: "Gestures", icon: Hand },
+  { to: "/monitor", label: "Monitor", icon: Video },
   { to: "/system", label: "System", icon: Server },
 ]
 
@@ -43,8 +44,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Logo className="size-8" />
             Eyetek
           </NavLink>
-          {/* Phones: a row of four tabs under the logo, icon above label */}
-          <nav aria-label="Main" className="order-last grid w-full grid-cols-4 gap-1 sm:order-none sm:flex sm:w-auto">
+          {/* Phones: a row of tabs under the logo, icon above label */}
+          <nav aria-label="Main" className="order-last grid w-full grid-cols-5 gap-1 sm:order-none sm:flex sm:w-auto">
             {NAV.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}

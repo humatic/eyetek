@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/common"
 import { GestureCalibratePage } from "@/pages/GestureCalibrate"
 import { GesturesPage } from "@/pages/Gestures"
 import { GestureTestPage } from "@/pages/GestureTest"
+import { MonitorPage } from "@/pages/Monitor"
 import { OverviewPage } from "@/pages/Overview"
 import { SystemPage } from "@/pages/System"
 import { TrackingPage } from "@/pages/Tracking"
@@ -33,6 +34,7 @@ export function App() {
                 <Route path="/gestures" element={<GesturesPage />} />
                 <Route path="/gestures/calibrate/:name" element={<GestureCalibratePage />} />
                 <Route path="/gestures/test" element={<GestureTestPage />} />
+                <Route path="/monitor" element={<MonitorPage />} />
                 <Route path="/system" element={<SystemPage />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>

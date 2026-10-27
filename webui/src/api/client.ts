@@ -19,6 +19,7 @@ export type ModelInfo = Schemas["ModelInfo"]
 export type JobInfo = Schemas["JobInfo"]
 export type CameraGestures = Schemas["CameraGestures"]
 export type GestureRecording = Schemas["GestureRecording"]
+export type RecordingInfo = Schemas["RecordingInfo"]
 export type Meta = Schemas["Meta"]
 export type GestureMeta = Schemas["GestureMeta"]
 export type Info = Schemas["Info"]
@@ -118,6 +119,10 @@ export const api = {
     unwrap<JobInfo>(
       client.POST("/api/v1/gestures/{camera_uid}/train", { params: { path: { camera_uid: cameraUid } } }),
     ),
+
+  startRecording: (body: Schemas["StartRecording"]) =>
+    unwrap<RecordingInfo>(client.POST("/api/v1/recording", { body })),
+  stopRecording: () => unwrap<RecordingInfo | null>(client.POST("/api/v1/recording/stop")),
 
   cancelJob: (id: string) =>
     unwrap<JobInfo>(client.DELETE("/api/v1/jobs/{job_id}", { params: { path: { job_id: id } } })),
