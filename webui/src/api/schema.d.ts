@@ -711,6 +711,11 @@ export interface components {
             tracking?: components["schemas"]["TrackingConfig"];
             gestures?: components["schemas"]["GestureConfig"];
             /**
+             * Extra Cameras
+             * @description More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
+             */
+            extra_cameras?: string[];
+            /**
              * Face
              * @description Run face landmarking.
              * @default true
@@ -846,6 +851,11 @@ export interface components {
             autostart: boolean;
             tracking: components["schemas"]["TrackingSettings"];
             gestures: components["schemas"]["GestureSettings"];
+            /**
+             * Extra Cameras
+             * @description More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
+             */
+            extra_cameras: string[];
         };
         /** StartRecording */
         StartRecording: {
@@ -862,6 +872,11 @@ export interface components {
             extra?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Plugins
+             * @description Recorder plugin classes, as import paths, that add data to the recording. Default: the pipeline's plugins.
+             */
+            plugins?: string[] | null;
         };
         /** TrackModeMeta */
         TrackModeMeta: {

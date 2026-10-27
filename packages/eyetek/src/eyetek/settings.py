@@ -74,6 +74,12 @@ class Settings(StrictModel):
     )
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)
+    extra_cameras: list[str] = Field(
+        default_factory=list,
+        description="More cameras to stream while tracking runs, e.g. to "
+        "watch or record them: UIDs, names, device paths, or indexes. They "
+        "don't affect tracking or gestures.",
+    )
 
     def pipeline_config(self):
         """The pipeline these settings describe."""
@@ -88,6 +94,7 @@ class Settings(StrictModel):
                 camera=self.gestures.camera,
                 gestures=list(self.gestures.gestures),
             ),
+            extra_cameras=list(self.extra_cameras),
         )
 
 

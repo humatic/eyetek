@@ -87,7 +87,7 @@ class FakeEngine:
         self.calls.append(("stop",))
         return self.status()
 
-    def start_recording(self, kind="record", extra=None):
+    def start_recording(self, kind="record", extra=None, plugins=None):
         if ("record", "record", None) in self.calls:
             raise EngineError("Already recording")
         self.calls.append(("record", kind, extra))

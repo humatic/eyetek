@@ -135,8 +135,8 @@ class Eyetek:
     def recording(self):
         return self._send(Requests.recording())
 
-    def start_recording(self, kind="record", extra=None):
-        return self._send(Requests.start_recording(kind, extra))
+    def start_recording(self, kind="record", extra=None, plugins=None):
+        return self._send(Requests.start_recording(kind, extra, plugins))
 
     def stop_recording(self):
         return self._send(Requests.stop_recording())

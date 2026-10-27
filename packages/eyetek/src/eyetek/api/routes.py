@@ -17,6 +17,7 @@ from ..engine import (
     RecordingInfo,
 )
 from ..jobs import JobInfo
+from ..plugin import validate_plugins
 from ..registry import ModelInfo, ModelKind
 from ..screen import describe_screen
 from ..settings import Settings
@@ -131,7 +132,14 @@ def start_recording(
     engine: EngineDep, req: StartRecording | None = None
 ) -> RecordingInfo:
     req = req or StartRecording()
-    return engine.start_recording(kind=req.kind, extra=req.extra)
+    if req.plugins:
+        try:
+            validate_plugins(req.plugins)
+        except (ImportError, TypeError) as e:
+            raise HTTPException(400, f"Invalid plugins: {e}")
+    return engine.start_recording(
+        kind=req.kind, extra=req.extra, plugins=req.plugins
+    )
 
 
 @router.post("/recording/stop")

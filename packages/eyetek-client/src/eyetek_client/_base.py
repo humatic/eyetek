@@ -194,8 +194,8 @@ class Requests:
         return Request("GET", "/recording", m.RecordingInfo | None)
 
     @staticmethod
-    def start_recording(kind="record", extra=None):
-        body = m.StartRecording(kind=kind, extra=extra)
+    def start_recording(kind="record", extra=None, plugins=None):
+        body = m.StartRecording(kind=kind, extra=extra, plugins=plugins)
         return Request("POST", "/recording", m.RecordingInfo, body=body)
 
     @staticmethod

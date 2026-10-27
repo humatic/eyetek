@@ -124,8 +124,8 @@ class AsyncEyetek:
     async def recording(self):
         return await self._send(Requests.recording())
 
-    async def start_recording(self, kind="record", extra=None):
-        return await self._send(Requests.start_recording(kind, extra))
+    async def start_recording(self, kind="record", extra=None, plugins=None):
+        return await self._send(Requests.start_recording(kind, extra, plugins))
 
     async def stop_recording(self):
         return await self._send(Requests.stop_recording())

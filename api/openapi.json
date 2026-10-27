@@ -1655,6 +1655,14 @@
           "gestures": {
             "$ref": "#/components/schemas/GestureConfig"
           },
+          "extra_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extra Cameras",
+            "description": "More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures."
+          },
           "face": {
             "type": "boolean",
             "title": "Face",
@@ -1961,6 +1969,14 @@
           },
           "gestures": {
             "$ref": "#/components/schemas/GestureSettings"
+          },
+          "extra_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extra Cameras",
+            "description": "More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures."
           }
         },
         "additionalProperties": false,
@@ -1969,7 +1985,8 @@
           "version",
           "autostart",
           "tracking",
-          "gestures"
+          "gestures",
+          "extra_cameras"
         ],
         "title": "Settings"
       },
@@ -1997,6 +2014,21 @@
             ],
             "title": "Extra",
             "description": "Context saved with the recording (JSON object)."
+          },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins",
+            "description": "Recorder plugin classes, as import paths, that add data to the recording. Default: the pipeline's plugins."
           }
         },
         "additionalProperties": false,

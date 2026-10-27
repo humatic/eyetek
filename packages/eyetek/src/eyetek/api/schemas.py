@@ -75,6 +75,11 @@ class StartRecording(StrictModel):
         default=None,
         description="Context saved with the recording (JSON object).",
     )
+    plugins: list[str] | None = Field(
+        default=None,
+        description="Recorder plugin classes, as import paths, that add "
+        "data to the recording. Default: the pipeline's plugins.",
+    )
 
 
 class ModelUpdate(StrictModel):

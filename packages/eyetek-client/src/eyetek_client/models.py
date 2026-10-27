@@ -253,6 +253,10 @@ class StartRecording(BaseModel):
     """
     Context saved with the recording (JSON object).
     """
+    plugins: Annotated[list[str] | None, Field(title="Plugins")] = None
+    """
+    Recorder plugin classes, as import paths, that add data to the recording. Default: the pipeline's plugins.
+    """
 
 
 class TrackModeMeta(BaseModel):
@@ -515,6 +519,12 @@ class PipelineConfig(BaseModel):
     """
     tracking: TrackingConfig | None = None
     gestures: GestureConfig | None = None
+    extra_cameras: Annotated[
+        list[str] | None, Field(title="Extra Cameras")
+    ] = None
+    """
+    More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
+    """
     face: Annotated[bool, Field(title="Face")] = True
     """
     Run face landmarking.
@@ -567,6 +577,10 @@ class Settings(BaseModel):
     """
     tracking: TrackingSettings
     gestures: GestureSettings
+    extra_cameras: Annotated[list[str], Field(title="Extra Cameras")]
+    """
+    More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
+    """
 
 
 class RawPositionEvent(BaseModel):

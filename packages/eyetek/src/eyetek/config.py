@@ -99,6 +99,12 @@ class PipelineConfig(StrictModel):
     )
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)
     gestures: GestureConfig = Field(default_factory=GestureConfig)
+    extra_cameras: list[str] = Field(
+        default_factory=list,
+        description="More cameras to stream while tracking runs, e.g. to "
+        "watch or record them: UIDs, names, device paths, or indexes. They "
+        "don't affect tracking or gestures.",
+    )
     face: bool = Field(default=True, description="Run face landmarking.")
     pose: bool = Field(default=True, description="Run pose landmarking.")
     broadcast_video: bool = Field(

@@ -54,6 +54,7 @@ def test_settings_describe_a_pipeline():
         dict(
             tracking=dict(camera="Cam", mode="eyes", smoothing=0),
             gestures=dict(enabled=True, gestures=["SMILE"]),
+            extra_cameras=["Side cam"],
         )
     )
     config = settings.pipeline_config()
@@ -61,6 +62,7 @@ def test_settings_describe_a_pipeline():
     assert config.tracking.mode == "eyes"
     assert config.tracking.smoothing == 0
     assert config.gestures.enabled and config.gestures.gestures == ["SMILE"]
+    assert config.extra_cameras == ["Side cam"]
 
 
 def test_store_defaults_and_persistence(tmp_path):
