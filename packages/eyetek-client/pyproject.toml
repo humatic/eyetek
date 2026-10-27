@@ -1,6 +1,6 @@
 [project]
 name = "eyetek-client"
-description = "Lightweight Python client for the Eyetek server's API."
+description = "Python client for Eyetek, the webcam eye, head and gesture tracking engine."
 readme = "README.md"
 authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
 license = "Apache-2.0"
@@ -8,6 +8,14 @@ license-files = ["LICENSE", "NOTICE"]
 # Broader than the server: clients run inside other applications
 requires-python = ">=3.10"
 dynamic = ["version"]
+keywords = [
+    "eye tracking",
+    "gaze tracking",
+    "gesture recognition",
+    "hands-free",
+    "assistive technology",
+    "client",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
