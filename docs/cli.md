@@ -169,6 +169,10 @@ eyetek evaluate-gestures 93adc8 --plot evaluation.png
 
 ## Environment variables
 
+These change where and how Eyetek runs. Set them before a command, e.g.
+`EYETEK_HOME=~/eyetek-test eyetek serve`. On Windows, see [how to set
+them in PowerShell](installation.md#on-windows).
+
 | Variable | Effect |
 |---|---|
 | `EYETEK_HOME` | Data folder (default: see [Installation](installation.md#where-eyetek-keeps-your-data)) |

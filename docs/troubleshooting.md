@@ -12,6 +12,7 @@ serve -v`, which logs in detail to the terminal.
 - [Performance](#performance)
 - [Apps and the API](#apps-and-the-api)
 - [Starting over](#starting-over)
+- [Getting help](#getting-help)
 
 
 ## Starting Eyetek
@@ -24,6 +25,8 @@ purpose (e.g. for testing), give it its own ports and data folder:
 ```bash
 EYETEK_PORT_BASE=25570 EYETEK_HOME=~/eyetek-test eyetek serve --port 8081
 ```
+
+(On Windows, set the variables [in PowerShell](installation.md#on-windows).)
 
 **"Can't serve on port 8080: is another program using it?"**: another
 program uses port 8080. Choose another port with `eyetek serve --port 8081`
@@ -48,9 +51,14 @@ Other changes wait until it ends; finish or cancel it there. Closing that
 tab cancels it too.
 
 **A placeholder page ("Eyetek is running") instead of the web app**: this
-copy of Eyetek was built without its web app, e.g. a source checkout
-without `just webui-build`. See [Install from
+copy of Eyetek was built without its web app, such as a source install
+that skipped `npm --prefix webui run build`. See [Install from
 source](installation.md#install-from-source).
+
+**Calibration waits for the screen to be filled**: with **Fullscreen** on,
+targets wait until the page fills the screen. If the browser doesn't switch
+to fullscreen by itself, the page says how; in most browsers on Windows and
+Linux, press F11. Or turn **Fullscreen** off.
 
 
 ## Cameras
@@ -60,8 +68,9 @@ another app. Then:
 
 - **Linux**: your user needs access to `/dev/video*`, usually by being in
   the `video` group.
-- **macOS**: allow camera access for the terminal app you start Eyetek from
-  (System Settings → Privacy & Security → Camera).
+- **macOS**: allow camera access for the app that starts Eyetek, usually
+  your terminal app, such as Terminal or iTerm (System Settings → Privacy &
+  Security → Camera). This applies however Eyetek was installed.
 - **Windows**: allow desktop apps to use the camera (Settings → Privacy &
   security → Camera).
 
@@ -92,16 +101,26 @@ behind you.
 sensitivity**, and keep your face in view and your head still while
 looking at each target.
 
-**The cursor is offset from where you look**: calibrate again, sitting as
-you will when using Eyetek. A calibration only fits the seat, camera
+**The position is offset from where you look**: calibrate again, sitting
+as you will when using Eyetek. A calibration only fits the seat, camera
 position and screen it was made with. Without a calibration (*None (base
 model)* on the overview), tracking is much less accurate.
 
-**The cursor jitters**: raise **Steadiness**, or use the **Head + Eyes**
+**Positions are scaled wrong in your app** (too small or too large, more so
+far from the top-left corner): your app may convert centimeters to pixels
+with a different density than Eyetek. See [Positions in
+pixels](integration.md#positions-in-pixels). On a high-density screen,
+installing the [demo extra](installation.md#the-demo-extra) lets Eyetek
+measure the screen.
+
+**The position jitters**: raise **Steadiness**, or use the **Head + Eyes**
 mode. Eye-only tracking is the jitteriest.
 
-**The cursor lags**: lower **Steadiness**, and see
+**The position lags**: lower **Steadiness**, and see
 [Performance](#performance).
+
+**Tracking freezes on a Raspberry Pi**: see [If tracking
+freezes](raspberry-pi.md#if-tracking-freezes).
 
 **Glasses**: reflections on the lenses can make eye tracking less
 reliable. Avoid lights reflecting in them, or rely more on the head with
@@ -142,8 +161,10 @@ it uses (*Model device*):
 - **"CUDA requested but not available"**: `EYETEK_DEVICE=cuda` is set, but
   PyTorch can't use the GPU. Unset it to let Eyetek choose.
 
-On a slower computer, close other demanding apps, and if you don't use
-gestures, turn off **Detect gestures**.
+**High CPU use, or a loud fan**: tracking runs models on every video
+frame, which keeps the processor busy, most of all without an NVIDIA GPU.
+Close other demanding apps. If you don't use gestures, turn off **Detect
+gestures**. Stop tracking when you don't need it.
 
 
 ## Apps and the API
@@ -160,8 +181,15 @@ access](integration.md#security-and-remote-access).
 **HTTP 409** (`Busy`): a calibration is running, and changes wait until it
 ends.
 
-**No position events**: tracking isn't running; start it (e.g.
-`eyetek.start()`), and check that the camera sees a face.
+**The web app works, but your app gets no events**: check that:
+
+- Tracking runs. Start it (e.g. with `eyetek.start()`), and check that the
+  camera sees a face: without one, there are no position events.
+- Your app asks for the right event types. For example,
+  `events(["gesture"])` only gets gesture events.
+- Your app isn't a web page served from elsewhere: those can't connect
+  (see [Browser apps](integration.md#browser-apps)).
+- Your app sends the token, if Eyetek runs with `--public`.
 
 
 ## Starting over
@@ -170,3 +198,15 @@ To reset Eyetek's settings, stop it and delete `settings.json` from its
 data folder. Deleting the whole data folder also removes all calibrations,
 gesture models and recordings. See [where it
 is](installation.md#where-eyetek-keeps-your-data).
+
+
+## Getting help
+
+If none of this helps, [open an issue on
+GitHub](https://github.com/humatic/eyetek/issues), or write to
+[hello@humaticlabs.com](mailto:hello@humaticlabs.com). Please include:
+
+- The output of `eyetek doctor`.
+- The log of `eyetek serve -v`, from start until the problem.
+- Your operating system, and your camera's model.
+- What you did, what you expected, and what happened instead.
