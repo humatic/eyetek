@@ -196,6 +196,18 @@ portable:
 - Keep images in `docs/images/`.
 - Stick to standard Markdown, tables, and Mermaid diagrams; avoid
   GitHub-only syntax such as `> [!NOTE]`.
+- Indent content nested in a list item (code blocks, sub-lists) by four
+  spaces, which every Markdown renderer understands.
+
+To keep the docs easy to extend:
+
+- [Status and roadmap](status.md) is the one place that says what works on
+  which platform. Other pages link to it rather than repeating it.
+- Notable changes go into the
+  [changelog](https://github.com/humatic/eyetek/blob/main/CHANGELOG.md),
+  under *Unreleased*.
+- Where content is still to come, leave an HTML comment
+  (`<!-- Add here: ... -->`), not visible "to do" text.
 
 Some screenshots are still placeholders, listed in
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
