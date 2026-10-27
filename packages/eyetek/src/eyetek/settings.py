@@ -98,6 +98,30 @@ class Settings(StrictModel):
         )
 
 
+class SettingsOverrides(StrictModel):
+    """
+    The parts of the settings that overrides may change: a partial
+    settings object, as PATCH /settings takes.
+    """
+
+    tracking: dict | None = None
+    gestures: dict | None = None
+
+
+def apply_overrides(settings, overrides):
+    """
+    The settings with `overrides` (a partial settings dict) merged in, for
+    one run of the pipeline; the saved settings don't change. Raises
+    ValidationError if the overrides are invalid.
+    """
+    if not overrides:
+        return settings.model_copy(deep=True)
+    patch = SettingsOverrides.model_validate(overrides)
+    patch = patch.model_dump(exclude_unset=True, exclude_none=True)
+    data = _merge(settings.model_dump(mode="json"), patch)
+    return Settings.model_validate(data)
+
+
 def _merge(base, patch):
     """
     Recursively merge a patch dict into a base dict. In mappings of model ids

@@ -135,6 +135,22 @@ def test_tracking_calibration(setup, video_camera):
     assert os.path.isfile(os.path.join(calib_dir, record, "targets.npz"))
 
 
+def test_calibration_can_leave_the_active_model_alone(setup, video_camera):
+    engine, client = setup
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start", activate=False, label="Desk"))
+        receive_until(ws, "state")  # acquiring
+        receive_until(ws, "state")  # ready
+        ws.send_json(dict(type="reset", target=0))
+        for i in range(10):
+            ws.send_json(target(i))
+        ws.send_json(dict(type="finish"))
+        calibration = receive_until(ws, "saved")[-1]["calibration"]
+    assert calibration["label"] == "Desk"
+    assert engine.settings.get().tracking.calibrations == {}
+
+
 def test_gesture_calibration(setup, video_camera):
     engine, client = setup
     uid = video_camera.camera_uid
@@ -222,6 +238,20 @@ def test_gesture_recordings_can_be_trained_later(setup, video_camera):
     assert engine.settings.get().gestures.models == {uid: job.result["id"]}
 
 
+def test_later_training_options(setup, video_camera):
+    engine, client = setup
+    uid = video_camera.camera_uid
+    record_gesture(client, "SMILE", train=False)
+    r = client.post(
+        f"/api/v1/gestures/{uid}/train",
+        json=dict(activate=False, label="Evening"),
+    )
+    job = engine.jobs.wait(r.json()["id"], timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["label"] == "Evening"
+    assert engine.settings.get().gestures.models == {}
+
+
 def test_training_without_recordings_is_refused(setup):
     engine, client = setup
     r = client.post("/api/v1/gestures/nope/train")
@@ -253,6 +283,8 @@ def test_cancel_discards_everything(setup):
         (dict(type="start", settings=dict(dwell_preset="x")), "dwell_preset"),
         (dict(type="start", settings=dict(repeat=99)), "repeat"),
         (dict(type="start", camera="Nope"), "not connected"),
+        (dict(type="start", activate="no"), '"activate"'),
+        (dict(type="start", label=3), '"label"'),
     ],
 )
 def test_invalid_tracking_start(setup, start, error):

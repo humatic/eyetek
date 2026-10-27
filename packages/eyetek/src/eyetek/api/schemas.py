@@ -82,6 +82,36 @@ class StartRecording(StrictModel):
     )
 
 
+class StartPipeline(StrictModel):
+    """
+    Starting the pipeline from the settings. A field left out keeps the
+    running pipeline's (null clears it); stopping clears both.
+    """
+
+    overrides: dict | None = Field(
+        default=None,
+        description="A partial settings object (its tracking and gestures "
+        "parts), merged into the saved settings for this run only. In the "
+        "calibrations and models maps, null drops the saved choice for a "
+        "camera, so it uses its newest model.",
+    )
+    client: str | None = Field(
+        default=None,
+        description="Who is starting the pipeline (e.g. an app and its "
+        "user), shown in the status.",
+    )
+
+
+class TrainGestures(StrictModel):
+    activate: bool = Field(
+        default=True,
+        description="Make the new model the camera's active one.",
+    )
+    label: str | None = Field(
+        default=None, description="A label for the new model."
+    )
+
+
 class ModelUpdate(StrictModel):
     label: str | None = None
 

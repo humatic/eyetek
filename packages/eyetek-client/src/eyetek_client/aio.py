@@ -15,6 +15,7 @@ from ._base import (
     Connection,
     EyetekError,
     Requests,
+    UNSET,
     error_for,
     ingest_message,
     parse_event,
@@ -99,8 +100,8 @@ class AsyncEyetek:
     async def apply(self, config=None):
         return await self._send(Requests.apply(config))
 
-    async def start(self):
-        return await self._send(Requests.start())
+    async def start(self, overrides=UNSET, client=UNSET):
+        return await self._send(Requests.start(overrides, client))
 
     async def stop(self):
         return await self._send(Requests.stop())
@@ -153,9 +154,11 @@ class AsyncEyetek:
         """A camera's gesture model, and the recordings training uses."""
         return await self._send(Requests.camera_gestures(camera_uid))
 
-    async def train_gestures(self, camera_uid):
+    async def train_gestures(self, camera_uid, activate=True, label=None):
         """Retrain a camera's gesture model on its newest recordings."""
-        return await self._send(Requests.train_gestures(camera_uid))
+        return await self._send(
+            Requests.train_gestures(camera_uid, activate, label)
+        )
 
     # --- Jobs ---------------------------------------------------------------
 

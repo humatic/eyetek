@@ -19,6 +19,10 @@ URL_ENV_VAR = "EYETEK_URL"
 TOKEN_ENV_VAR = "EYETEK_TOKEN"
 API_PREFIX = "/api/v1"
 
+# Default of optional arguments that a request leaves out when not given
+# (for start: keep the running pipeline's overrides and client)
+UNSET = object()
+
 
 # --- Errors ----------------------------------------------------------------
 
@@ -182,8 +186,11 @@ class Requests:
         return Request("PUT", "/pipeline", m.EngineStatus, body=config)
 
     @staticmethod
-    def start():
-        return Request("POST", "/pipeline/start", m.EngineStatus)
+    def start(overrides=UNSET, client=UNSET):
+        options = dict(overrides=overrides, client=client)
+        options = {k: v for k, v in options.items() if v is not UNSET}
+        body = m.StartPipeline(**options) if options else None
+        return Request("POST", "/pipeline/start", m.EngineStatus, body=body)
 
     @staticmethod
     def stop():
@@ -235,8 +242,11 @@ class Requests:
         return Request("GET", f"/gestures/{camera_uid}", m.CameraGestures)
 
     @staticmethod
-    def train_gestures(camera_uid):
-        return Request("POST", f"/gestures/{camera_uid}/train", m.JobInfo)
+    def train_gestures(camera_uid, activate=True, label=None):
+        body = m.TrainGestures(activate=activate, label=label)
+        return Request(
+            "POST", f"/gestures/{camera_uid}/train", m.JobInfo, body=body
+        )
 
     @staticmethod
     def jobs():

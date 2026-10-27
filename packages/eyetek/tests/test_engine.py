@@ -5,11 +5,15 @@ a private block of ports.
 
 import json
 import os
+import shutil
 import time
 
 import pytest
 
+from pydantic import ValidationError
+
 from eyetek import engine as engine_module
+from eyetek.assets import get_base_model_path
 from eyetek.common import ZmqManager
 from eyetek.config import PipelineConfig
 from eyetek.engine import EngineBusy, EngineError
@@ -139,6 +143,70 @@ def test_release_restores_previous_pipeline(make_engine, video_camera):
     assert engine.status().pipeline.config.tracking.mode == "head"
 
 
+def test_overrides_last_while_the_pipeline_runs(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    # A calibration made for another camera: only a pin makes this one use it
+    path = os.path.join(
+        engine.registry.model_dir("tracking"), "model_1_0100.pt"
+    )
+    shutil.copyfile(get_base_model_path(), path)
+    engine.registry.register("tracking", path, camera_uid="other")
+    engine.settings.update(dict(tracking=dict(mode="eyes")))
+    saved = engine.settings.get()
+
+    overrides = dict(
+        tracking=dict(mode="head", calibrations={uid: "model_1_0100.pt"})
+    )
+    pipeline = engine.start_pipeline(overrides, "Test app").pipeline
+    assert pipeline.config.tracking.mode == "head"
+    assert pipeline.model_id == "model_1_0100.pt"
+    assert pipeline.overrides == overrides
+    assert pipeline.client == "Test app"
+    assert engine.settings.get() == saved  # nothing saved
+
+    # Starting again (e.g. after a settings change) keeps them
+    engine.settings.update(dict(tracking=dict(smoothing=1.0)))
+    pipeline = engine.start_pipeline().pipeline
+    assert pipeline.config.tracking.smoothing == 1.0
+    assert pipeline.config.tracking.mode == "head"
+    assert pipeline.client == "Test app"
+
+    # A session's pipeline runs without them, and they come back after it
+    claim = engine.claim("a calibration")
+    engine.apply(PipelineConfig(tracking=dict(model="base")), claim=claim)
+    assert engine.status().pipeline.overrides is None
+    engine.release(claim)
+    pipeline = engine.status().pipeline
+    assert pipeline.overrides == overrides
+    assert pipeline.client == "Test app"
+    assert pipeline.model_id == "model_1_0100.pt"
+
+    # None clears them: the saved settings again
+    pipeline = engine.start_pipeline(None, None).pipeline
+    assert pipeline.overrides is None and pipeline.client is None
+    assert pipeline.config.tracking.mode == "eyes"
+    assert pipeline.model_id == "base"
+
+    # So do describing a pipeline, and stopping
+    engine.start_pipeline(overrides, "Test app")
+    pipeline = engine.apply(PipelineConfig()).pipeline
+    assert pipeline.overrides is None and pipeline.client is None
+    engine.start_pipeline(overrides, "Test app")
+    pipeline = engine.stop_pipeline().pipeline
+    assert pipeline.overrides is None and pipeline.client is None
+
+
+def test_invalid_overrides_change_nothing(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    with pytest.raises(ValidationError):
+        engine.start_pipeline(dict(tracking=dict(mode="feet")))
+    with pytest.raises(ValidationError):
+        engine.start_pipeline(dict(autostart=True))
+    pipeline = engine.status().pipeline
+    assert pipeline.state == "stopped" and pipeline.overrides is None
+
+
 def test_status_events_reach_the_bus(make_engine, video_camera):
     engine = make_engine([video_camera])
     with ZmqManager() as zmq_mgr:
@@ -198,6 +266,28 @@ def test_finetune_registers_and_activates(
     # The next pipeline uses the new calibration
     status = engine.apply(PipelineConfig())
     assert status.pipeline.model_id == job.result["id"]
+
+
+def test_training_can_leave_the_active_model_alone(
+    make_engine, video_camera, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(engine_module, "finetune_tracking", fake_finetune)
+    monkeypatch.setattr(engine_module, "train_gestures", fake_train_gestures)
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    job = engine.finetune(
+        str(tmp_path / "record_1"), uid, 2.5, activate=False, label="Desk"
+    )
+    job = engine.jobs.wait(job.id, timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["label"] == "Desk"
+    job = engine.train_gestures(uid, activate=False, label="Evening")
+    job = engine.jobs.wait(job.id, timeout=60)
+    assert job.state == "succeeded", job.error
+    assert job.result["label"] == "Evening"
+    settings = engine.settings.get()
+    assert settings.tracking.calibrations == {}
+    assert settings.gestures.models == {}
 
 
 def slow_train_gestures(progress, **kwargs):

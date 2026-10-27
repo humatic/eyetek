@@ -23,7 +23,7 @@ from eyetek.events import bus_to_event
 from eyetek.messages import DiscreteGesture, FilteredPosition, StreamSample
 from eyetek.pipeline import PipelineError
 from eyetek.registry import ModelRegistry
-from eyetek.settings import SettingsStore
+from eyetek.settings import SettingsStore, apply_overrides
 
 
 # The test client ignores base_url for WebSockets
@@ -79,8 +79,9 @@ class FakeEngine:
         self.calls.append(("apply", config))
         return self.status()
 
-    def start_pipeline(self):
-        self.calls.append(("start",))
+    def start_pipeline(self, **options):
+        apply_overrides(self.settings.get(), options.get("overrides"))
+        self.calls.append(("start", options))
         return self.status()
 
     def stop_pipeline(self):
@@ -153,6 +154,29 @@ def test_pipeline(client, engine):
     assert client.post("/api/v1/pipeline/start").status_code == 200
     assert client.post("/api/v1/pipeline/stop").status_code == 200
     assert [c[0] for c in engine.calls] == ["apply", "start", "stop"]
+
+
+def test_pipeline_start_options(client, engine):
+    start = "/api/v1/pipeline/start"
+    overrides = dict(tracking=dict(mode="head"))
+    r = client.post(start, json=dict(overrides=overrides, client="Test app"))
+    assert r.status_code == 200
+    assert engine.calls[-1] == (
+        "start",
+        dict(overrides=overrides, client="Test app"),
+    )
+    # Left out: kept; null: cleared
+    client.post(start, json=dict(client="Other"))
+    assert engine.calls[-1] == ("start", dict(client="Other"))
+    client.post(start, json=dict(overrides=None))
+    assert engine.calls[-1] == ("start", dict(overrides=None))
+    client.post(start)
+    assert engine.calls[-1] == ("start", {})
+
+    r = client.post(start, json=dict(overrides=dict(tracking=dict(mode="x"))))
+    assert r.status_code == 422
+    r = client.post(start, json=dict(overides={}))
+    assert r.status_code == 422  # typos are rejected
 
 
 def test_pipeline_errors(client, engine):

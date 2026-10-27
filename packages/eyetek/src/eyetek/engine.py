@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from copy import deepcopy
 from typing import Literal
 
 import zmq
@@ -47,7 +48,7 @@ from .recorder import OutputRecorder
 from .registry import ModelInfo, ModelRegistry
 from .relay import PublicEventRelay
 from .server import ServerInstance
-from .settings import SettingsStore
+from .settings import SettingsStore, apply_overrides
 
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,9 @@ RECORDER_STOP_TIMEOUT = 30
 SUPERVISE_INTERVAL = 0.5
 
 PipelineState = Literal["stopped", "starting", "running", "error"]
+
+# start_pipeline's default for overrides and client: keep the current ones
+KEEP = object()
 RecordingKind = Literal["record", "calib", "gesture"]
 
 
@@ -106,6 +110,17 @@ class PipelineStatus(ResponseModel):
     gesture_camera_uid: str | None = None
     gesture_model_ids: list[str] = Field(default_factory=list)
     gestures: list[str] = Field(default_factory=list)
+    overrides: dict | None = Field(
+        default=None,
+        description="Settings overrides the pipeline runs with, on top of "
+        "the saved settings (only what they change; same shape as the "
+        "settings). Null: the saved settings as they are.",
+    )
+    client: str | None = Field(
+        default=None,
+        description="Who started the pipeline, as they named themselves "
+        "when starting it (e.g. an app and its user).",
+    )
 
 
 class RecordingInfo(ResponseModel):
@@ -176,7 +191,10 @@ class Claim:
         self.owner = owner
         self.token = uuid.uuid4().hex
         self.since_ms = get_now_ms()
-        self.previous_config = None  # pipeline to restore on release
+        # Pipeline to restore on release, with its overrides and client
+        self.previous_config = None
+        self.previous_overrides = None
+        self.previous_client = None
 
 
 def _collect_semaphores():
@@ -227,6 +245,9 @@ class Engine(MultiprocMixin):
         self._resolved = None
         self._pipeline = PipelineStatus()
         self._restarts = []  # times of automatic restarts
+        # The running pipeline's settings overrides, and who started it
+        self._overrides = None
+        self._client = None
 
         self._recording = None
         self._claim = None
@@ -271,7 +292,7 @@ class Engine(MultiprocMixin):
         with self._lock:
             self._claim = None
             self._stop_recording()
-            self._stop_instance()
+            self._stop_pipeline()
         self.trigger_stop_event()  # stops the bus threads and supervisor
 
     def _close_event_socket(self):
@@ -302,11 +323,14 @@ class Engine(MultiprocMixin):
         if recording is not None:
             recording.info.ready = recording.ready_event.is_set()
         claim = self._claim
+        pipeline = self._pipeline.model_copy(deep=True)
+        pipeline.overrides = deepcopy(self._overrides)
+        pipeline.client = self._client
         return EngineStatus(
             version=__version__,
             time_ms=get_now_ms(),
             public=self._public,
-            pipeline=self._pipeline.model_copy(deep=True),
+            pipeline=pipeline,
             recording=recording.info.model_copy() if recording else None,
             session=(
                 SessionInfo(owner=claim.owner, since_ms=claim.since_ms)
@@ -315,6 +339,10 @@ class Engine(MultiprocMixin):
             ),
             jobs=self.jobs.running() if self.jobs else [],
         )
+
+    def effective_settings(self):
+        """The saved settings, with the running pipeline's overrides."""
+        return apply_overrides(self.settings.get(), self._overrides)
 
     def list_cameras(self):
         """Cameras the pipeline can use."""
@@ -341,6 +369,8 @@ class Engine(MultiprocMixin):
             claim = Claim(owner)
             if self._pipeline.state in ("starting", "running"):
                 claim.previous_config = self._pipeline.config
+                claim.previous_overrides = self._overrides
+                claim.previous_client = self._client
             self._claim = claim
             logger.info("Engine claimed by %s", owner)
         self._emit_status()
@@ -354,13 +384,19 @@ class Engine(MultiprocMixin):
             logger.info("Engine released by %s", claim.owner)
             if restore:
                 if claim.previous_config is not None:
+                    overrides = claim.previous_overrides
                     try:
-                        self._apply(claim.previous_config)
+                        self._apply(
+                            claim.previous_config,
+                            apply_overrides(self.settings.get(), overrides),
+                        )
                     except Exception:
                         logger.exception("Failed to restore the pipeline")
+                    else:
+                        self._overrides = overrides
+                        self._client = claim.previous_client
                 else:
-                    self._stop_instance()
-                    self._pipeline = PipelineStatus()
+                    self._stop_pipeline()
         self._emit_status()
 
     # --- Pipeline -----------------------------------------------------------
@@ -368,33 +404,64 @@ class Engine(MultiprocMixin):
     def apply(self, config, claim=None):
         """
         Run the pipeline described by `config`, (re)starting it if anything
-        differs from what is running. Returns the engine status.
+        differs from what is running. The saved settings fill in what it
+        leaves out (overrides from start_pipeline no longer apply). Returns
+        the engine status.
         """
         if not isinstance(config, PipelineConfig):
             config = PipelineConfig.model_validate(config)
         with self._lock:
             self._check_claim(claim)
-            self._apply(config)
+            self._apply(config, self.settings.get())
+            self._overrides = self._client = None
         self._emit_status()
         return self.status()
 
-    def start_pipeline(self, claim=None):
-        """Run the pipeline described by the settings."""
-        return self.apply(self.settings.get().pipeline_config(), claim)
+    def start_pipeline(self, overrides=KEEP, client=KEEP, claim=None):
+        """
+        Run the pipeline described by the settings, with `overrides` (a
+        partial settings dict) merged in for this run only: the saved
+        settings don't change. `client` names who is starting it, for the
+        status. Either one left out keeps the current one (None clears it),
+        so that starting again after a settings change keeps the overrides;
+        stopping the pipeline clears both.
+        """
+        with self._lock:
+            self._check_claim(claim)
+            if overrides is KEEP:
+                overrides = self._overrides
+            if client is KEEP:
+                client = self._client
+            overrides = deepcopy(overrides) or None
+            settings = apply_overrides(self.settings.get(), overrides)
+            self._apply(settings.pipeline_config(), settings)
+            self._overrides, self._client = overrides, client
+        self._emit_status()
+        return self.status()
 
     def stop_pipeline(self, claim=None):
         with self._lock:
             self._check_claim(claim)
-            self._stop_instance()
-            self._pipeline = PipelineStatus()
+            self._stop_pipeline()
         self._emit_status()
         return self.status()
 
-    def _apply(self, config):
+    def _stop_pipeline(self):
+        self._stop_instance()
+        self._pipeline = PipelineStatus()
+        self._overrides = self._client = None
+
+    def _apply(self, config, settings=None):
+        """
+        Run `config`, resolving what it leaves out from `settings` (default:
+        the effective settings).
+        """
+        if settings is None:
+            settings = self.effective_settings()
         resolved = resolve_pipeline(
             config,
             self.registry,
-            self.settings.get(),
+            settings,
             cameras=self._list_cameras(),
         )
         running = self._pipeline.state in ("starting", "running")
@@ -587,11 +654,12 @@ class Engine(MultiprocMixin):
     # --- Training -----------------------------------------------------------
 
     def finetune(self, recording_path, camera_uid, dwell_time,
-                 settings=None, activate=True):  # fmt: skip
+                 settings=None, activate=True, label=None):  # fmt: skip
         """
         Start a job that fine-tunes the base model on a dwell calibration
-        recording. On success the calibration is registered (and made the
-        camera's active one, if `activate`); its info is the job's result.
+        recording. On success the calibration is registered (with `label`,
+        and made the camera's active one if `activate`); its info is the
+        job's result.
         """
         out_dir = self.registry.model_dir("tracking")
 
@@ -600,6 +668,7 @@ class Engine(MultiprocMixin):
                 "tracking",
                 model_path,
                 camera_uid=camera_uid,
+                label=label,
                 settings=settings,
                 recording=os.path.basename(recording_path),
             )
@@ -621,11 +690,14 @@ class Engine(MultiprocMixin):
             on_done=on_done,
         )
 
-    def train_gestures(self, camera_uid, recordings=None, activate=True):
+    def train_gestures(self, camera_uid, recordings=None, activate=True,
+                       label=None):  # fmt: skip
         """
         Start a job that retrains a camera's gesture model: the newest
         recording of each gesture in the gesture directory, plus the given
-        `recordings` ({gesture name: path}). One at a time per camera.
+        `recordings` ({gesture name: path}). One at a time per camera. On
+        success the model is registered (with `label`, and made the
+        camera's active one if `activate`); its info is the job's result.
         """
         gesture_dir = self.registry.model_dir("gesture")
         for job in self.jobs.running():
@@ -637,7 +709,7 @@ class Engine(MultiprocMixin):
 
         def on_done(model_path):
             info = self.registry.register(
-                "gesture", model_path, camera_uid=camera_uid
+                "gesture", model_path, camera_uid=camera_uid, label=label
             )
             if activate:
                 self.settings.set_active_gesture_model(camera_uid, info.id)

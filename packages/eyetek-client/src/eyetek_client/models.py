@@ -242,6 +242,27 @@ class SessionInfo(BaseModel):
     since_ms: Annotated[int, Field(title="Since Ms")]
 
 
+class StartPipeline(BaseModel):
+    """
+    Starting the pipeline from the settings. A field left out keeps the
+    running pipeline's (null clears it); stopping clears both.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    overrides: Annotated[dict[str, Any] | None, Field(title="Overrides")] = (
+        None
+    )
+    """
+    A partial settings object (its tracking and gestures parts), merged into the saved settings for this run only. In the calibrations and models maps, null drops the saved choice for a camera, so it uses its newest model.
+    """
+    client: Annotated[str | None, Field(title="Client")] = None
+    """
+    Who is starting the pipeline (e.g. an app and its user), shown in the status.
+    """
+
+
 class StartRecording(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -329,6 +350,20 @@ class TrackingSettings(BaseModel):
     calibrations: Annotated[dict[str, str], Field(title="Calibrations")]
     """
     Active tracking calibration id per camera UID.
+    """
+
+
+class TrainGestures(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    activate: Annotated[bool, Field(title="Activate")] = True
+    """
+    Make the new model the camera's active one.
+    """
+    label: Annotated[str | None, Field(title="Label")] = None
+    """
+    A label for the new model.
     """
 
 
@@ -564,6 +599,14 @@ class PipelineStatus(BaseModel):
     ]
     gesture_model_ids: Annotated[list[str], Field(title="Gesture Model Ids")]
     gestures: Annotated[list[str], Field(title="Gestures")]
+    overrides: Annotated[dict[str, Any] | None, Field(title="Overrides")]
+    """
+    Settings overrides the pipeline runs with, on top of the saved settings (only what they change; same shape as the settings). Null: the saved settings as they are.
+    """
+    client: Annotated[str | None, Field(title="Client")]
+    """
+    Who started the pipeline, as they named themselves when starting it (e.g. an app and its user).
+    """
 
 
 class Settings(BaseModel):

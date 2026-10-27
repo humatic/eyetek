@@ -28,6 +28,15 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 - Recordings can take recorder plugins: `plugins` in
   `POST /api/v1/recording`, and in the Python client's
   `start_recording()`.
+- Apps can run tracking with settings of their own:
+  `POST /api/v1/pipeline/start` takes `overrides` (a partial settings
+  object) for one run, without changing the saved settings, and a `client`
+  name. The status reports both, as `pipeline.overrides` and
+  `pipeline.client`. Python client: `start(overrides=..., client=...)`.
+- Calibration sessions take `activate` (to leave the camera's active
+  model as it is) and `label` in their `start` message, and so does
+  `POST /api/v1/gestures/{camera_uid}/train` (Python client:
+  `train_gestures(..., activate=..., label=...)`).
 - Documentation, in `docs/`.
 
 ### Changed

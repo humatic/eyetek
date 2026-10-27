@@ -247,6 +247,40 @@ changing the saved settings. Errors raise `EyetekError` subclasses:
 `BadRequest`, `Unauthorized`, `NotFound`, and `Busy` (e.g. while a
 calibration runs).
 
+### Settings of your own
+
+An app with settings of its own, such as a choice of mode or calibration
+per user, can run tracking with them without changing the user's saved
+settings. `start()` takes overrides: a partial settings object, in the
+same shape as `update_settings()` takes, that applies for this run only.
+Whatever it leaves out follows the saved settings, so changes made in
+Eyetek's web app still apply.
+
+```python
+eyetek.start(
+    overrides={
+        "tracking": {
+            "mode": "head",
+            "calibrations": {camera_uid: "model_1790000000_0123.pt"},
+        },
+        "gestures": {"enabled": True, "gestures": ["SMILE", "BLINK_LEFT"]},
+    },
+    client="Keyboard (Alex)",  # shown in the status and the web app
+)
+```
+
+- Overrides may change the `tracking` and `gestures` settings. In the
+  `calibrations` and `models` maps, `None` drops the saved choice for a
+  camera, so that it uses its newest model.
+- They last while tracking runs. Calling `start()` again without them
+  keeps them (the web app does that when the user changes a setting);
+  `start(overrides=None, client=None)` goes back to the saved settings.
+  `stop()` and `apply()` clear them, and a calibration session restores
+  them afterwards.
+- The status's `pipeline.overrides` and `pipeline.client` say what runs.
+  The web app shows a notice naming the client, marks the settings it
+  overrides, and offers the user to switch back to their own.
+
 The same client for asyncio is `AsyncEyetek`:
 
 ```python
@@ -291,7 +325,7 @@ context manager, or call `close()`. Return types are models from
 | `meta()` | `Meta` | Gestures, tracking modes and calibration options |
 | `cameras()` | `list[CameraModel]` | Connected cameras |
 | `pipeline()` | `PipelineStatus` | What tracking runs |
-| `start()` | `EngineStatus` | Starts tracking with the saved settings, or applies changed ones |
+| `start(overrides=..., client=...)` | `EngineStatus` | Starts tracking with the saved settings, or applies changed ones; optionally with [settings of your own](#settings-of-your-own) for this run |
 | `apply(config)` | `EngineStatus` | Runs the pipeline `config` describes (a dict or `PipelineConfig`) |
 | `stop()` | `EngineStatus` | Stops tracking |
 | `wait_until_running(timeout=60, interval=0.25)` | `PipelineStatus` | Waits until the camera delivers frames; raises on error or timeout |
@@ -303,7 +337,7 @@ context manager, or call `close()`. Return types are models from
 | `label_model(kind, model_id, label)` | `ModelInfo` | Renames a model (`None` removes the label) |
 | `delete_model(kind, model_id)` | `None` | Deletes a model |
 | `camera_gestures(camera_uid)` | `CameraGestures` | A camera's gesture model and recordings, and which still need training |
-| `train_gestures(camera_uid)` | `JobInfo` | Trains a camera's gesture model on its newest recordings |
+| `train_gestures(camera_uid, activate=True, label=None)` | `JobInfo` | Trains a camera's gesture model on its newest recordings; with `activate=False`, the active model stays as it is |
 | `jobs()`, `job(job_id)` | `list[JobInfo]`, `JobInfo` | Training jobs |
 | `cancel_job(job_id)` | `JobInfo` | Cancels a training job |
 | `recording()` | `RecordingInfo` or `None` | The recording in progress |
@@ -426,7 +460,7 @@ needs internet access), and its OpenAPI schema is committed as
 |---|---|
 | `GET /health`, `/info`, `/status`, `/meta` | Liveness; version and machine; current state; gestures, tracking modes and calibration options |
 | `GET /cameras` | Connected cameras |
-| `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings, or stop it |
+| `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings (and optional overrides), or stop it |
 | `GET`, `PATCH /settings` | The saved settings (a partial object merges into them) |
 | `GET /models/{kind}`, `/models/{kind}/active/{camera_uid}`; `PATCH`, `DELETE /models/{kind}/{id}` | Tracking calibrations and gesture models |
 | `GET /gestures/{camera_uid}`; `POST /gestures/{camera_uid}/train` | A camera's gesture recordings and model; train it |
@@ -488,7 +522,9 @@ The web app calibrates over two WebSocket sessions, which other apps can
 drive with screens of their own: `/api/v1/sessions/tracking-calibration`
 and `/api/v1/sessions/gesture-calibration`. The client draws the targets
 and streams their positions; the server records, trains, and activates the
-new model. Their message protocols are documented in
+new model. The `start` message can ask for the new model to be left
+inactive (`"activate": false`), for an app that keeps its own choice of
+model, and give it a `label`. Their message protocols are documented in
 [`api/sessions.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/sessions.py), and
 the web app's [`sessions.ts`](https://github.com/humatic/eyetek/blob/main/webui/src/api/sessions.ts) is a complete
 client.

@@ -163,7 +163,10 @@ The engine (`engine.py`) is the long-lived core of the server:
 - **Pipeline**: runs one pipeline at a time, described by a
   `PipelineConfig` (`config.py`). `pipeline.py` resolves a config into
   concrete cameras, model files and worker arguments, filling defaults
-  from the settings, such as each camera's active calibration.
+  from the settings, such as each camera's active calibration. An app can
+  start the pipeline with settings overrides for one run
+  (`settings.py`'s `apply_overrides`); the engine keeps them, and resolves
+  with them, until the pipeline stops or is replaced.
 - **Supervision**: watches the workers, restarts the pipeline when one
   dies (up to three times in two minutes), and reports a camera that
   doesn't start.

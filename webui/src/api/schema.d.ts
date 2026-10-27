@@ -147,7 +147,9 @@ export interface paths {
         put?: never;
         /**
          * Start Pipeline
-         * @description Run the pipeline described by the settings.
+         * @description Run the pipeline described by the settings, with optional overrides
+         *     for this run only. While it runs, starting again applies changed
+         *     settings, and keeps the overrides unless the request replaces them.
          */
         post: operations["start_pipeline"];
         delete?: never;
@@ -297,8 +299,8 @@ export interface paths {
         /**
          * Train Camera Gestures
          * @description Retrain a camera's gesture model on the newest recording of each
-         *     gesture. The new model becomes the camera's active one; follow the job
-         *     for progress.
+         *     gesture. The new model becomes the camera's active one (unless
+         *     `activate` is false); follow the job for progress.
          */
         post: operations["train_camera_gestures"];
         delete?: never;
@@ -767,6 +769,18 @@ export interface components {
             gesture_model_ids: string[];
             /** Gestures */
             gestures: string[];
+            /**
+             * Overrides
+             * @description Settings overrides the pipeline runs with, on top of the saved settings (only what they change; same shape as the settings). Null: the saved settings as they are.
+             */
+            overrides: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Client
+             * @description Who started the pipeline, as they named themselves when starting it (e.g. an app and its user).
+             */
+            client: string | null;
         };
         /** Ports */
         Ports: {
@@ -856,6 +870,25 @@ export interface components {
              * @description More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
              */
             extra_cameras: string[];
+        };
+        /**
+         * StartPipeline
+         * @description Starting the pipeline from the settings. A field left out keeps the
+         *     running pipeline's (null clears it); stopping clears both.
+         */
+        StartPipeline: {
+            /**
+             * Overrides
+             * @description A partial settings object (its tracking and gestures parts), merged into the saved settings for this run only. In the calibrations and models maps, null drops the saved choice for a camera, so it uses its newest model.
+             */
+            overrides?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Client
+             * @description Who is starting the pipeline (e.g. an app and its user), shown in the status.
+             */
+            client?: string | null;
         };
         /** StartRecording */
         StartRecording: {
@@ -955,6 +988,20 @@ export interface components {
             calibrations: {
                 [key: string]: string;
             };
+        };
+        /** TrainGestures */
+        TrainGestures: {
+            /**
+             * Activate
+             * @description Make the new model the camera's active one.
+             * @default true
+             */
+            activate?: boolean;
+            /**
+             * Label
+             * @description A label for the new model.
+             */
+            label?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1400,7 +1447,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartPipeline"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1409,6 +1460,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EngineStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1709,7 +1769,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TrainGestures"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
