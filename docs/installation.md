@@ -159,8 +159,6 @@ All good
 
 It briefly opens the first camera to check that it delivers images, so
 the camera's light may flash. `eyetek doctor --no-camera-test` skips that.
-MediaPipe prints a few log lines of its own while loading. They're
-harmless.
 
 If something fails, see [Troubleshooting](troubleshooting.md).
 
