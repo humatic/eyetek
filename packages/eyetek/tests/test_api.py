@@ -1,12 +1,14 @@
+import asyncio
 import threading
 import time
 
 import pytest
 
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketDisconnect
 
-from eyetek.api.app import create_app
+from eyetek.api.app import WebUIFiles, create_app
 from eyetek.api.security import SecurityConfig
 from eyetek.camera import CameraInfo
 from eyetek.common import ZmqManager, mp_context
@@ -435,3 +437,13 @@ def test_single_page_app_routes_load_the_app(engine, tmp_path):
         assert client.get("/logo.svg").text == "<svg/>"
         assert client.get("/missing.png").status_code == 404
         assert client.get("/api/v1/nope").status_code == 404
+
+
+def test_single_page_app_refuses_api_paths_with_windows_separators(tmp_path):
+    # Starlette gives StaticFiles Windows paths with backslashes
+    (tmp_path / "index.html").write_text("<p>app</p>")
+    files = WebUIFiles(directory=tmp_path)
+    scope = {"type": "http", "method": "GET", "headers": []}
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(files.get_response("api\\v1\\nope", scope))
+    assert e.value.status_code == 404

@@ -96,6 +96,7 @@ class WebUIFiles(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except HTTPException as e:
+            path = path.replace("\\", "/")  # Windows separators
             is_page = "." not in path.rsplit("/", 1)[-1]
             if e.status_code != 404 or not is_page or path.startswith("api/"):
                 raise
