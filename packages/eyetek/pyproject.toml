@@ -60,7 +60,6 @@ demo = ["pyside6>=6.10.2"]
 eyetek = "eyetek.cli:main"
 eyetek-server = "eyetek.cli:serve_main"
 eyetek-demo = "eyetek.demo.gui:main"
-eyetek-monitor = "eyetek.demo.monitor:main"
 
 [project.urls]
 Homepage = "https://github.com/humatic/eyetek"

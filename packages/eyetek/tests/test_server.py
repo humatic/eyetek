@@ -39,12 +39,6 @@ def test_port_base_moves_every_port(monkeypatch):
     assert addresses.get_event_pub_addr() == "tcp://127.0.0.1:30002"
 
 
-def test_validate_video_broadcast_addr():
-    v = addresses.validate_video_broadcast_addr
-    assert v("192.168.1.5") == "tcp://192.168.1.5:15577"
-    assert v(" 192.168.1.5:9000 ") == "tcp://192.168.1.5:9000"
-
-
 # --- Cameras ---------------------------------------------------------------
 
 

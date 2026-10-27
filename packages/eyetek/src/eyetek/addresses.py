@@ -67,15 +67,3 @@ def get_web_api_addr(port=None, public=False):
         return f"0.0.0.0:{port}"
     else:
         return f"127.0.0.1:{port}"
-
-
-def validate_video_broadcast_addr(addr):
-    addr = addr.strip()
-    try:
-        # See if last part after colon (if any) is an int
-        int(addr.rsplit(":")[-1])
-    except ValueError:
-        addr += f":{get_port('video')}"
-    if "://" not in addr:
-        addr = "tcp://" + addr
-    return addr
