@@ -1,6 +1,6 @@
 """
 Guided calibration sessions over WebSocket, driven by a client UI that draws
-the targets (the web config app, signalnet-ui, ...):
+the targets (the web app, or another app's own screens):
 
 - tracking calibration: the user fixates a series of targets; dwell on each
   is measured from the base model's gaze, and the recording is fine-tuned
@@ -13,8 +13,6 @@ During a session the engine is claimed (others get 409), runs a dedicated
 pipeline, and records. Afterwards the previous pipeline is restored, and the
 new model becomes the camera's active one (unless the client asks
 otherwise). Cancelling, disconnecting, or an error discards the recording.
-
-These protocols follow signalnet's, which signalnet-ui already speaks.
 """
 
 import asyncio
