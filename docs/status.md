@@ -40,9 +40,10 @@ checked that Eyetek works.
 | Web app for setup and testing | Works. English only; tested in Chrome |
 | HTTP API, and events over WebSocket and ZeroMQ | Works; may change before 1.0 (see [Stability](#stability)) |
 | Python client | Works; may change before 1.0 |
+| Watching the cameras live, with face and body landmarks (Monitor page) | Works |
 | Recording video, landmarks, positions and external data | Works |
 | Remote access (`eyetek serve --public`) | Works. The access token doesn't cover ZeroMQ |
-| Several cameras at once | Experimental: mostly supported, largely untested |
+| Several cameras at once | Experimental: extra cameras can stream for watching and recording, and a separate gesture camera can be chosen. Largely untested with real webcams |
 | Desktop demo app (Qt) | Transitional: the web app is replacing it |
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
 | Moving the mouse pointer, clicking, typing | Not included. Apps built on Eyetek do this |

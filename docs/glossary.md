@@ -34,6 +34,11 @@ trains models and keeps settings. See [Architecture](architecture.md#the-engine)
 **Event**: a message Eyetek sends to apps, such as a `position` or a
 `gesture`. See [Events](integration.md#events).
 
+**Extra camera**: a camera that streams while tracking runs, only to be
+watched or recorded. Extra cameras don't affect tracking or gestures.
+Chosen on the web app's Monitor page; `extra_cameras` in the settings and
+API.
+
 **Fit error**: how far off a calibration was on its own calibration
 targets, on average, in centimeters. Lower is better. The command line
 calls it `loss`.

@@ -13,6 +13,7 @@ serve`); apps talk to it over HTTP, WebSocket or ZeroMQ, from any language.
 - [Python client reference](#python-client-reference)
 - [WebSocket](#websocket)
 - [ZeroMQ](#zeromq)
+- [Live video](#live-video)
 - [HTTP API](#http-api)
 - [Recording data](#recording-data)
 - [Custom calibration screens](#custom-calibration-screens)
@@ -306,7 +307,7 @@ context manager, or call `close()`. Return types are models from
 | `jobs()`, `job(job_id)` | `list[JobInfo]`, `JobInfo` | Training jobs |
 | `cancel_job(job_id)` | `JobInfo` | Cancels a training job |
 | `recording()` | `RecordingInfo` or `None` | The recording in progress |
-| `start_recording(kind="record", extra=None)` | `RecordingInfo` | Starts recording, with optional `extra` data saved alongside |
+| `start_recording(kind="record", extra=None, plugins=None)` | `RecordingInfo` | Starts recording, with optional `extra` data saved alongside, and recorder `plugins` (import paths) |
 | `stop_recording()` | `RecordingInfo` or `None` | Stops recording |
 | `events(types=("position", "gesture", "status", "job"))` | iterator of events | Streams events until the loop breaks |
 | `ingest()` | `Ingest` | A connection for sending data (below) |
@@ -391,6 +392,28 @@ other ZeroMQ ports carry its internal messages, whose format may change at
 any time; use this one.
 
 
+## Live video
+
+`ws://127.0.0.1:8080/api/v1/video?camera=<camera UID>&landmarks=face,pose`
+streams a camera's video while tracking runs, as the web app's Monitor page
+shows it. Only the tracking pipeline's cameras stream: the tracking camera,
+the gesture camera, and [extra cameras](glossary.md) (`extra_cameras` in
+the settings).
+
+Each binary message is one frame:
+
+1. 4 bytes: the length of the JSON header, big-endian.
+2. The JSON header: `camera`, `timestamp`, `width`, `height`, and for each
+   requested kind of landmarks (`face`, `pose`), a list of `[x, y]` points
+   normalized to the frame (0 to 1), or `null` when none were found.
+3. The frame, as JPEG.
+
+`landmarks` is optional, and `fps` limits the frame rate (default 15, at
+most 30). When frames come faster than a client reads them, older ones are
+skipped. [`api/video.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/video.py) has
+the details.
+
+
 ## HTTP API
 
 The HTTP API, under `/api/v1`, controls everything the web app does. A
@@ -426,7 +449,8 @@ reports it.
 ## Recording data
 
 Eyetek can record everything it sees, time-aligned, for research or for
-training models of your own:
+training models of your own. The web app's [Monitor](user-guide.md#monitor)
+page records too. From Python:
 
 ```python
 # While tracking runs
@@ -448,6 +472,10 @@ each:
 | `filtered_positions.npz` | The position events |
 | `targets.npz` | Targets sent to `/ingest` |
 | `stream_<name>.npz` | Samples of each external stream sent to `/ingest` |
+
+Every streaming camera is recorded, including [extra
+cameras](glossary.md). Recorder plugins (`plugins=[...]`, import paths of
+`eyetek.plugin.BasePlugin` subclasses) can add data of their own.
 
 `.npz` files are NumPy archives (`numpy.load`). External streams, such as
 data from other sensors, are a way to line them up with the video and

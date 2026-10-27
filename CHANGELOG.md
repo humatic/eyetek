@@ -19,6 +19,15 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 - Python client: `camera_gestures()` and `train_gestures()`.
 - The web app's overview points out gesture recordings that haven't been
   trained yet.
+- The web app's **Monitor** page: live video of each camera, with the face
+  and body landmarks Eyetek finds, extra cameras to watch and record, and
+  recording with a note and recorder plugins.
+- The `/api/v1/video` WebSocket: a camera's live video, with landmarks.
+- The `extra_cameras` setting (and pipeline option): more cameras to stream
+  while tracking runs, which don't affect tracking or gestures.
+- Recordings can take recorder plugins: `plugins` in
+  `POST /api/v1/recording`, and in the Python client's
+  `start_recording()`.
 - Documentation, in `docs/`.
 
 ### Changed
@@ -27,8 +36,16 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
   instead of running without a web server.
 - Starting a second Eyetek says that Eyetek is already running.
 
+### Removed
+
+- The Qt camera monitor (`eyetek monitor`, `eyetek-monitor`). The web
+  app's Monitor page replaces it. To watch another computer's cameras, open
+  that computer's web app.
+
 ### Fixed
 
+- Recorder plugins given as a list of import paths (as `PipelineConfig`
+  takes them) failed to load.
 - Clickable controls in the web app show the pointer cursor.
 - The gesture test page uses the same width as the other pages.
 

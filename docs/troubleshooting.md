@@ -18,8 +18,8 @@ serve -v`, which logs in detail to the terminal.
 ## Starting Eyetek
 
 **"Eyetek is already running (only one can run at a time)"**: another
-Eyetek is running, perhaps in another terminal, or as the demo app (`eyetek
-demo` or `eyetek monitor`). Stop it first. To run a second Eyetek on
+Eyetek is running, perhaps in another terminal, or as the demo app
+(`eyetek demo`). Stop it first. To run a second Eyetek on
 purpose (e.g. for testing), give it its own ports and data folder:
 
 ```bash

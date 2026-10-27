@@ -95,7 +95,7 @@ life, so it survives pipeline restarts.
 | 15574 | Held by the running Eyetek, so that only one runs per machine |
 | 15575 | Bus sink: publishers connect here |
 | 15576 | Bus output: subscribers connect here |
-| 15577 | Video broadcast (compressed frames for monitoring; off by default) |
+| 15577 | Video broadcast (compressed frames for other programs; off by default) |
 | 15578 | JSON relay: the public events, for apps |
 | 8080 | HTTP: the API and the web app |
 
@@ -188,7 +188,9 @@ The engine (`engine.py`) is the long-lived core of the server:
 - **API** (`api/`): `api/app.py` builds a [FastAPI](https://fastapi.tiangolo.com/)
   app with the REST endpoints (`api/routes.py`), the WebSocket event
   stream and ingest (`api/ws.py`), the calibration sessions
-  (`api/sessions.py`), and the security checks (`api/security.py`). uvicorn
+  (`api/sessions.py`), live video with landmarks for the Monitor page
+  (`api/video.py`, which reads frames and landmarks from shared memory),
+  and the security checks (`api/security.py`). uvicorn
   serves it from a thread of the main process (`api/uvicorn.py`).
 - **Web app**: a React app ([`webui/`](https://github.com/humatic/eyetek/tree/main/webui))
   that only uses the API. Eyetek serves its built files from
@@ -199,7 +201,7 @@ The engine (`engine.py`) is the long-lived core of the server:
   [Repository and builds](repository.md#generated-code)).
 
 `server.py`'s `ServerManager`, and the older API in `api/fastapi.py`, are a
-legacy control layer kept for the Qt demo and monitor (`demo/`) until they
+legacy control layer kept for the Qt demo app (`demo/`) until it
 move to the engine and the API. New code should use the engine.
 
 
@@ -226,7 +228,7 @@ move to the engine and the API. New code should use the engine.
 | `common/` | Multiprocessing, ZeroMQ, shared memory, logging, app directories |
 | `addresses.py`, `device.py` | Ports, and the PyTorch device |
 | `assets/` | Bundled models: the generic gaze model, MediaPipe's models, camera specs |
-| `demo/` | The Qt demo app and camera monitor (legacy) |
+| `demo/` | The Qt demo app (legacy) |
 
 
 ## Where to start reading

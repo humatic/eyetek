@@ -11,8 +11,7 @@ Everything Eyetek does is available from the `eyetek` command. `eyetek
 | [`eyetek models`](#eyetek-models) | List tracking calibrations and gesture models |
 | [`eyetek doctor`](#eyetek-doctor) | Check that this machine can run Eyetek |
 | [`eyetek openapi`](#eyetek-openapi) | Print the HTTP API's schema |
-| [`eyetek demo`](#eyetek-demo-and-eyetek-monitor) | Run the demo app |
-| [`eyetek monitor`](#eyetek-demo-and-eyetek-monitor) | Run the camera monitor |
+| [`eyetek demo`](#eyetek-demo) | Run the demo app |
 | [`eyetek train-gestures`](#eyetek-train-gestures) | Retrain a camera's gesture model |
 | [`eyetek evaluate-gestures`](#eyetek-evaluate-gestures) | Test how well a camera's gesture model works |
 
@@ -115,20 +114,17 @@ Prints the HTTP API's OpenAPI schema, or writes it to a file with `-o
 FILE`. Eyetek doesn't need to be running.
 
 
-## eyetek demo and eyetek monitor
+## eyetek demo
 
-The desktop demo app and a camera monitor, built with Qt. They need the
-`demo` extra (`pip install "eyetek[demo]"`), and run tracking of their own,
-so stop `eyetek serve` first.
+The desktop demo app, built with Qt: calibration, a gaze-and-gesture
+keyboard, and cursor and grid tests. It needs the `demo` extra (`pip
+install "eyetek[demo]"`), and runs tracking of its own, so stop `eyetek
+serve` first. `-a` enables advanced and experimental options; `--help`
+lists the others. `eyetek-demo` is the same command.
 
-- `eyetek demo` (also `eyetek-demo`): calibration, a gaze-and-gesture
-  keyboard, and cursor and grid tests. `-a` enables advanced and
-  experimental options.
-- `eyetek monitor` (also `eyetek-monitor`): shows the cameras' video, with
-  the face and pose landmarks Eyetek finds (`-l`), and can record it
-  (`-o FOLDER`). `--list-cameras` lists the cameras.
-
-Both take `--help` for their other options.
+To watch the cameras with their landmarks, or record them, use the web
+app's [Monitor](user-guide.md#monitor) page. It replaces the former
+`eyetek monitor` command.
 
 
 ## eyetek train-gestures

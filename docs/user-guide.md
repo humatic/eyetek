@@ -11,6 +11,7 @@ apps that use it.
 - [Calibrate tracking](#calibrate-tracking)
 - [Test tracking](#test-tracking)
 - [Gestures](#gestures)
+- [Monitor](#monitor)
 - [Tips for good results](#tips-for-good-results)
 - [Start Eyetek at login](#start-eyetek-at-login)
 - [Set it up for someone else](#set-it-up-for-someone-else)
@@ -200,6 +201,36 @@ gestures you want first, then train once.
 
 <!-- Screenshot to come: replace docs/images/gesture-test.png. -->
 ![Screenshot coming soon: testing gestures](images/gesture-test.png)
+
+
+## Monitor
+
+The **Monitor** page shows what the cameras see, live, while tracking
+runs. It's the place to check that Eyetek finds your face and body, and to
+record sessions.
+
+<!-- Screenshot to come: replace docs/images/monitor.png. -->
+![Screenshot coming soon: the Monitor page](images/monitor.png)
+
+- **Face landmarks** and **Body landmarks** draw what MediaPipe finds over
+  the video: red points on the face, green points on the body. If none
+  appear, Eyetek can't see you well; see [Tips for good
+  results](#tips-for-good-results).
+- **Cameras** lists the connected cameras. The tracking camera always
+  streams while tracking runs, and so does the gesture camera if it's
+  another one. Turn on **Stream** for any other camera to watch and record
+  it too. These extra cameras don't affect tracking or gestures, and stay
+  on until you turn them off.
+- **Recording** saves every streaming camera's video, with the landmarks
+  and positions Eyetek finds, in the data folder's `record/` folder. An
+  optional note is saved with it. Under **Show advanced options**,
+  recorder plugins can add data of their own. See [Recording
+  data](integration.md#recording-data) for what a recording contains.
+
+The page starts tracking only when you select **Start tracking**. To watch
+another computer's cameras, open that computer's web app: start Eyetek
+there with `eyetek serve --public` (see [Set it up for someone
+else](#set-it-up-for-someone-else)).
 
 
 ## Tips for good results

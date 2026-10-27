@@ -69,6 +69,8 @@ It's free, open source, and runs entirely on your own computer.
   there is one, and the CPU otherwise.
 - **Made to build on**: events over WebSocket and ZeroMQ, an HTTP API with
   an OpenAPI schema, and a Python client.
+- **Live monitoring**: watch every camera, with the face and body
+  landmarks Eyetek finds drawn over the video.
 - **Recording for research**: records video, face and body landmarks,
   positions, and your own data streams, all time-aligned.
 
@@ -144,6 +146,8 @@ good results.
 | Start Eyetek when you log in | See [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
 | Steer with only your head, or only your eyes | **Tracking → Mode** |
 | Steady a jittery position | **Tracking → Steadiness** |
+| See what the cameras see, with landmarks | **Monitor** |
+| Record the cameras for research | **Monitor → Recording** |
 | See what's running | `eyetek status` |
 | Use Eyetek from another computer | `eyetek serve --public` ([read this first](docs/integration.md#security-and-remote-access)) |
 

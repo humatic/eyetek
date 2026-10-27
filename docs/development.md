@@ -237,8 +237,8 @@ Releases go from `dev` to `main`; see
     uv run python -c "from eyetek_client import Eyetek; [print(e) for e in Eyetek().events(['gesture', 'status'])]"
     ```
 
-- **Landmarks**: `eyetek monitor -l` shows the camera with the landmarks
-  MediaPipe finds (stop `eyetek serve` first).
+- **Landmarks**: the web app's **Monitor** page shows the cameras with the
+  landmarks MediaPipe finds.
 - **The GPU**: `EYETEK_DEVICE=cpu` rules it out.
 - **Data**: record a session (see [Recording
   data](integration.md#recording-data)) and inspect it with NumPy.
