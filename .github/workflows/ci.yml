@@ -24,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false  # only the test job caches (see there)
       - run: uvx ruff check
       - run: uvx ruff format --check
 
@@ -55,6 +57,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0  # tags are needed for the package version
+      # The jobs would share one cache key and race to save it, so only
+      # this job, which installs the most, caches
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -95,6 +99,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false  # only the test job caches (see there)
       - uses: extractions/setup-just@v4
       - uses: actions/setup-node@v5
         with:
