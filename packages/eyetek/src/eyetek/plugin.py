@@ -28,23 +28,26 @@ def import_module_attr(path):
 
 
 def validate_plugins(plugins):
-
+    """
+    Plugin classes from a class, an import path ("mypkg.mymod.Plugin"), a
+    comma-separated string of paths, or a list of classes and paths.
+    """
     if isinstance(plugins, str):
-        # Split comma-separated list of python paths
-        plugin_paths = [s.strip() for s in plugins.split(",")]
-
-        # Import plugin classes
-        plugins = []
-        for i, path in enumerate(plugin_paths):
-            try:
-                plugins.append(import_module_attr(path))
-            except (ImportError, AttributeError) as e:
-                raise ImportError("Failed to import plugin: %s" % e)
-
+        plugins = [s.strip() for s in plugins.split(",") if s.strip()]
     if not isinstance(plugins, (list, tuple)):
         plugins = [plugins]
 
-    if not all(issubclass(x, BasePlugin) for x in plugins):
+    classes = []
+    for plugin in plugins:
+        if isinstance(plugin, str):
+            try:
+                plugin = import_module_attr(plugin)
+            except (ImportError, AttributeError, ValueError) as e:
+                raise ImportError(f"Failed to import plugin {plugin!r}: {e}")
+        classes.append(plugin)
+
+    if not all(isinstance(c, type) and issubclass(c, BasePlugin)
+               for c in classes):  # fmt: skip
         raise TypeError("List of BasePlugin subclasses expected")
 
-    return plugins
+    return classes

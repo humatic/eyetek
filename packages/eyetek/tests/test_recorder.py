@@ -64,6 +64,7 @@ class MyPlugin(BasePlugin):
 def test_validate_plugins():
     assert validate_plugins(MyPlugin) == [MyPlugin]
     assert validate_plugins(f"{__name__}.MyPlugin") == [MyPlugin]
+    assert validate_plugins([f"{__name__}.MyPlugin"]) == [MyPlugin]
     assert MyPlugin().get_record_handlers() == [TargetRecordHandler]
     assert BasePlugin().get_record_handlers() == []
     with pytest.raises(ImportError):
