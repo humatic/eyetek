@@ -61,6 +61,10 @@ class ShmBuffer:
 
     @property
     def size(self):
+        """
+        At least the size asked for: some systems (e.g. macOS) round shared
+        memory up to whole pages.
+        """
         self._assert_set()
         return self.data.size
 

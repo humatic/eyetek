@@ -33,21 +33,24 @@ def test_rotating_ident_mismatch_returns_none():
 
 
 def test_rotating_wraps_and_overwrites_oldest():
+    # The size may be rounded up to whole pages (macOS), so entries are
+    # sized from the buffer's actual size: two fit, a third doesn't
     with ShmRotatingBuffer(create=True, size=64) as shm:
-        data = bytes(20)  # 8-byte ident + 20 bytes per entry
+        entry = shm.size // 2 - 1  # 8-byte ident + data
+        data = bytes(entry - 8)
         assert shm.append_data(data, 1) == 0
-        assert shm.append_data(data, 2) == 28
+        assert shm.append_data(data, 2) == entry
         # Not enough room left for a third entry: wrap to the start
         assert shm.append_data(data, 3) == 0
-        assert shm.get_data(0, 20, 1) is None  # overwritten
-        assert bytes(shm.get_data(0, 20, 3)) == data
-        assert bytes(shm.get_data(28, 20, 2)) == data
+        assert shm.get_data(0, len(data), 1) is None  # overwritten
+        assert bytes(shm.get_data(0, len(data), 3)) == data
+        assert bytes(shm.get_data(entry, len(data), 2)) == data
 
 
 def test_rotating_rejects_oversized_entry():
     with ShmRotatingBuffer(create=True, size=16) as shm:
         with pytest.raises(AssertionError):
-            shm.append_data(bytes(16), 1)
+            shm.append_data(bytes(shm.size), 1)  # no room for the ident
 
 
 def test_connect_by_name_shares_memory():
