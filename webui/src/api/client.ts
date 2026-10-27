@@ -13,6 +13,7 @@ export type Schemas = components["schemas"]
 export type EngineStatus = Schemas["EngineStatus"]
 export type PipelineStatus = Schemas["PipelineStatus"]
 export type PipelineConfig = Schemas["PipelineConfig"]
+export type StartPipeline = Schemas["StartPipeline"]
 export type Settings = Schemas["Settings"]
 export type Camera = Schemas["CameraModel"]
 export type ModelInfo = Schemas["ModelInfo"]
@@ -78,7 +79,9 @@ export const api = {
     unwrap<Schemas["ScreenInfo"]>(client.POST("/api/v1/screen", { body: geometry })),
 
   apply: (config: PipelineConfig) => unwrap<EngineStatus>(client.PUT("/api/v1/pipeline", { body: config })),
-  start: () => unwrap<EngineStatus>(client.POST("/api/v1/pipeline/start")),
+  // Without options, keeps the running pipeline's overrides and client
+  start: (options?: StartPipeline) =>
+    unwrap<EngineStatus>(client.POST("/api/v1/pipeline/start", { body: options })),
   stop: () => unwrap<EngineStatus>(client.POST("/api/v1/pipeline/stop")),
 
   settings: () => unwrap<Settings>(client.GET("/api/v1/settings")),

@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { NavLink } from "react-router"
 
 import { Logo } from "@/components/Logo"
+import { OverridesBanner } from "@/components/Overrides"
 import { useServer } from "@/state/server"
 import { cn } from "@/lib/utils"
 
@@ -70,6 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        <OverridesBanner />
         {children}
       </main>
     </div>

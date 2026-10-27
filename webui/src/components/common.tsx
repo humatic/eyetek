@@ -64,24 +64,30 @@ export function StateBadge({ state }: { state: PipelineStatus["state"] }) {
 }
 
 // A labeled setting: label and description on the left, control on the right
-// (stacked on narrow screens)
+// (stacked on narrow screens). A badge (e.g. OverriddenBadge) follows the
+// label.
 export function SettingRow({
   label,
   description,
   htmlFor,
+  badge,
   children,
 }: {
   label: string
   description?: ReactNode
   htmlFor?: string
+  badge?: ReactNode
   children: ReactNode
 }) {
   return (
     <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
       <div className="min-w-0">
-        <label htmlFor={htmlFor} className="font-medium">
-          {label}
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={htmlFor} className="font-medium">
+            {label}
+          </label>
+          {badge}
+        </div>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       <div className="shrink-0 sm:w-80">{children}</div>

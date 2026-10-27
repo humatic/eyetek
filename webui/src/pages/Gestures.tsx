@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { api, type GestureMeta, type GestureRecording, type Settings } from "@/api/client"
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
+import { OverriddenBadge } from "@/components/Overrides"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -92,6 +93,7 @@ export function GesturesPage() {
             label="Detect gestures"
             htmlFor="gestures-enabled"
             description="Report trained gestures whenever tracking runs."
+            badge={<OverriddenBadge path={["gestures", "enabled"]} />}
           >
             <Switch
               id="gestures-enabled"
@@ -100,7 +102,12 @@ export function GesturesPage() {
               disabled={!settings || saving}
             />
           </SettingRow>
-          <SettingRow label="Camera" htmlFor="gesture-camera" description="Usually the tracking camera.">
+          <SettingRow
+            label="Camera"
+            htmlFor="gesture-camera"
+            description="Usually the tracking camera."
+            badge={<OverriddenBadge path={["gestures", "camera"]} />}
+          >
             <CameraSelect
               id="gesture-camera"
               cameras={cameras}
@@ -128,7 +135,10 @@ export function GesturesPage() {
       {meta?.gesture_groups.map((group) => (
         <Card key={group.name}>
           <CardHeader>
-            <CardTitle className="text-xl">{groupLabel(group.name)}</CardTitle>
+            <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+              {groupLabel(group.name)}
+              <OverriddenBadge path={["gestures", "gestures"]} />
+            </CardTitle>
             <CardDescription>
               {group.source === "pose" ? "Seen by the body tracker." : "Seen by the face tracker."} Only one of
               these is recognized at a time.

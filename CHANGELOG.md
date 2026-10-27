@@ -33,6 +33,8 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
   object) for one run, without changing the saved settings, and a `client`
   name. The status reports both, as `pipeline.overrides` and
   `pipeline.client`. Python client: `start(overrides=..., client=...)`.
+- The web app says when an app runs tracking with its own settings, marks
+  the settings it overrides, and can switch back to the saved ones.
 - Calibration sessions take `activate` (to leave the camera's active
   model as it is) and `label` in their `start` message, and so does
   `POST /api/v1/gestures/{camera_uid}/train` (Python client:

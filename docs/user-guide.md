@@ -70,6 +70,13 @@ calibration, mode and gestures in use.
 - **Test tracking** lets you try it.
 - **Activity** shows the progress of training and recordings.
 
+An app that uses Eyetek can start tracking with some settings of its own,
+for example a different mode for one of its users. While it does, every
+page says which app is running tracking and what it changes, and marks
+those settings **Overridden**. Your saved settings stay as they are: you
+can still change them, and they apply again when the app stops tracking.
+**Use my settings** switches to them right away.
+
 When some gesture recordings haven't been trained yet, the overview says
 so, with a button to train them.
 
