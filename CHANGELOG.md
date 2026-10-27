@@ -1,0 +1,77 @@
+# Changelog
+
+Notable changes to Eyetek, newest first. Both packages, `eyetek` and
+`eyetek-client`, share these versions, which come from the repository's
+`v*` tags. See [Status and roadmap](docs/status.md) for what's planned.
+
+
+## Unreleased
+
+### Added
+
+- Gestures can be recorded first and trained together later. Recording a
+  gesture in the web app no longer retrains the model after each one; the
+  **Train model** button trains them all at once.
+- HTTP API: `GET /api/v1/gestures/{camera_uid}` lists a camera's gesture
+  recordings and which ones its model was trained on, and
+  `POST /api/v1/gestures/{camera_uid}/train` trains it. Gesture
+  calibration sessions can finish with `train: false`.
+- Python client: `camera_gestures()` and `train_gestures()`.
+- The web app's overview points out gesture recordings that haven't been
+  trained yet.
+- Documentation, in `docs/`.
+
+### Changed
+
+- `eyetek serve` stops with a clear message when its HTTP port is taken,
+  instead of running without a web server.
+- Starting a second Eyetek says that Eyetek is already running.
+
+### Fixed
+
+- Clickable controls in the web app show the pointer cursor.
+- The gesture test page uses the same width as the other pages.
+
+
+## 0.6.0 (2026-10-25)
+
+### Added
+
+- The web app, served by `eyetek serve`: choose the camera and tracking
+  mode, calibrate tracking, train gestures, and test both.
+- The `eyetek-client` package: a Python client for the HTTP API, for
+  regular and asyncio code, with models generated from the API schema.
+- `POST /api/v1/screen`: the screen's pixel density.
+- The API's schema is committed as `api/openapi.json`, the contract for
+  generated clients.
+
+### Changed
+
+- `eyetek status` uses the Python client.
+- The API schema marks every field of a response as required.
+
+### Removed
+
+- `PUT /api/v1/settings`. Use `PATCH /api/v1/settings` instead.
+
+
+## 0.5.0 (2026-10-25)
+
+The first release from this repository, which merges the former
+`eyetek-meta` repository and its `common`, `server` and `demo`
+submodules.
+
+### Added
+
+- The engine, and version 1 of the HTTP API: REST endpoints, an event
+  WebSocket, data ingest, calibration sessions, and request security.
+- The `eyetek` command: `serve`, `status`, `cameras`, `models`, `doctor`,
+  `openapi`, `demo`, `monitor`, `train-gestures` and `evaluate-gestures`.
+- Public JSON events over ZeroMQ.
+- Recording samples of external data streams.
+- The `EYETEK_HOME`, `EYETEK_PORT_BASE` and `EYETEK_DEVICE` environment
+  variables.
+
+### Changed
+
+- Recorded video is written with PyAV, instead of a system FFmpeg.

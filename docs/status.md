@@ -1,0 +1,78 @@
+# Status and roadmap
+
+Eyetek is alpha software. It works, and it's used in prototypes, but
+expect rough edges, and changes before version 1.0. This page is the one
+place that says what works where; the other pages link here rather than
+repeating it. The [changelog](https://github.com/humatic/eyetek/blob/main/CHANGELOG.md)
+lists what each release changed.
+
+- [Platforms](#platforms)
+- [Features](#features)
+- [Stability](#stability)
+- [Roadmap](#roadmap)
+
+
+## Platforms
+
+| Platform | Status | GPU acceleration | Notes |
+|---|---|---|---|
+| Linux, x86-64 | Tested | NVIDIA (CUDA) | Where Eyetek is developed |
+| Linux, ARM64 (Raspberry Pi 5) | Works, with caveats | None | Needs Python 3.12 and an older MediaPipe; see [Raspberry Pi 5](raspberry-pi.md) |
+| macOS, Apple Silicon | Untested | Not yet | Its dependencies have builds for it. Apple's GPU (`EYETEK_DEVICE=mps`) isn't validated |
+| macOS, Intel | Not supported | | PyTorch no longer publishes builds for Intel Macs |
+| Windows, x64 | Untested | NVIDIA (CUDA), untested | |
+| Windows, ARM64 | Not supported | | PyTorch has no Windows ARM64 build on PyPI |
+
+"Tested" means Eyetek is developed and its test suite passes there.
+"Untested" means Eyetek's dependencies install there, but nobody has
+checked that Eyetek works.
+
+<!-- Add a row's details, or change its status, as platforms are tested. -->
+
+
+## Features
+
+| Feature | Status |
+|---|---|
+| Gaze and head tracking, with one camera | Works |
+| Tracking calibration | Works |
+| Gesture recognition: 18 gestures, trained per user | Works |
+| Web app for setup and testing | Works. English only; tested in Chrome |
+| HTTP API, and events over WebSocket and ZeroMQ | Works; may change before 1.0 (see [Stability](#stability)) |
+| Python client | Works; may change before 1.0 |
+| Recording video, landmarks, positions and external data | Works |
+| Remote access (`eyetek serve --public`) | Works. The access token doesn't cover ZeroMQ |
+| Several cameras at once | Experimental: mostly supported, largely untested |
+| Desktop demo app (Qt) | Transitional: the web app is replacing it |
+| Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
+| Moving the mouse pointer, clicking, typing | Not included. Apps built on Eyetek do this |
+| Install with `pip install eyetek` | Not yet: Eyetek isn't on PyPI yet |
+
+<!-- Add features here as they land, with a link to their docs. -->
+
+
+## Stability
+
+During alpha:
+
+- **One version for everything.** The `eyetek` and `eyetek-client`
+  packages are released together with the same version. Use the same
+  version of both.
+- **The API may change.** The HTTP API is versioned in its paths
+  (`/api/v1`). Until 1.0, it and the event formats may still change
+  between releases. The changelog lists such changes.
+- **Internal formats aren't public.** Eyetek's internal ZeroMQ messages
+  and its recordings' file layout may change without notice. Apps should
+  use the HTTP API and the public events.
+
+
+## Roadmap
+
+Planned next:
+
+- **A release on PyPI**, so that `pip install eyetek` works.
+- **Testing on macOS and Windows.**
+- **Multi-camera setups**: several webcams combined for steadier tracking,
+  or one for tracking and another for gestures.
+
+<!-- Add planned work here; move it to the changelog when it ships. -->
