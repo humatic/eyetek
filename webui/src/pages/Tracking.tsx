@@ -131,7 +131,7 @@ export function TrackingPage() {
           <SettingRow
             label="Steadiness"
             htmlFor="smoothing"
-            description="Filters out small jitters of the cursor. Higher is steadier but less responsive to fine movements."
+            description="Damps cursor movements smaller than this many centimeters on the screen, such as jitter; larger ones pass through. Higher holds the cursor stiller, but makes small, deliberate moves sluggish."
             badge={<OverriddenBadge path={["tracking", "smoothing"]} />}
           >
             <div className="flex items-center gap-4">
@@ -149,8 +149,8 @@ export function TrackingPage() {
                 disabled={!settings || saving}
                 aria-label="Steadiness"
               />
-              <span className="w-12 text-right tabular-nums text-muted-foreground">
-                {(smoothingDraft ?? smoothing) === 0 ? "Off" : (smoothingDraft ?? smoothing).toFixed(1)}
+              <span className="w-16 shrink-0 whitespace-nowrap text-right tabular-nums text-muted-foreground">
+                {(smoothingDraft ?? smoothing) === 0 ? "Off" : `${(smoothingDraft ?? smoothing).toFixed(1)} cm`}
               </span>
             </div>
           </SettingRow>

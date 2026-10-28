@@ -93,9 +93,11 @@ app calls it the *cursor*. Apps often draw it as one.)
     - **Head + Eyes** (recommended): head movement steers, and eye movement
       refines. Steady and precise.
     - **Head**: only head movement steers.
-    - **Eyes**: only eye movement steers. Fast, but harder to hold still.
-- **Steadiness**: filters out small jitters. Higher is steadier, but less
-  responsive to fine movements. *Off* turns the filter off.
+    - **Eyes**: only eye movement steers. Fast, but less accurate.
+- **Steadiness**: damps cursor movements smaller than this many
+  centimeters on the screen, such as jitter; larger ones pass through
+  unchanged. Higher holds the cursor stiller, but makes small, deliberate
+  moves sluggish. *Off* turns the filter off.
 - **Calibrations**: the calibrations made for this camera.
     - The *Active* one is used whenever tracking runs with this camera.
       **Use** makes another one active.
