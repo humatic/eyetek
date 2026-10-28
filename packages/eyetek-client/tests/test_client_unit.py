@@ -67,6 +67,17 @@ def test_request_bodies_only_send_what_was_set():
     assert request.json() == {"tracking": {"mode": "eyes"}}
     with pytest.raises(ValueError):
         Requests.apply(dict(cmaera="0"))  # typos fail before sending
+    # start sends only the options given: left out keeps the server's
+    assert Requests.start().json() is None
+    assert Requests.start(client="App").json() == {"client": "App"}
+    assert Requests.start(None, None).json() == {
+        "overrides": None,
+        "client": None,
+    }
+    assert Requests.train_gestures("c", activate=False).json() == {
+        "activate": False,
+        "label": None,
+    }
     assert Requests.models("gesture", camera_uid="c").params == {
         "camera_uid": "c"
     }

@@ -10,6 +10,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { useEvents } from "@/api/events"
+import { handOverPipeline } from "@/state/handover"
 import { useServer } from "@/state/server"
 import { DwellTarget, setDiscRadius } from "@/stimulus/DwellTarget"
 import { getScreenGeometry, getStageOrigin } from "@/stimulus/geometry"
@@ -86,7 +87,10 @@ export function TrackingTestPage() {
     })()
     return () => {
       cancelled = true
-      if (startedHere.current) api.stop().catch(() => {})
+      if (startedHere.current) {
+        handOverPipeline()
+        api.stop().catch(() => {})
+      }
     }
   }, [navigate])
 

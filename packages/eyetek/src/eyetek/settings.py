@@ -74,6 +74,12 @@ class Settings(StrictModel):
     )
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)
+    extra_cameras: list[str] = Field(
+        default_factory=list,
+        description="More cameras to stream while tracking runs, e.g. to "
+        "watch or record them: UIDs, names, device paths, or indexes. They "
+        "don't affect tracking or gestures.",
+    )
 
     def pipeline_config(self):
         """The pipeline these settings describe."""
@@ -88,7 +94,32 @@ class Settings(StrictModel):
                 camera=self.gestures.camera,
                 gestures=list(self.gestures.gestures),
             ),
+            extra_cameras=list(self.extra_cameras),
         )
+
+
+class SettingsOverrides(StrictModel):
+    """
+    The parts of the settings that overrides may change: a partial
+    settings object, as PATCH /settings takes.
+    """
+
+    tracking: dict | None = None
+    gestures: dict | None = None
+
+
+def apply_overrides(settings, overrides):
+    """
+    The settings with `overrides` (a partial settings dict) merged in, for
+    one run of the pipeline; the saved settings don't change. Raises
+    ValidationError if the overrides are invalid.
+    """
+    if not overrides:
+        return settings.model_copy(deep=True)
+    patch = SettingsOverrides.model_validate(overrides)
+    patch = patch.model_dump(exclude_unset=True, exclude_none=True)
+    data = _merge(settings.model_dump(mode="json"), patch)
+    return Settings.model_validate(data)
 
 
 def _merge(base, patch):

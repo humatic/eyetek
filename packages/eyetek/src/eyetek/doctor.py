@@ -1,5 +1,6 @@
 """`eyetek doctor`: check that this machine can run Eyetek."""
 
+import contextlib
 import glob
 import os
 import platform
@@ -56,6 +57,24 @@ def _check_torch(report):
         report.add(FAIL, "Model device", str(e))
 
 
+@contextlib.contextmanager
+def _quiet_stderr():
+    """
+    Silence stderr at the file-descriptor level: MediaPipe's native code
+    logs there directly (e.g. "absl::InitializeLog"), past Python logging.
+    """
+    sys.stderr.flush()
+    saved = os.dup(2)
+    try:
+        with open(os.devnull, "w") as devnull:
+            os.dup2(devnull.fileno(), 2)
+        yield
+    finally:
+        sys.stderr.flush()
+        os.dup2(saved, 2)
+        os.close(saved)
+
+
 def _check_mediapipe(report):
     try:
         import mediapipe
@@ -82,7 +101,8 @@ def _check_mediapipe(report):
                 )
             )
         )
-        FaceLandmarker.create_from_options(options).close()
+        with _quiet_stderr():
+            FaceLandmarker.create_from_options(options).close()
     except Exception as e:
         report.add(FAIL, f"MediaPipe {mediapipe.__version__}", str(e))
         return

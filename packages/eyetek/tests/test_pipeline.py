@@ -100,6 +100,16 @@ def test_gestures_on_another_camera(registry):
     assert gesture_kwargs["model_paths"] == p.gesture_model_paths
 
 
+def test_extra_cameras_stream_but_dont_track(registry):
+    p = resolve(registry, extra_cameras=["2", "Missing camera", "0"])
+    assert p.extra_cameras == [CAM2, CAM0]  # the missing one is skipped
+    assert p.cameras == [CAM0, CAM2]
+    assert p.tracking_cameras == [CAM0]  # CAM0 tracks, so it stays
+    kwargs = p.instance_kwargs()
+    assert kwargs["cameras"] == [CAM0, CAM2]
+    assert kwargs["inference_kwargs"]["cameras"] == [CAM0.camera_uid]
+
+
 def test_gestures_without_a_model_are_disabled(registry):
     p = resolve(registry, gestures=dict(enabled=True))  # CAM0 has none
     assert not p.gestures_enabled

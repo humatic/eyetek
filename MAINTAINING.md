@@ -13,8 +13,11 @@ for a public repository until it goes public.
   is fine); `dev` goes into `main` with a merge commit (not squash, or the
   two branches' histories drift apart and every later merge conflicts).
 - A release is a `vX.Y.Z` tag on `main`, which also sets the packages'
-  version (see the README). To release: merge a `dev` → `main` pull
-  request, then tag the merge commit on `main` and push the tag:
+  version (see [Versions](docs/repository.md#versions)). To release:
+  move the changelog's *Unreleased* entries under the new version, update
+  [`docs/status.md`](docs/status.md) if anything changed status, merge a
+  `dev` → `main` pull request, then tag the merge commit on `main` and push
+  the tag:
 
       git switch main && git pull
       git tag -a v0.7.0 -m "eyetek 0.7.0: <summary>"
@@ -99,7 +102,7 @@ repository, need a public one, or would only fail until then.
 
 | To do | Why it waits | How |
 |---|---|---|
-| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import |
+| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import. The current files too: e.g. `assets/cameras.json` names machines and people ("Robert's desktop") |
 | Run Platforms automatically | macOS and Windows minutes are costly on a private repo; free on a public one | In `platforms.yml`, add `pull_request: branches: [main]` and a weekly `schedule`; then require the macOS and Windows checks on `main` |
 | More Python versions in CI | Minutes | Add a `python` matrix (3.12, 3.14) to `ci.yml`'s `test` job |
 | Coverage report and badge | Codecov is free for public repositories | Run the CI tests with `--cov --cov-report=xml`, upload with `codecov/codecov-action`, connect the repository at codecov.io |
@@ -109,8 +112,8 @@ repository, need a public one, or would only fail until then.
 | Private vulnerability reporting, `SECURITY.md` | Only for public repositories | Settings > Advanced Security; `SECURITY.md` says how to report |
 | Dependabot version updates | Each update pull request runs CI | A `.github/dependabot.yml` for `github-actions`, `npm` (`/webui`) and `uv`: monthly, grouped |
 | Code scanning (CodeQL) | Free on public repositories | Settings > Advanced Security > Code scanning: default setup |
-| Docs site on GitHub Pages | Pages from a private repository needs a paid plan | A `docs.yml` workflow (Phase 5) that builds on pull requests and deploys from `main` |
-| Community files | Only useful with outside contributors | `CONTRIBUTING.md` (pull requests target `dev`), issue and pull request templates, code of conduct |
+| Docs website and landing page | Waits for the domain; GitHub Pages from a private repository needs a paid plan | `docs/` is ready for a static site generator (e.g. MkDocs Material): plain Markdown, relative links inside `docs/`, absolute GitHub URLs to files outside it, images in `docs/images/`, Mermaid diagrams. Add a `docs.yml` workflow that builds it on pull requests and deploys it from `main`, and a landing page from the README's introduction and features; then link the package READMEs to it |
+| Community files | Only useful with outside contributors | `CONTRIBUTING.md` exists. Still to add: issue and pull request templates, and a code of conduct (it needs a contact for reports) |
 | Repository profile | Only seen once public | Description, website, topics, social preview image |
 
 
@@ -118,5 +121,26 @@ repository, need a public one, or would only fail until then.
 
 | To do | Notes |
 |---|---|
-| Fix the platform tests | Linux and Windows jobs failed on GitHub; their logs are needed |
-| Release workflow and PyPI | `release.yml` on `v*` tags: build, check, publish with PyPI trusted publishing (no token) behind a `pypi` environment that needs approval, TestPyPI first; create the GitHub release. Planned after the Phase 5 docs |
+| Release workflow and PyPI | `release.yml` on `v*` tags: build, check, publish with PyPI trusted publishing (no token) behind a `pypi` environment that needs approval, TestPyPI first; create the GitHub release. After the first release: in `README.md`, replace the Install section as its comment says; in `docs/installation.md`, put "Install from PyPI" first and remove its "Not available yet" note; in `docs/raspberry-pi.md`, replace the wheel-copying step with `pip install eyetek`; in `docs/status.md`, update the PyPI row and the roadmap |
+| Replace placeholder screenshots | `docs/images/calibration.png`, `tracking-test.png`, `gesture-recording.png`, `gesture-test.png`, `monitor.png` and `demo.png` are placeholders, as they need a camera. Overwrite them with screenshots of the same proportions, then remove the "Screenshot coming soon" from their alt text and the comments above them in `docs/user-guide.md`. The others were taken with headless Chrome at twice the density of a 1280-pixel-wide window, scaled to 1600 pixels wide, from a data folder with sample calibrations and gestures |
+
+
+## Docs waiting on the author
+
+The docs leave room for these, without visible placeholders: an HTML
+comment marks where each belongs.
+
+| To add | Where |
+|---|---|
+| A short video or GIF of Eyetek in use, as the README's main image; the demo video also as MP4 or on a video site (the `.webm` link doesn't play everywhere) | `README.md` (comment above the image), `docs/faq.md`, `packages/eyetek/README.md` |
+| Performance and accuracy: frame rates, latency, CPU and memory use, accuracy after calibration, time to calibrate and train | A new `docs/performance.md`; comments in `docs/faq.md`, `docs/installation.md` (requirements), `docs/raspberry-pi.md`, `docs/index.md` |
+| A comparison with alternatives (dedicated eye trackers, built-in OS eye control, head-mouse tools, browser gaze libraries) | A new `docs/comparison.md`; comments in `README.md` and `docs/index.md` |
+| A model card: how the gaze model was trained, on what data, its limits, and the weights' license | A new `docs/models.md`; comment in `docs/index.md` |
+| A guide for assistive use (AAC, caregivers), ideally reviewed by an OT or SLP | A new `docs/assistive-use.md`; comment in `docs/index.md` |
+| Citation (`CITATION.cff`) and its authors | Comment in `README.md` |
+| Tested steps to start Eyetek at login on macOS and Windows | `docs/user-guide.md#start-eyetek-at-login` |
+| Whether uv's prebuilt Python works on a Pi 5 (simpler than pyenv) | Comment in `docs/raspberry-pi.md` |
+| A contact for security reports (`SECURITY.md`) | Repository root |
+
+`docs/status.md` is the one place for platform and feature status; the
+README's platform table summarizes it. Update both when a status changes.

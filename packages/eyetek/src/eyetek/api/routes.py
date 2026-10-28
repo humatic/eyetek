@@ -17,6 +17,7 @@ from ..engine import (
     RecordingInfo,
 )
 from ..jobs import JobInfo
+from ..plugin import validate_plugins
 from ..registry import ModelInfo, ModelKind
 from ..screen import describe_screen
 from ..settings import Settings
@@ -26,7 +27,9 @@ from .schemas import (
     Info,
     Meta,
     ModelUpdate,
+    StartPipeline,
     StartRecording,
+    TrainGestures,
     get_meta,
 )
 
@@ -108,9 +111,21 @@ def apply_pipeline(config: PipelineConfig, engine: EngineDep) -> EngineStatus:
 
 
 @router.post("/pipeline/start")
-def start_pipeline(engine: EngineDep) -> EngineStatus:
-    """Run the pipeline described by the settings."""
-    return engine.start_pipeline()
+def start_pipeline(
+    engine: EngineDep, req: StartPipeline | None = None
+) -> EngineStatus:
+    """
+    Run the pipeline described by the settings, with optional overrides
+    for this run only. While it runs, starting again applies changed
+    settings, and keeps the overrides unless the request replaces them.
+    """
+    options = req.model_dump(exclude_unset=True) if req else {}
+    try:
+        return engine.start_pipeline(**options)
+    except ValidationError as e:
+        raise HTTPException(
+            422, e.errors(include_url=False, include_context=False)
+        )
 
 
 @router.post("/pipeline/stop")
@@ -131,7 +146,14 @@ def start_recording(
     engine: EngineDep, req: StartRecording | None = None
 ) -> RecordingInfo:
     req = req or StartRecording()
-    return engine.start_recording(kind=req.kind, extra=req.extra)
+    if req.plugins:
+        try:
+            validate_plugins(req.plugins)
+        except (ImportError, TypeError) as e:
+            raise HTTPException(400, f"Invalid plugins: {e}")
+    return engine.start_recording(
+        kind=req.kind, extra=req.extra, plugins=req.plugins
+    )
 
 
 @router.post("/recording/stop")
@@ -187,15 +209,20 @@ def get_camera_gestures(camera_uid: str, engine: EngineDep) -> CameraGestures:
 
 
 @router.post("/gestures/{camera_uid}/train")
-def train_camera_gestures(camera_uid: str, engine: EngineDep) -> JobInfo:
+def train_camera_gestures(
+    camera_uid: str, engine: EngineDep, req: TrainGestures | None = None
+) -> JobInfo:
     """
     Retrain a camera's gesture model on the newest recording of each
-    gesture. The new model becomes the camera's active one; follow the job
-    for progress.
+    gesture. The new model becomes the camera's active one (unless
+    `activate` is false); follow the job for progress.
     """
+    req = req or TrainGestures()
     if not engine.camera_gestures(camera_uid).recordings:
         raise HTTPException(400, "No gesture recordings for this camera")
-    return engine.train_gestures(camera_uid)
+    return engine.train_gestures(
+        camera_uid, activate=req.activate, label=req.label
+    )
 
 
 # --- Jobs ------------------------------------------------------------------

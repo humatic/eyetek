@@ -6,6 +6,7 @@ and data ingest (client to server).
 import asyncio
 import contextlib
 import logging
+import warnings
 
 import zmq
 import zmq.asyncio
@@ -26,6 +27,14 @@ from ..messages import StreamSample, TargetEvent
 
 
 logger = logging.getLogger(__name__)
+
+# On Windows, zmq.asyncio runs its sockets in a selector thread (via
+# tornado), since asyncio's default event loop there can't watch them. It
+# warns about that thread every time; the thread is expected.
+_PROACTOR_WARNING = "Proactor event loop does not implement add_reader"
+warnings.filterwarnings(
+    "ignore", message=_PROACTOR_WARNING, category=RuntimeWarning
+)
 
 
 router = APIRouter()

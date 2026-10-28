@@ -1,0 +1,115 @@
+# Changelog
+
+Notable changes to Eyetek, newest first. Both packages, `eyetek` and
+`eyetek-client`, share these versions, which come from the repository's
+`v*` tags. See [Status and roadmap](docs/status.md) for what's planned.
+
+
+## 0.7.0 (2026-10-28)
+
+### Added
+
+- Gestures can be recorded first and trained together later. Recording a
+  gesture in the web app no longer retrains the model after each one; the
+  **Train model** button trains them all at once.
+- HTTP API: `GET /api/v1/gestures/{camera_uid}` lists a camera's gesture
+  recordings and which ones its model was trained on, and
+  `POST /api/v1/gestures/{camera_uid}/train` trains it. Gesture
+  calibration sessions can finish with `train: false`.
+- Python client: `camera_gestures()` and `train_gestures()`.
+- The web app's overview points out gesture recordings that haven't been
+  trained yet.
+- The web app's **Monitor** page: live video of each camera, with the face
+  and body landmarks Eyetek finds, extra cameras to watch and record, and
+  recording with a note and recorder plugins.
+- The `/api/v1/video` WebSocket: a camera's live video, with landmarks.
+- The `extra_cameras` setting (and pipeline option): more cameras to stream
+  while tracking runs, which don't affect tracking or gestures.
+- Recordings can take recorder plugins: `plugins` in
+  `POST /api/v1/recording`, and in the Python client's
+  `start_recording()`.
+- Apps can run tracking with settings of their own:
+  `POST /api/v1/pipeline/start` takes `overrides` (a partial settings
+  object) for one run, without changing the saved settings, and a `client`
+  name. The status reports both, as `pipeline.overrides` and
+  `pipeline.client`. Python client: `start(overrides=..., client=...)`.
+- The web app says when an app runs tracking with its own settings, marks
+  the settings it overrides, and can switch back to the saved ones.
+- Calibration sessions take `activate` (to leave the camera's active
+  model as it is) and `label` in their `start` message, and so does
+  `POST /api/v1/gestures/{camera_uid}/train` (Python client:
+  `train_gestures(..., activate=..., label=...)`).
+- Documentation, in `docs/`.
+
+### Changed
+
+- `eyetek serve` stops with a clear message when its HTTP port is taken,
+  instead of running without a web server.
+- Starting a second Eyetek says that Eyetek is already running.
+
+### Removed
+
+- The Qt camera monitor (`eyetek monitor`, `eyetek-monitor`). The web
+  app's Monitor page replaces it. To watch another computer's cameras, open
+  that computer's web app.
+
+### Fixed
+
+- After an update or a new build, browsers could keep showing the old web
+  app. Its pages are now always checked with the server.
+- The Monitor page no longer briefly shows the video of a camera that a
+  test or calibration has just stopped.
+- Gesture recording keeps Cancel and its instructions on the left, out of
+  the moving circle's way.
+- A gesture recording too short to hold any video failed with an unclear
+  error; it now says so, and the recording is discarded.
+- On Windows, the event, ingest, video and calibration WebSockets failed,
+  and unknown `/api` addresses returned the web app instead of 404.
+- Recorder plugins given as a list of import paths (as `PipelineConfig`
+  takes them) failed to load.
+- Clickable controls in the web app show the pointer cursor.
+- The gesture test page uses the same width as the other pages.
+
+
+## 0.6.0 (2026-10-25)
+
+### Added
+
+- The web app, served by `eyetek serve`: choose the camera and tracking
+  mode, calibrate tracking, train gestures, and test both.
+- The `eyetek-client` package: a Python client for the HTTP API, for
+  regular and asyncio code, with models generated from the API schema.
+- `POST /api/v1/screen`: the screen's pixel density.
+- The API's schema is committed as `api/openapi.json`, the contract for
+  generated clients.
+
+### Changed
+
+- `eyetek status` uses the Python client.
+- The API schema marks every field of a response as required.
+
+### Removed
+
+- `PUT /api/v1/settings`. Use `PATCH /api/v1/settings` instead.
+
+
+## 0.5.0 (2026-10-25)
+
+The first release from this repository, which merges the former
+`eyetek-meta` repository and its `common`, `server` and `demo`
+submodules.
+
+### Added
+
+- The engine, and version 1 of the HTTP API: REST endpoints, an event
+  WebSocket, data ingest, calibration sessions, and request security.
+- The `eyetek` command: `serve`, `status`, `cameras`, `models`, `doctor`,
+  `openapi`, `demo`, `monitor`, `train-gestures` and `evaluate-gestures`.
+- Public JSON events over ZeroMQ.
+- Recording samples of external data streams.
+- The `EYETEK_HOME`, `EYETEK_PORT_BASE` and `EYETEK_DEVICE` environment
+  variables.
+
+### Changed
+
+- Recorded video is written with PyAV, instead of a system FFmpeg.

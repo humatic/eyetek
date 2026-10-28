@@ -1,79 +1,84 @@
 # Eyetek
 
-Webcam eye, head, and gesture tracking.
+An open-source eye, head and gesture tracking engine for hands-free apps,
+using an ordinary webcam. Eyetek follows your head and eyes to tell where
+on the screen you're looking, and recognizes facial and body gestures that
+you teach it, like raised eyebrows, a wink, a smile, a head tilt or a
+shrug.
+
+It runs on your own computer as a small server, with a web app to set it
+up, and sends what it sees to your apps as events. It doesn't move the
+mouse pointer, click or type by itself: apps built on it do that. The
+included demo keyboard shows how
+([video](https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm)).
+
+Eyetek is alpha software, developed on Linux; its tests also pass on
+macOS and Windows. Screenshots, platform support
+and the full documentation are on
+[GitHub](https://github.com/humatic/eyetek).
 
 
 ## Install
 
-Requires Python 3.12 or newer:
-
-    pip install eyetek
-
-Include the transitional Qt demo app:
-
-    pip install "eyetek[demo]"
-
-Check that everything works, then start the server:
-
-    eyetek doctor
-    eyetek serve --open
-
-`eyetek serve` runs the tracking engine and its HTTP API (with interactive
-docs at `/docs`) on <http://127.0.0.1:8080>. It listens on localhost only;
-`--public` opens it to the network, protected by an access token.
-
-Other commands (see `eyetek --help`):
-
-- `eyetek status` -- show a running server's status
-- `eyetek cameras` / `eyetek models` -- list cameras and trained models
-- `eyetek openapi` -- print the HTTP API's OpenAPI schema
-- `eyetek demo` / `eyetek monitor` -- the transitional Qt apps (need the
-  `demo` extra)
-- `eyetek train-gestures` / `eyetek evaluate-gestures` -- gesture model tools
-
-For development, see the README at the root of the repository.
-
-
-## Python 3.12 on Raspberry Pi 5
-
-The Raspberry Pi 5 ships with Python 3.13, which is too high a version for Mediapipe.
-
-Safely install an older version of Python with [pyenv](https://github.com/pyenv/pyenv):
+You need Python 3.12 or newer, and a webcam. With
+[uv](https://docs.astral.sh/uv/), which also installs Python if needed:
 
 ```bash
-curl -fsSL https://pyenv.run | bash
-
-echo 'export PYENV_ROOT="$HOME/.pyenv"' >> ~/.bashrc
-echo '[[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.bashrc
-echo 'eval "$(pyenv init - bash)"' >> ~/.bashrc
-
-echo 'export PYENV_ROOT="$HOME/.pyenv"' >> ~/.profile
-echo '[[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.profile
-echo 'eval "$(pyenv init - bash)"' >> ~/.profile
-
-sudo apt update
-sudo apt install -y libssl-dev zlib1g-dev libbz2-dev \
-    libreadline-dev libsqlite3-dev llvm libncurses5-dev \
-    libncursesw5-dev xz-utils tk-dev libgdbm-dev lzma tcl-dev \
-    libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev wget curl make \
-    build-essential openssl
-
-pyenv install 3.12
+uv tool install eyetek
 ```
 
-Note: If unable to install any of the dependencies via APT, try clearing the APT sources ([link](https://forums.raspberrypi.com/viewtopic.php?t=334841)):
+On a computer without an NVIDIA GPU, add `--torch-backend cpu` for a much
+smaller download. Or, with pip, in a virtual environment:
 
 ```bash
-cd /var/lib/apt
-sudo rm -r lists
-sudo apt update
-ls -l /var/lib/apt/lists
+pip install eyetek
 ```
 
-Once Python is installed, create your virtual environment with the new binary:
+The `demo` extra adds a desktop demo app, with a keyboard you type on with
+gaze and gestures: `pip install "eyetek[demo]"`.
+
+See the [installation guide](https://github.com/humatic/eyetek/blob/main/docs/installation.md)
+for details, including the Raspberry Pi 5.
+
+
+## Quick start
 
 ```bash
-~/.pyenv/versions/3.12.13/bin/python3 -m venv .venv --system-site-packages
+eyetek doctor          # check this machine's setup
+eyetek serve --open    # start Eyetek, and open its web app
 ```
 
-Warning: later versions of Mediapipe are not yet supported on the ARM64 Raspberry Pi 5 (ARM64). Hopefully wheels will eventually be published: https://github.com/google-ai-edge/mediapipe/issues/5965
+In the web app, calibrate tracking, record and train the gestures you want,
+and test them. Then use Eyetek from your app, e.g. in Python:
+
+```python
+from eyetek_client import Eyetek
+
+with Eyetek() as eyetek:
+    eyetek.start()  # start tracking with your saved settings
+    for event in eyetek.events(["position", "gesture"]):
+        if event.type == "position":
+            x_cm, y_cm = event.mixed_pos  # from the screen's top-left corner
+        elif event.type == "gesture":
+            print(event.gesture, event.state)  # e.g. SMILE ACTIVE
+```
+
+Other languages can use the same events over WebSocket or ZeroMQ.
+
+
+## Documentation
+
+- [User guide](https://github.com/humatic/eyetek/blob/main/docs/user-guide.md)
+- [Integration](https://github.com/humatic/eyetek/blob/main/docs/integration.md):
+  events, positions in pixels, the Python client, WebSocket, ZeroMQ, the
+  HTTP API
+- [Status and roadmap](https://github.com/humatic/eyetek/blob/main/docs/status.md)
+- [Troubleshooting](https://github.com/humatic/eyetek/blob/main/docs/troubleshooting.md)
+- [All documentation](https://github.com/humatic/eyetek/blob/main/docs/index.md)
+
+
+## License
+
+Apache License 2.0. Copyright 2026 Humatic Labs. Includes MediaPipe model
+files from Google, also under the Apache License 2.0 (see
+[NOTICE](https://github.com/humatic/eyetek/blob/main/NOTICE)).

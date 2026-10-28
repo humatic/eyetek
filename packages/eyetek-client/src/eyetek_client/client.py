@@ -14,6 +14,7 @@ from ._base import (
     Connection,
     EyetekError,
     Requests,
+    UNSET,
     error_for,
     ingest_message,
     parse_event,
@@ -108,9 +109,14 @@ class Eyetek:
         """
         return self._send(Requests.apply(config))
 
-    def start(self):
-        """Run the pipeline described by the server's settings."""
-        return self._send(Requests.start())
+    def start(self, overrides=UNSET, client=UNSET):
+        """
+        Run the pipeline described by the server's settings, with
+        `overrides` (a partial settings dict) for this run only. `client`
+        names who is starting it, for the status. Either one left out keeps
+        the running pipeline's; None clears it.
+        """
+        return self._send(Requests.start(overrides, client))
 
     def stop(self):
         return self._send(Requests.stop())
@@ -135,8 +141,8 @@ class Eyetek:
     def recording(self):
         return self._send(Requests.recording())
 
-    def start_recording(self, kind="record", extra=None):
-        return self._send(Requests.start_recording(kind, extra))
+    def start_recording(self, kind="record", extra=None, plugins=None):
+        return self._send(Requests.start_recording(kind, extra, plugins))
 
     def stop_recording(self):
         return self._send(Requests.stop_recording())
@@ -165,9 +171,9 @@ class Eyetek:
         """A camera's gesture model, and the recordings training uses."""
         return self._send(Requests.camera_gestures(camera_uid))
 
-    def train_gestures(self, camera_uid):
+    def train_gestures(self, camera_uid, activate=True, label=None):
         """Retrain a camera's gesture model on its newest recordings."""
-        return self._send(Requests.train_gestures(camera_uid))
+        return self._send(Requests.train_gestures(camera_uid, activate, label))
 
     # --- Jobs ---------------------------------------------------------------
 

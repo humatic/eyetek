@@ -10,7 +10,6 @@ from eyetek.event_proxy import (
     send_target_event,
 )
 from eyetek.server import ServerManager
-from eyetek.video_broadcast import decompress_frame
 
 
 class SignalBridge(QObject):
@@ -31,34 +30,19 @@ class SignalBridge(QObject):
     start_calibrate = Signal(dict, object)
     stop_calibrate = Signal(dict, object)
 
-    # Compressed video frames
-    video_broadcast = Signal(bytes, bytes)
-
 
 class SignalBridgeLoop(ZmqProcMethod):
-    def __init__(
-        self, *args, bridge=None, subscribe=None, video_addr=None, **kwargs
-    ):
+    def __init__(self, *args, bridge=None, subscribe=None, **kwargs):
         super().__init__(*args, **kwargs)
         if not bridge:
             raise ValueError("SignalBridge required")
         self.bridge = bridge
         self._subscribe = subscribe or {}
 
-        # Remote video stream addresses
-        video_addr = video_addr or []
-        if isinstance(video_addr, str):
-            video_addr = [video_addr]
-        self._video_addresses = video_addr
-
     def run(self, zmq_mgr):
 
         event_sock = subscribe_events(zmq_mgr, **self._subscribe)
-        video_socks = {
-            zmq_mgr.subscribe(addr) for addr in self._video_addresses
-        }
-
-        poller = zmq_mgr.get_poller(event_sock, *video_socks)
+        poller = zmq_mgr.get_poller(event_sock)
 
         while self.keep_running():
             events = dict(poller.poll(200))
@@ -67,11 +51,6 @@ class SignalBridgeLoop(ZmqProcMethod):
             if event_sock in events:
                 parts = event_sock.recv_multipart()
                 self.bridge.new_event.emit(*parts)
-
-            # Emit signals for each remote video stream
-            for sock in events.keys() & video_socks:
-                parts = sock.recv_multipart()
-                self.bridge.video_broadcast.emit(*parts)
 
 
 class SignalBridgeMixin:
@@ -93,7 +72,6 @@ class SignalBridgeMixin:
 
         self.bridge = bridge or SignalBridge()
         self.bridge.new_event.connect(self._on_new_event)
-        self.bridge.video_broadcast.connect(self._on_video_broadcast)
 
         # Connect server signals using QueuedConnection to prevent UI hanging
         self.bridge.start_stream.connect(
@@ -160,15 +138,6 @@ class SignalBridgeMixin:
         return self.on_new_event(msg_type, msg)
 
     def on_new_event(self, msg_type, msg):
-        pass
-
-    @Slot(bytes, bytes)
-    def _on_video_broadcast(self, cam_uid, buf):
-        cam_uid = cam_uid.decode()
-        frame = decompress_frame(buf)
-        return self.on_video_broadcast(cam_uid, frame)
-
-    def on_video_broadcast(self, cam_uid, frame):
         pass
 
     def send_target_event(

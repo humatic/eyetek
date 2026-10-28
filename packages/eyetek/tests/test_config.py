@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
-from eyetek.settings import Settings, SettingsStore
+from eyetek.settings import Settings, SettingsStore, apply_overrides
 
 
 # --- PipelineConfig --------------------------------------------------------
@@ -54,6 +54,7 @@ def test_settings_describe_a_pipeline():
         dict(
             tracking=dict(camera="Cam", mode="eyes", smoothing=0),
             gestures=dict(enabled=True, gestures=["SMILE"]),
+            extra_cameras=["Side cam"],
         )
     )
     config = settings.pipeline_config()
@@ -61,6 +62,7 @@ def test_settings_describe_a_pipeline():
     assert config.tracking.mode == "eyes"
     assert config.tracking.smoothing == 0
     assert config.gestures.enabled and config.gestures.gestures == ["SMILE"]
+    assert config.extra_cameras == ["Side cam"]
 
 
 def test_store_defaults_and_persistence(tmp_path):
@@ -95,6 +97,47 @@ def test_store_rejects_invalid_updates(tmp_path):
     with pytest.raises(ValidationError):
         store.update(dict(tracking=dict(mode="feet")))
     assert store.get() == Settings()
+
+
+def test_overrides_merge_without_saving(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.set_active_calibration("cam1", "model_1.pt")
+    store.set_active_calibration("cam2", "model_2.pt")
+    saved = store.get()
+    settings = apply_overrides(
+        saved,
+        dict(
+            tracking=dict(mode="head", calibrations=dict(cam1="model_3.pt")),
+            gestures=dict(gestures=["SMILE"]),
+        ),
+    )
+    assert settings.tracking.mode == "head"
+    assert settings.tracking.calibrations == {
+        "cam1": "model_3.pt",
+        "cam2": "model_2.pt",
+    }
+    assert settings.gestures.gestures == ["SMILE"]
+    assert store.get() == saved  # the saved settings don't change
+
+    # None drops a saved model choice; no overrides change nothing
+    settings = apply_overrides(
+        saved, dict(tracking=dict(calibrations=dict(cam1=None)))
+    )
+    assert settings.tracking.calibrations == {"cam2": "model_2.pt"}
+    assert apply_overrides(saved, None) == saved
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        dict(tracking=dict(mode="feet")),
+        dict(tracking=dict(nope=1)),
+        dict(autostart=True),  # only tracking and gestures
+    ],
+)
+def test_invalid_overrides_are_rejected(overrides):
+    with pytest.raises(ValidationError):
+        apply_overrides(Settings(), overrides)
 
 
 def test_store_returns_copies(tmp_path):

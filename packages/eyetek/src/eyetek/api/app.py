@@ -21,7 +21,7 @@ from ..events import (
 )
 from ..pipeline import PipelineError
 from ..registry import ModelNotFound
-from . import routes, sessions, ws
+from . import routes, sessions, video, ws
 from .schemas import API_VERSION, JobEvent, StatusEvent
 from .security import SecurityConfig, SecurityMiddleware
 
@@ -90,16 +90,28 @@ class WebUIFiles(StaticFiles):
     The web UI's files, falling back to index.html for unknown paths that
     look like pages (no file extension, outside /api), so that the
     single-page app's own routes (e.g. /tracking/calibrate) load the app.
+
+    Files in assets/ have their content's hash in their names, so browsers
+    may keep them; everything else (index.html above all) is checked with
+    the server each time, so a new build shows up on the next reload.
     """
 
     async def get_response(self, path, scope):
+        path = path.replace("\\", "/")  # Windows separators
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except HTTPException as e:
             is_page = "." not in path.rsplit("/", 1)[-1]
             if e.status_code != 404 or not is_page or path.startswith("api/"):
                 raise
-            return await super().get_response("index.html", scope)
+            response = await super().get_response("index.html", scope)
+            path = "index.html"
+        if path.startswith("assets/"):
+            cache = "public, max-age=31536000, immutable"
+        else:
+            cache = "no-cache"
+        response.headers["Cache-Control"] = cache
+        return response
 
 
 def get_webui_dir():
@@ -130,6 +142,7 @@ def create_app(engine=None, security=None, dev=False, webui_dir=None):
     app.include_router(routes.router, prefix=API_PREFIX)
     app.include_router(ws.router, prefix=API_PREFIX)
     app.include_router(sessions.router, prefix=API_PREFIX)
+    app.include_router(video.router, prefix=API_PREFIX)
 
     security = security or SecurityConfig()
     if dev:

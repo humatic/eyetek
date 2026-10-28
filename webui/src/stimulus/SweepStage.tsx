@@ -1,11 +1,13 @@
 // Full-window stage for gesture calibration: a target sweeps out and back
 // (see gestureSweep.ts) while the user performs the gesture in time with it.
+// Sweeps run along the stage's middle lines, so Cancel (top) and the
+// instructions (bottom) sit on the left, out of their way.
 
 import { useEffect, useRef, useState } from "react"
 
 import type { createGestureSweep } from "./gestureSweep"
 import { getStageOrigin } from "./geometry"
-import { CameraReady, FaceHint, Stage, StageTopBar, useStageExit } from "./Stage"
+import { CameraReady, FaceHint, Stage, StageExitButton, useStageExit } from "./Stage"
 
 const RADIUS = 56 // target radius, px
 const EDGE_GAP = 24
@@ -38,6 +40,7 @@ export function SweepStage({ sweep, action, cameraReady, tracking, onFrame, onDo
     let raf = 0
     let start: number | null = null
     let shownRepetition = -1
+    let shownLabel: string | null = null
 
     const tick = (now: number) => {
       const stage = stageRef.current
@@ -52,7 +55,11 @@ export function SweepStage({ sweep, action, cameraReady, tracking, onFrame, onDo
       ]
       el.style.transform = `translate3d(${coord[0] - RADIUS}px, ${coord[1] - RADIUS}px, 0)`
       el.style.visibility = "visible"
-      if (labelRef.current) labelRef.current.textContent = frame.label
+      // Only when it changes: new text repaints the target, glow and all
+      if (labelRef.current && frame.label !== shownLabel) {
+        shownLabel = frame.label
+        labelRef.current.textContent = frame.label
+      }
       if (frame.repetition !== shownRepetition) {
         shownRepetition = frame.repetition
         setRepetition(frame.repetition)
@@ -72,15 +79,19 @@ export function SweepStage({ sweep, action, cameraReady, tracking, onFrame, onDo
     <Stage ref={stageRef} label="Gesture calibration">
       <div
         ref={targetRef}
-        className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full bg-target text-3xl font-semibold text-stage shadow-[0_0_40px_6px] shadow-target/30"
+        className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-4 border-stage bg-target text-3xl font-semibold text-stage shadow-[0_0_48px_8px] shadow-target/30 will-change-transform"
         style={{ width: 2 * RADIUS, height: 2 * RADIUS, visibility: "hidden" }}
         aria-hidden
       >
         <span ref={labelRef} className="tabular-nums" />
       </div>
-      <StageTopBar onClick={() => onCancel("cancelled")} />
+      <div className="absolute left-0 top-0 p-4">
+        <StageExitButton onClick={() => onCancel("cancelled")} />
+      </div>
       <div
-        className="absolute inset-x-0 bottom-6 flex flex-col items-center gap-2 px-4 text-center"
+        className="absolute bottom-6 left-0 flex flex-col items-start gap-2 px-4"
+        // Clear of the up and down sweeps' path through the middle
+        style={{ maxWidth: `calc(50% - ${RADIUS + 8}px)` }}
         aria-live="polite"
       >
         {cameraReady ? (

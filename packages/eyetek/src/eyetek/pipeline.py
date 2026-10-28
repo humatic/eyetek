@@ -31,6 +31,7 @@ class ResolvedPipeline:
     model_path: str
     weights: list
     smoothing: float | None
+    extra_cameras: list = field(default_factory=list)  # CameraInfo
     gestures: list = field(default_factory=list)  # names; empty means all
     gesture_model_ids: list = field(default_factory=list)
     gesture_model_paths: list = field(default_factory=list)
@@ -41,12 +42,28 @@ class ResolvedPipeline:
 
     @property
     def cameras(self):
-        """Cameras to stream: tracking's, plus gestures' if different."""
-        cameras = [self.tracking_camera]
-        gesture = self.gesture_camera
-        if gesture and gesture.camera_uid != self.tracking_camera.camera_uid:
-            cameras.append(gesture)
-        return cameras
+        """
+        Cameras to stream: tracking's, gestures' if different, then the
+        extra ones.
+        """
+        cameras = {}
+        for camera in [
+            self.tracking_camera,
+            self.gesture_camera,
+            *self.extra_cameras,
+        ]:
+            if camera is not None:
+                cameras.setdefault(camera.camera_uid, camera)
+        return list(cameras.values())
+
+    @property
+    def tracking_cameras(self):
+        """Cameras whose estimates make the position (not extra ones)."""
+        extra = {c.camera_uid for c in self.extra_cameras}
+        extra -= {self.tracking_camera.camera_uid}
+        if self.gesture_camera is not None:
+            extra -= {self.gesture_camera.camera_uid}
+        return [c for c in self.cameras if c.camera_uid not in extra]
 
     @property
     def gestures_enabled(self):
@@ -71,6 +88,7 @@ class ResolvedPipeline:
             landmark_kwargs=dict(face=self.face, pose=self.pose),
             inference_kwargs=dict(
                 model_path=self.model_path,
+                cameras=[c.camera_uid for c in self.tracking_cameras],
                 filter_kwargs=dict(
                     mixer_kwargs=dict(
                         weights=list(self.weights),
@@ -162,9 +180,18 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
             )
             gesture_camera = None
 
+    # Extra cameras that aren't connected are skipped: they're only watched
+    extra_cameras = []
+    for spec in config.extra_cameras:
+        try:
+            extra_cameras.append(find_camera(spec, cameras=cameras))
+        except ValueError:
+            logger.warning("Extra camera not connected: %s", spec)
+
     return ResolvedPipeline(
         tracking_camera=tracking_camera,
         gesture_camera=gesture_camera,
+        extra_cameras=extra_cameras,
         tracking=tracking.enabled,
         model_id=model_id,
         model_path=model_path,

@@ -59,8 +59,7 @@ def test_pack_unpack_roundtrip(strategy, data):
 
 def test_pack_sizes_are_stable():
     # The wire format is shared between processes (and, for now, with
-    # external consumers such as signalnet). Changing a size is a breaking
-    # change.
+    # external consumers). Changing a size is a breaking change.
     sizes = {
         m.CameraFrameHeader: 40,
         m.LandmarkResultHeader: 40,

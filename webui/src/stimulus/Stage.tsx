@@ -34,13 +34,20 @@ export function Stage({
   )
 }
 
-export function StageTopBar({ label = "Cancel", onClick }: { label?: string; onClick: () => void }) {
+export function StageExitButton({ label = "Cancel", onClick }: { label?: string; onClick: () => void }) {
+  return (
+    <Button variant="outline" onClick={onClick} className="shrink-0 bg-stage/80">
+      <X aria-hidden />
+      {label}
+    </Button>
+  )
+}
+
+// Centered at the top: for stages whose targets use the corners
+export function StageTopBar({ label, onClick }: { label?: string; onClick: () => void }) {
   return (
     <div className="absolute inset-x-0 top-0 flex justify-center p-4">
-      <Button variant="outline" onClick={onClick} className="bg-stage/80">
-        <X aria-hidden />
-        {label}
-      </Button>
+      <StageExitButton label={label} onClick={onClick} />
     </div>
   )
 }

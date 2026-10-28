@@ -1,11 +1,18 @@
 import logging
 import threading
+import time
 import uvicorn
 
 from contextlib import contextmanager
 
+from ..common import BadInput
+
 
 logger = logging.getLogger(__name__)
+
+
+# Seconds the web server gets to start listening
+STARTUP_TIMEOUT = 30
 
 
 def split_addr(addr):
@@ -71,9 +78,28 @@ def threaded_web_server(addr, init_state=None, join_timeout=None, app=None):
     )
     config_uvicorn_logging()
 
+    def run():
+        try:
+            server.run()
+        except SystemExit:
+            pass  # uvicorn exits when it can't start (reported below)
+
     logger.info("Starting API web server: http://%s:%s", host, port)
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=run, daemon=True)
     thread.start()
+
+    # Wait until it listens, so that a failure to (e.g. the port is taken)
+    # stops the caller instead of leaving it running without a web server
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    while not server.started and thread.is_alive():
+        if time.monotonic() > deadline:
+            break
+        time.sleep(0.05)
+    if not server.started:
+        server.should_exit = True
+        raise BadInput(
+            f"Can't serve on port {port}: is another program using it?"
+        )
 
     try:
         yield

@@ -46,7 +46,7 @@ export function groupLabel(name: string) {
 export const TRACK_MODE_DESCRIPTIONS: Record<string, string> = {
   head_eyes: "Head movement steers, eye movement refines. Steady and precise.",
   head: "Only head movement steers the cursor.",
-  eyes: "Only eye movement steers the cursor. Fast, but harder to hold still.",
+  eyes: "Only eye movement steers the cursor. Fast, but less accurate.",
 }
 
 export function formatDate(ms?: number | null) {

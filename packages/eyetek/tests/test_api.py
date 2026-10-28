@@ -1,12 +1,14 @@
+import asyncio
 import threading
 import time
 
 import pytest
 
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketDisconnect
 
-from eyetek.api.app import create_app
+from eyetek.api.app import WebUIFiles, create_app
 from eyetek.api.security import SecurityConfig
 from eyetek.camera import CameraInfo
 from eyetek.common import ZmqManager, mp_context
@@ -23,7 +25,7 @@ from eyetek.events import bus_to_event
 from eyetek.messages import DiscreteGesture, FilteredPosition, StreamSample
 from eyetek.pipeline import PipelineError
 from eyetek.registry import ModelRegistry
-from eyetek.settings import SettingsStore
+from eyetek.settings import SettingsStore, apply_overrides
 
 
 # The test client ignores base_url for WebSockets
@@ -79,15 +81,16 @@ class FakeEngine:
         self.calls.append(("apply", config))
         return self.status()
 
-    def start_pipeline(self):
-        self.calls.append(("start",))
+    def start_pipeline(self, **options):
+        apply_overrides(self.settings.get(), options.get("overrides"))
+        self.calls.append(("start", options))
         return self.status()
 
     def stop_pipeline(self):
         self.calls.append(("stop",))
         return self.status()
 
-    def start_recording(self, kind="record", extra=None):
+    def start_recording(self, kind="record", extra=None, plugins=None):
         if ("record", "record", None) in self.calls:
             raise EngineError("Already recording")
         self.calls.append(("record", kind, extra))
@@ -153,6 +156,29 @@ def test_pipeline(client, engine):
     assert client.post("/api/v1/pipeline/start").status_code == 200
     assert client.post("/api/v1/pipeline/stop").status_code == 200
     assert [c[0] for c in engine.calls] == ["apply", "start", "stop"]
+
+
+def test_pipeline_start_options(client, engine):
+    start = "/api/v1/pipeline/start"
+    overrides = dict(tracking=dict(mode="head"))
+    r = client.post(start, json=dict(overrides=overrides, client="Test app"))
+    assert r.status_code == 200
+    assert engine.calls[-1] == (
+        "start",
+        dict(overrides=overrides, client="Test app"),
+    )
+    # Left out: kept; null: cleared
+    client.post(start, json=dict(client="Other"))
+    assert engine.calls[-1] == ("start", dict(client="Other"))
+    client.post(start, json=dict(overrides=None))
+    assert engine.calls[-1] == ("start", dict(overrides=None))
+    client.post(start)
+    assert engine.calls[-1] == ("start", {})
+
+    r = client.post(start, json=dict(overrides=dict(tracking=dict(mode="x"))))
+    assert r.status_code == 422
+    r = client.post(start, json=dict(overides={}))
+    assert r.status_code == 422  # typos are rejected
 
 
 def test_pipeline_errors(client, engine):
@@ -411,3 +437,28 @@ def test_single_page_app_routes_load_the_app(engine, tmp_path):
         assert client.get("/logo.svg").text == "<svg/>"
         assert client.get("/missing.png").status_code == 404
         assert client.get("/api/v1/nope").status_code == 404
+
+
+def test_web_app_pages_are_revalidated_and_assets_kept(engine, tmp_path):
+    # A new build must show on the next reload, so the pages (which name
+    # the current assets) are never used without checking with the server
+    (tmp_path / "ui" / "assets").mkdir(parents=True)
+    (tmp_path / "ui" / "index.html").write_text("<p>app</p>")
+    (tmp_path / "ui" / "assets" / "index-abc123.js").write_text("app()")
+    app = create_app(engine, webui_dir=str(tmp_path / "ui"))
+    with TestClient(app, base_url="http://localhost") as client:
+        for page in ("/", "/index.html", "/tracking/calibrate"):
+            response = client.get(page)
+            assert response.headers["cache-control"] == "no-cache", page
+        response = client.get("/assets/index-abc123.js")
+        assert "immutable" in response.headers["cache-control"]
+
+
+def test_single_page_app_refuses_api_paths_with_windows_separators(tmp_path):
+    # Starlette gives StaticFiles Windows paths with backslashes
+    (tmp_path / "index.html").write_text("<p>app</p>")
+    files = WebUIFiles(directory=tmp_path)
+    scope = {"type": "http", "method": "GET", "headers": []}
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(files.get_response("api\\v1\\nope", scope))
+    assert e.value.status_code == 404

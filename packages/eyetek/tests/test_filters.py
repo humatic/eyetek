@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from eyetek.inference import (
+    _tracked_inputs,
     AdaptiveXYFilter,
     ComponentMixer,
     FuseCoordinateStreams,
@@ -109,3 +110,13 @@ def test_sort_holding():
     ready, holding = _sort_holding([(_header(20), None)], outputs)
     assert [m.timestamp for m in ready] == [10, 20]
     assert [m.timestamp for m in holding] == [30]
+
+
+def test_inference_leaves_out_untracked_cameras():
+    class Header:
+        def __init__(self, camera):
+            self.camera = camera
+
+    inputs = [(Header("a"), 1), (Header("b"), 2)]
+    assert _tracked_inputs(inputs, None) == inputs
+    assert _tracked_inputs(inputs, {"a"}) == [inputs[0]]

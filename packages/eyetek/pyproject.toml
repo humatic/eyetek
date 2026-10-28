@@ -1,12 +1,25 @@
 [project]
 name = "eyetek"
-description = "Webcam eye, head, and gesture tracking."
+description = "Open-source eye, head and gesture tracking engine for hands-free apps, using an ordinary webcam."
 readme = "README.md"
 authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dynamic = ["version"]
+keywords = [
+    "eye tracking",
+    "gaze tracking",
+    "head tracking",
+    "webcam",
+    "gesture recognition",
+    "facial gestures",
+    "hands-free",
+    "assistive technology",
+    "accessibility",
+    "AAC",
+    "mediapipe",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -19,6 +32,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Topic :: Adaptive Technologies",
     "Topic :: Scientific/Engineering :: Image Recognition",
     "Topic :: Scientific/Engineering :: Human Machine Interfaces",
 ]
@@ -35,6 +49,8 @@ dependencies = [
     "pyzmq>=27.1.0",
     "rich>=13.8.0",
     "torch>=2.3.1",
+    # zmq.asyncio needs it for Windows' default (proactor) event loop
+    "tornado>=6.1; sys_platform == 'win32'",
     "uvicorn>=0.42.0",
 ]
 
@@ -46,7 +62,6 @@ demo = ["pyside6>=6.10.2"]
 eyetek = "eyetek.cli:main"
 eyetek-server = "eyetek.cli:serve_main"
 eyetek-demo = "eyetek.demo.gui:main"
-eyetek-monitor = "eyetek.demo.monitor:main"
 
 [project.urls]
 Homepage = "https://github.com/humatic/eyetek"

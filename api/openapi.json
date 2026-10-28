@@ -199,8 +199,25 @@
     "/api/v1/pipeline/start": {
       "post": {
         "summary": "Start Pipeline",
-        "description": "Run the pipeline described by the settings.",
+        "description": "Run the pipeline described by the settings, with optional overrides\nfor this run only. While it runs, starting again applies changed\nsettings, and keeps the overrides unless the request replaces them.",
         "operationId": "start_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StartPipeline"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -208,6 +225,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EngineStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -650,7 +677,7 @@
     "/api/v1/gestures/{camera_uid}/train": {
       "post": {
         "summary": "Train Camera Gestures",
-        "description": "Retrain a camera's gesture model on the newest recording of each\ngesture. The new model becomes the camera's active one; follow the job\nfor progress.",
+        "description": "Retrain a camera's gesture model on the newest recording of each\ngesture. The new model becomes the camera's active one (unless\n`activate` is false); follow the job for progress.",
         "operationId": "train_camera_gestures",
         "parameters": [
           {
@@ -663,6 +690,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TrainGestures"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1655,6 +1699,14 @@
           "gestures": {
             "$ref": "#/components/schemas/GestureConfig"
           },
+          "extra_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extra Cameras",
+            "description": "More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures."
+          },
           "face": {
             "type": "boolean",
             "title": "Face",
@@ -1786,6 +1838,31 @@
             },
             "type": "array",
             "title": "Gestures"
+          },
+          "overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides",
+            "description": "Settings overrides the pipeline runs with, on top of the saved settings (only what they change; same shape as the settings). Null: the saved settings as they are."
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client",
+            "description": "Who started the pipeline, as they named themselves when starting it (e.g. an app and its user)."
           }
         },
         "type": "object",
@@ -1799,7 +1876,9 @@
           "model_id",
           "gesture_camera_uid",
           "gesture_model_ids",
-          "gestures"
+          "gestures",
+          "overrides",
+          "client"
         ],
         "title": "PipelineStatus"
       },
@@ -1961,6 +2040,14 @@
           },
           "gestures": {
             "$ref": "#/components/schemas/GestureSettings"
+          },
+          "extra_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Extra Cameras",
+            "description": "More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures."
           }
         },
         "additionalProperties": false,
@@ -1969,9 +2056,43 @@
           "version",
           "autostart",
           "tracking",
-          "gestures"
+          "gestures",
+          "extra_cameras"
         ],
         "title": "Settings"
+      },
+      "StartPipeline": {
+        "properties": {
+          "overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides",
+            "description": "A partial settings object (its tracking and gestures parts), merged into the saved settings for this run only. In the calibrations and models maps, null drops the saved choice for a camera, so it uses its newest model."
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client",
+            "description": "Who is starting the pipeline (e.g. an app and its user), shown in the status."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StartPipeline",
+        "description": "Starting the pipeline from the settings. A field left out keeps the\nrunning pipeline's (null clears it); stopping clears both."
       },
       "StartRecording": {
         "properties": {
@@ -1997,6 +2118,21 @@
             ],
             "title": "Extra",
             "description": "Context saved with the recording (JSON object)."
+          },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins",
+            "description": "Recorder plugin classes, as import paths, that add data to the recording. Default: the pipeline's plugins."
           }
         },
         "additionalProperties": false,
@@ -2173,6 +2309,31 @@
           "calibrations"
         ],
         "title": "TrackingSettings"
+      },
+      "TrainGestures": {
+        "properties": {
+          "activate": {
+            "type": "boolean",
+            "title": "Activate",
+            "description": "Make the new model the camera's active one.",
+            "default": true
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "A label for the new model."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TrainGestures"
       },
       "ValidationError": {
         "properties": {

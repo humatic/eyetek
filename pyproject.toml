@@ -41,4 +41,8 @@ select = ["E", "F", "W"]
 testpaths = ["packages/eyetek/tests", "packages/eyetek-client/tests"]
 addopts = "-ra"
 # Warnings fail the suite, so new ones are fixed rather than piling up
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # zmq.asyncio on Windows (see eyetek.api.ws)
+    "ignore:Proactor event loop does not implement add_reader:RuntimeWarning",
+]

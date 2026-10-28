@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { api, type ModelInfo } from "@/api/client"
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
+import { OverriddenBadge, useOverrides } from "@/components/Overrides"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,6 +27,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Slider } from "@/components/ui/slider"
 import { findCamera } from "@/lib/cameras"
 import { TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
+import { clientName, overriddenValue } from "@/lib/overrides"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
 import { useSettings } from "@/state/useSettings"
@@ -68,7 +70,12 @@ export function TrackingPage() {
           <CardTitle className="text-xl">Settings</CardTitle>
         </CardHeader>
         <CardContent className="divide-y">
-          <SettingRow label="Camera" htmlFor="camera" description="The webcam that watches you.">
+          <SettingRow
+            label="Camera"
+            htmlFor="camera"
+            description="The webcam that watches you."
+            badge={<OverriddenBadge path={["tracking", "camera"]} />}
+          >
             <CameraSelect
               id="camera"
               cameras={cameras}
@@ -80,9 +87,12 @@ export function TrackingPage() {
 
           <div className="space-y-3 py-4">
             <div>
-              <p className="font-medium" id="mode-label">
-                Mode
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium" id="mode-label">
+                  Mode
+                </p>
+                <OverriddenBadge path={["tracking", "mode"]} />
+              </div>
               <p className="text-sm text-muted-foreground">What moves the cursor.</p>
             </div>
             <RadioGroup
@@ -121,7 +131,8 @@ export function TrackingPage() {
           <SettingRow
             label="Steadiness"
             htmlFor="smoothing"
-            description="Filters out small jitters of the cursor. Higher is steadier but less responsive to fine movements."
+            description="Damps cursor movements smaller than this many centimeters on the screen, such as jitter; larger ones pass through. Higher holds the cursor stiller, but makes small, deliberate moves sluggish."
+            badge={<OverriddenBadge path={["tracking", "smoothing"]} />}
           >
             <div className="flex items-center gap-4">
               <Slider
@@ -138,8 +149,8 @@ export function TrackingPage() {
                 disabled={!settings || saving}
                 aria-label="Steadiness"
               />
-              <span className="w-12 text-right tabular-nums text-muted-foreground">
-                {(smoothingDraft ?? smoothing) === 0 ? "Off" : (smoothingDraft ?? smoothing).toFixed(1)}
+              <span className="w-16 shrink-0 whitespace-nowrap text-right tabular-nums text-muted-foreground">
+                {(smoothingDraft ?? smoothing) === 0 ? "Off" : `${(smoothingDraft ?? smoothing).toFixed(1)} cm`}
               </span>
             </div>
           </SettingRow>
@@ -178,6 +189,9 @@ function Calibrations({
   const mine = (models ?? [])
     .filter((m) => m.camera_uid === cameraUid || m.camera_uid === null)
     .reverse() // newest first
+  // The calibration an app's overrides use instead, while it runs
+  const { overrides, client } = useOverrides()
+  const overriding = overriddenValue(overrides, ["tracking", "calibrations", cameraUid])
 
   const refresh = () => {
     reload()
@@ -187,7 +201,10 @@ function Calibrations({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Calibrations</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+          Calibrations
+          <OverriddenBadge path={["tracking", "calibrations", cameraUid]} />
+        </CardTitle>
         <CardDescription>
           For {cameraName}. The active one is used whenever tracking runs on this camera.
         </CardDescription>
@@ -210,6 +227,7 @@ function Calibrations({
                 key={model.id}
                 model={model}
                 active={model.id === active?.id}
+                inUseBy={model.id === overriding && model.id !== active?.id ? clientName(client) : null}
                 onUse={() => onUse(model.id)}
                 onChanged={refresh}
               />
@@ -224,11 +242,13 @@ function Calibrations({
 function CalibrationRow({
   model,
   active,
+  inUseBy,
   onUse,
   onChanged,
 }: {
   model: ModelInfo
   active: boolean
+  inUseBy: string | null // the app whose overrides use it instead
   onUse: () => void
   onChanged: () => void
 }) {
@@ -285,6 +305,11 @@ function CalibrationRow({
                 <Badge className="gap-1">
                   <Check className="size-3.5" aria-hidden />
                   Active
+                </Badge>
+              )}
+              {inUseBy && (
+                <Badge variant="outline" className="border-warning/60 bg-warning/10 font-normal text-foreground">
+                  In use by {inUseBy}
                 </Badge>
               )}
             </p>

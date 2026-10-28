@@ -1,0 +1,379 @@
+# User guide
+
+How to set up and use Eyetek with its web app. It covers calibrating
+tracking, teaching Eyetek your gestures, and keeping it running for the
+apps that use it.
+
+- [How Eyetek works](#how-eyetek-works)
+- [Start Eyetek](#start-eyetek)
+- [The overview](#the-overview)
+- [Tracking](#tracking)
+- [Calibrate tracking](#calibrate-tracking)
+- [Test tracking](#test-tracking)
+- [Gestures](#gestures)
+- [Monitor](#monitor)
+- [Tips for good results](#tips-for-good-results)
+- [Start Eyetek at login](#start-eyetek-at-login)
+- [Set it up for someone else](#set-it-up-for-someone-else)
+- [Your data](#your-data)
+- [Accessibility](#accessibility)
+- [The demo app](#the-demo-app)
+
+
+## How Eyetek works
+
+Eyetek watches you through a webcam. In every video frame, it finds your
+face and shoulders. It estimates where your eyes and head point, and works
+out which spot on the screen they point at. It also watches for the
+gestures you've taught it, like a smile or raised eyebrows.
+
+Eyetek sends what it finds to apps as a stream of *events*. A position
+event comes many times a second. A gesture event comes whenever a gesture
+starts or stops.
+
+Eyetek itself doesn't move your mouse pointer or press keys. Apps built on
+it decide what a position or a gesture does. See
+[Integration](integration.md) for how apps connect.
+
+Everything runs on your computer. Video is processed as it arrives, and
+isn't sent anywhere.
+
+
+## Start Eyetek
+
+```bash
+eyetek serve --open
+```
+
+This starts Eyetek, and opens its web app in your browser at
+<http://127.0.0.1:8080>. Keep the command running while you use Eyetek.
+Stop it with Ctrl+C.
+
+Starting Eyetek doesn't turn on the camera yet. You start tracking from the
+web app, or right away with `eyetek serve --start`. To start tracking
+whenever Eyetek starts, turn on **System → Start tracking with the
+server**.
+
+Only one Eyetek runs at a time. Its web app only answers on this computer,
+unless you start it with `--public` (see [Set it up for someone
+else](#set-it-up-for-someone-else)).
+
+
+## The overview
+
+![The overview page, with a notice about untrained gesture recordings](images/overview.png)
+
+The overview shows whether tracking is running. It also shows the camera,
+calibration, mode and gestures in use.
+
+- **Start tracking** runs it with your saved settings.
+- **Test tracking** lets you try it.
+- **Activity** shows the progress of training and recordings.
+
+An app that uses Eyetek can start tracking with some settings of its own,
+for example a different mode for one of its users. While it does, every
+page says which app is running tracking and what it changes, and marks
+those settings **Overridden**. Your saved settings stay as they are: you
+can still change them, and they apply again when the app stops tracking.
+**Use my settings** switches to them right away.
+
+When some gesture recordings haven't been trained yet, the overview says
+so, with a button to train them.
+
+
+## Tracking
+
+![The tracking page](images/tracking.png)
+
+The **Tracking** page sets what moves the position on the screen. (The web
+app calls it the *cursor*. Apps often draw it as one.)
+
+- **Camera**: the webcam to track with.
+- **Mode**: what steers the position.
+    - **Head + Eyes** (recommended): head movement steers, and eye movement
+      refines. Steady and precise.
+    - **Head**: only head movement steers.
+    - **Eyes**: only eye movement steers. Fast, but less accurate.
+- **Steadiness**: damps cursor movements smaller than this many
+  centimeters on the screen, such as jitter; larger ones pass through
+  unchanged. Higher holds the cursor stiller, but makes small, deliberate
+  moves sluggish. *Off* turns the filter off.
+- **Calibrations**: the calibrations made for this camera.
+    - The *Active* one is used whenever tracking runs with this camera.
+      **Use** makes another one active.
+    - Each shows its *fit error*: how far off it was on its own targets, on
+      average, in centimeters. Lower is better.
+    - The pencil renames a calibration. The trash can deletes it.
+
+Changes apply right away, also while tracking runs.
+
+
+## Calibrate tracking
+
+A calibration teaches Eyetek where you sit, relative to the camera and the
+screen. Without one, Eyetek uses a generic model, which is much less
+accurate. Calibrate once per camera and seat. Calibrate again when you move
+the camera, the screen, or where you sit.
+
+1. Open **Tracking → New calibration**.
+2. Choose the options, or keep the defaults:
+    - **Dwell sensitivity**: how steadily your eyes must hold on each
+      target. If targets won't complete, try a more lenient setting.
+    - **Rounds**: each round shows a target in every corner. More rounds
+      take longer, but are more accurate.
+    - **Fullscreen**: use the whole screen (recommended).
+3. Select **Start**, and sit as you normally would. Once the camera is
+   ready, a circle appears in each corner of the screen in turn. Look at
+   the cross in its center until the circle shrinks away.
+4. Eyetek trains the calibration, which takes a few seconds. It's used
+   right away.
+
+<!-- Screenshot to come: replace docs/images/calibration.png. -->
+![Screenshot coming soon: calibrating tracking](images/calibration.png)
+
+If the camera can't see your face, a hint says so. A target only completes
+while the camera can see your face. To stop a calibration without saving
+it, press Escape or select **Exit**. Switching to another window or tab
+stops it too.
+
+
+## Test tracking
+
+**Tracking → Test**, or **Test tracking** on the overview, shows a bubble
+that follows your gaze, and targets to steer it onto. Hold the bubble on a
+target until it pops. It's a good way to try modes, steadiness and
+calibrations. Press Escape or select **Exit** to end the test.
+
+<!-- Screenshot to come: replace docs/images/tracking-test.png. -->
+![Screenshot coming soon: testing tracking](images/tracking-test.png)
+
+
+## Gestures
+
+![The gestures page](images/gestures.png)
+
+Eyetek can recognize 18 gestures, in four groups:
+
+| Group | Gestures |
+|---|---|
+| Eyes and brows | Blink left, Blink right, Blink both, Brows up, Brows down |
+| Mouth | Pucker, Smile, Smirk left, Smirk right |
+| Head | Head turn left, Head turn right, Head nod up, Head nod down, Head tilt left, Head tilt right |
+| Shoulders | Shoulder up left, Shoulder up right, Shoulder up both |
+
+Within a group, Eyetek recognizes only one gesture at a time. Gestures from
+different groups can happen together. Two more gestures combine others:
+*Blink either* (left or right) and *Head tilt either*. Apps see these
+gestures by their [event names](integration.md#gesture-names).
+
+Each camera has one gesture model, trained on recordings of you doing each
+gesture. Using a gesture takes two steps: record it, then train the model.
+
+### Record a gesture
+
+1. On the **Gestures** page, select **Record** next to the gesture.
+2. Choose how many **Repetitions** to record. More is more reliable. Then
+   select **Start**.
+3. A circle moves from the center of the screen toward its edge, in the
+   direction of the arrow shown before you start. Then it moves back. This
+   repeats several times. Do the gesture as the circle moves out, and relax
+   as it comes back. A countdown in the circle shows when the next one
+   starts.
+
+A recording takes about half a minute. Afterwards, **Train now** trains the
+model straight away. **Record another gesture** lets you record more first.
+
+<!-- Screenshot to come: replace docs/images/gesture-recording.png. -->
+![Screenshot coming soon: recording a gesture](images/gesture-recording.png)
+
+### Train the model
+
+Training uses the newest recording of every gesture. So record all the
+gestures you want first, then train once.
+
+- Gestures recorded since the last training show **Needs training**.
+- **Train model** trains them all together. Its progress shows on the page
+  and on the overview.
+- Recording a gesture again replaces its old recording at the next
+  training.
+
+### Choose and test gestures
+
+- **Detect gestures** turns gesture recognition on or off.
+- **Camera** chooses which camera watches for gestures. It's usually the
+  tracking camera, but it can be a second one. (Setups with several cameras
+  are still largely untested.)
+- **Report**, next to each trained gesture, chooses which gestures Eyetek
+  sends to apps.
+- **Test gestures** shows a tile for each reported gesture. A tile lights
+  up while its gesture is recognized. Its bar shows how sure Eyetek is.
+
+<!-- Screenshot to come: replace docs/images/gesture-test.png. -->
+![Screenshot coming soon: testing gestures](images/gesture-test.png)
+
+
+## Monitor
+
+The **Monitor** page shows what the cameras see, live, while tracking
+runs. It's the place to check that Eyetek finds your face and body, and to
+record sessions.
+
+<!-- Screenshot to come: replace docs/images/monitor.png. -->
+![Screenshot coming soon: the Monitor page](images/monitor.png)
+
+- **Face landmarks** and **Body landmarks** draw what MediaPipe finds over
+  the video: red points on the face, green points on the body. If none
+  appear, Eyetek can't see you well; see [Tips for good
+  results](#tips-for-good-results).
+- **Cameras** lists the connected cameras. The tracking camera always
+  streams while tracking runs, and so does the gesture camera if it's
+  another one. Turn on **Stream** for any other camera to watch and record
+  it too. These extra cameras don't affect tracking or gestures, and stay
+  on until you turn them off.
+- **Recording** saves every streaming camera's video, with the landmarks
+  and positions Eyetek finds, in the data folder's `record/` folder. An
+  optional note is saved with it. Under **Show advanced options**,
+  recorder plugins can add data of their own. See [Recording
+  data](integration.md#recording-data) for what a recording contains.
+
+The page starts tracking only when you select **Start tracking**. To watch
+another computer's cameras, open that computer's web app: start Eyetek
+there with `eyetek serve --public` (see [Set it up for someone
+else](#set-it-up-for-someone-else)).
+
+
+## Tips for good results
+
+- **Light your face evenly** from the front. Avoid a bright window behind
+  you.
+- **Put the camera at the top of the screen**, centered and facing you.
+  Keep it in place after calibrating.
+- **Sit at your usual distance**, with your face fully in view. For the
+  shoulder gestures, keep your shoulders in view too.
+- **Calibrate in the seat you'll use**, and calibrate again when that
+  changes.
+- **Make gestures clearly** when you record them, the same way you'll make
+  them later.
+- **If the position jitters**, raise the steadiness, or use the Head + Eyes
+  mode.
+
+More in [Troubleshooting](troubleshooting.md).
+
+
+## Start Eyetek at login
+
+Eyetek doesn't install itself as a service. To run it whenever you log
+in, use your system's own tools. Combine this with **System → Start
+tracking with the server**, or add `--start` to the command, to start
+tracking too.
+
+### Linux
+
+On Linux with systemd (most distributions), create a user service:
+
+1. Find the `eyetek` command's full path: run `command -v eyetek` where
+   `eyetek` works (e.g. with its virtual environment active).
+2. Create `~/.config/systemd/user/eyetek.service` with this content, with
+   your path in `ExecStart`:
+
+    ```ini
+    [Unit]
+    Description=Eyetek
+
+    [Service]
+    ExecStart=/home/me/eyetek/.venv/bin/eyetek serve --start
+    Restart=on-failure
+
+    [Install]
+    WantedBy=default.target
+    ```
+
+3. Enable and start it:
+
+    ```bash
+    systemctl --user daemon-reload
+    systemctl --user enable --now eyetek
+    ```
+
+Eyetek then starts whenever you log in. `systemctl --user status eyetek`
+shows whether it runs, and `journalctl --user -u eyetek` shows its log.
+
+### macOS and Windows
+
+Not documented yet. A LaunchAgent (macOS) or a Task Scheduler task
+(Windows) that runs `eyetek serve` at login should work, but hasn't been
+tested.
+
+<!-- Add tested macOS and Windows steps here. -->
+
+
+## Set it up for someone else
+
+A caregiver or helper can change Eyetek's settings from another device,
+such as a phone, tablet or laptop on the same network:
+
+1. On the user's computer, start Eyetek with `eyetek serve --public`. It
+   prints an address with an access token, like
+   `http://192.168.1.20:8080/?token=...`.
+2. Open that address on the other device. The token is remembered there.
+
+Calibrate tracking in a browser on the user's own screen, since a
+calibration fits the screen it's made on. Record gestures on a screen the
+user can see. Settings, training and testing work from any device.
+
+Only use `--public` on a network you trust, such as your home network:
+see [Security and remote access](integration.md#security-and-remote-access).
+
+
+## Your data
+
+Eyetek processes video on your computer and doesn't send it anywhere. Some
+things save recordings, which include webcam video, in Eyetek's data
+folder (see [where](installation.md#where-eyetek-keeps-your-data)):
+
+- **Calibrating tracking** saves a recording. The calibration keeps it.
+- **Recording a gesture** saves a recording. Training the gesture model
+  needs it, now and later.
+- **Apps** can ask Eyetek to record.
+
+Deleting a calibration in the web app doesn't delete its recording. To
+remove recordings, delete them from the data folder's `calib/` and
+`gesture/` folders. To start over, delete the whole data folder.
+
+
+## Accessibility
+
+The web app is built to be easy to see and use:
+
+- Buttons and other controls are at least 44 pixels tall, and the base
+  text size is 17 pixels.
+- It follows your system's light or dark setting.
+- Every control has a label for screen readers, and works with the
+  keyboard.
+- It's tested in Chrome. Calibration and the tests use fullscreen.
+- It's in English only, for now.
+
+If something gets in your way, please [open an
+issue](https://github.com/humatic/eyetek/issues), or write to
+[hello@humaticlabs.com](mailto:hello@humaticlabs.com).
+
+
+## The demo app
+
+The desktop demo app shows what Eyetek can drive. It includes an on-screen
+keyboard you type on with gaze and gestures. Its main screen offers:
+
+- **Calibrate**: tracking and gesture calibration, as in the web app.
+- **Keyboard**: type by looking at a group of letters, then picking one
+  with a gesture.
+- **Test Cursor** and **Test Grid**: try pointing, and selecting the cells
+  of a grid.
+
+<!-- Screenshot to come: replace docs/images/demo.png. -->
+![Screenshot coming soon: the demo app's keyboard](images/demo.png)
+
+To start it, stop `eyetek serve` first, since the demo app runs its own
+tracking. Then run `eyetek demo`. A source install includes it. With
+`pip`, it needs the `demo` extra (`pip install "eyetek[demo]"`).
+
+The demo app is transitional: the web app is taking over its setup tasks.

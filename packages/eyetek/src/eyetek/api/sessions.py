@@ -1,6 +1,6 @@
 """
 Guided calibration sessions over WebSocket, driven by a client UI that draws
-the targets (the web config app, signalnet-ui, ...):
+the targets (the web app, or another app's own screens):
 
 - tracking calibration: the user fixates a series of targets; dwell on each
   is measured from the base model's gaze, and the recording is fine-tuned
@@ -11,10 +11,8 @@ the targets (the web config app, signalnet-ui, ...):
 
 During a session the engine is claimed (others get 409), runs a dedicated
 pipeline, and records. Afterwards the previous pipeline is restored, and the
-new model becomes the camera's active one. Cancelling, disconnecting, or an
-error discards the recording.
-
-These protocols follow signalnet's, which signalnet-ui already speaks.
+new model becomes the camera's active one (unless the client asks
+otherwise). Cancelling, disconnecting, or an error discards the recording.
 """
 
 import asyncio
@@ -81,6 +79,17 @@ def _number(settings, key, limits, default=None):
     return value
 
 
+def _model_options(start):
+    """The start message's options for the new model: activate, label."""
+    activate = start.get("activate", True)
+    if not isinstance(activate, bool):
+        raise InvalidInput('"activate" must be true or false')
+    label = start.get("label")
+    if label is not None and not isinstance(label, str):
+        raise InvalidInput('"label" must be a string')
+    return dict(activate=activate, label=label or None)
+
+
 def _whole(settings, key, limits, default=None):
     value = settings.get(key, default)
     if isinstance(value, bool) or not isinstance(value, int):
@@ -133,7 +142,7 @@ class Session:
 
     def find_camera(self, spec):
         if spec is None:
-            spec = self.engine.settings.get().tracking.camera
+            spec = self.engine.effective_settings().tracking.camera
         cameras = self.engine.list_cameras()
         if spec is None:
             if not cameras:
@@ -255,10 +264,13 @@ async def tracking_calibration(websocket: WebSocket):
     """
     One tracking calibration:
 
-    client: {type: "start", camera?, settings?, screen?, extra?}
+    client: {type: "start", camera?, settings?, screen?, extra?, activate?,
+             label?}
       settings: {repeat, dwell_preset, fullscreen}; camera defaults to the
       default camera; screen is what the client knows about the screen (see
-      describe_screen); extra is saved with the recording
+      describe_screen); extra is saved with the recording; activate (default
+      true) makes the calibration the camera's active one; label is saved
+      with it
     server: {type: "state", state: "acquiring" | "ready"}
     client: {type: "reset", target}  a new target (index) appears: dwell
       starts over (ignoring gaze for a moment while the eyes move)
@@ -268,6 +280,7 @@ async def tracking_calibration(websocket: WebSocket):
     client: {type: "finish"}  all targets done
     server: {type: "training", step, total}  ...
     server: {type: "saved", calibration}  now the camera's active one
+      (unless activate is false)
     client: {type: "cancel"} (or disconnecting) discards everything
     server: {type: "error", detail}
     """
@@ -282,6 +295,7 @@ async def _tracking_protocol(session):
     if start.get("type") != "start":
         raise InvalidInput('Expected a "start" message')
     settings, dwell_kwargs = _tracking_settings(start)
+    options = _model_options(start)
     camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
 
     await session.send(type="state", state="acquiring")
@@ -360,6 +374,7 @@ async def _tracking_protocol(session):
         camera.camera_uid,
         dwell_kwargs["dwell_time"],
         extra["settings"],
+        **options,
     )
     calibration = await session.wait_for_job(job)
     session.saved = True
@@ -424,10 +439,13 @@ async def gesture_calibration(websocket: WebSocket):
     """
     One gesture calibration:
 
-    client: {type: "start", camera?, gesture, settings, screen?, extra?}
+    client: {type: "start", camera?, gesture, settings, screen?, extra?,
+             activate?, label?}
       settings: the sweep's {mode, repeat, pause_dur, gest_dur, countdown,
       pause_jitter?, pauses?}; mode must be the gesture's direction (see
-      /meta); camera defaults to the gesture camera, else the default one
+      /meta); camera defaults to the gesture camera, else the default one;
+      activate (default true) makes the retrained model the camera's active
+      one; label is saved with it
     server: {type: "state", state: "acquiring" | "ready"}
     server: {type: "tracking", tracking}  whether a face is being tracked
     client: {type: "target", timestamp, origin, coord, vel}  every frame
@@ -436,7 +454,8 @@ async def gesture_calibration(websocket: WebSocket):
       /gestures/{camera_uid}/train) instead of training now
     server: {type: "recorded", recording}  (train false) the session ends
     server: {type: "training", step, total}  ...
-    server: {type: "saved", model}  the camera's new active gesture model
+    server: {type: "saved", model}  the camera's new gesture model (its
+      active one, unless activate is false)
     client: {type: "cancel"} (or disconnecting) discards everything
     server: {type: "error", detail}
     """
@@ -451,7 +470,11 @@ async def _gesture_protocol(session):
     if start.get("type") != "start":
         raise InvalidInput('Expected a "start" message')
     gesture, settings = _gesture_settings(start)
-    spec = start.get("camera") or session.engine.settings.get().gestures.camera
+    options = _model_options(start)
+    spec = (
+        start.get("camera")
+        or session.engine.effective_settings().gestures.camera
+    )
     camera = await asyncio.to_thread(session.find_camera, spec)
 
     await session.send(type="state", state="acquiring")
@@ -507,12 +530,20 @@ async def _gesture_protocol(session):
 
     if not finish.get("train", True):
         recording = await session.finish_recording()
-        session.saved = True
-        logger.info("Kept %s recording %s", gesture.name, recording.path)
         data = await asyncio.to_thread(
             session.engine.camera_gestures, camera.camera_uid
         )
-        [kept] = [r for r in data.recordings if r.gesture == gesture.name]
+        kept = [
+            r
+            for r in data.recordings
+            if r.gesture == gesture.name and r.id == recording.id
+        ]
+        if not kept:
+            # Too short to hold a camera frame; discarded in cleanup
+            raise EngineError("The recording has no video; record for longer")
+        [kept] = kept
+        session.saved = True
+        logger.info("Kept %s recording %s", gesture.name, recording.path)
         await session.send(type="recorded", recording=kept.model_dump())
         return
 
@@ -522,6 +553,7 @@ async def _gesture_protocol(session):
         session.engine.train_gestures,
         camera.camera_uid,
         {gesture.name: recording.path},
+        **options,
     )
     model = await session.wait_for_job(job)
     session.saved = True

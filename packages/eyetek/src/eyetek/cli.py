@@ -8,7 +8,6 @@ The `eyetek` command:
     eyetek doctor       check that this machine can run Eyetek
     eyetek openapi      print the HTTP API's OpenAPI schema
     eyetek demo         run the Qt demo app (needs eyetek[demo])
-    eyetek monitor      run the Qt camera monitor (needs eyetek[demo])
     eyetek train-gestures, eyetek evaluate-gestures
                         gesture model tools
 """
@@ -235,10 +234,6 @@ def _delegate(prog, module, argv):
 
 DELEGATED = {
     "demo": ("eyetek.demo.gui", "run the Qt demo app (needs eyetek[demo])"),
-    "monitor": (
-        "eyetek.demo.monitor",
-        "run the Qt camera monitor (needs eyetek[demo])",
-    ),
     "train-gestures": (
         "eyetek.gestures.train",
         "retrain a camera's gesture model from its recordings",

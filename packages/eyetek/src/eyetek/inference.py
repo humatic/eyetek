@@ -562,11 +562,16 @@ class InferenceWorker(ZmqProcMethod):
         self,
         *args,
         model_path=None,
+        cameras=None,
         filter_kwargs=None,
         gesture_kwargs=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
+
+        # Cameras to estimate positions from (default: all); others, such as
+        # extra cameras streamed only to be watched, are left out
+        self._cameras = set(cameras) if cameras is not None else None
 
         if not model_path:
             logger.warning(
@@ -581,6 +586,9 @@ class InferenceWorker(ZmqProcMethod):
 
         self._enable_filter = filter_kwargs is not False
         self._filter_kwargs = filter_kwargs or dict()
+
+    def _tracked(self, input_arr):
+        return _tracked_inputs(input_arr, self._cameras)
 
     def run(self, zmq_mgr):
 
@@ -631,7 +639,7 @@ class InferenceWorker(ZmqProcMethod):
                     input_arr += get_input()
 
                     # Process all results (batched where possible)
-                    output_arr = self._inf_proc(input_arr)
+                    output_arr = self._inf_proc(self._tracked(input_arr))
                     if self._enable_gestures:
                         output_arr += self._gest_proc(input_arr)
 
@@ -659,6 +667,12 @@ class InferenceWorker(ZmqProcMethod):
                     output_arr = sorted(output_arr, key=lambda x: x.timestamp)
                     for msg in output_arr:
                         send_event(inference_socket, msg)
+
+
+def _tracked_inputs(input_arr, cameras):
+    if cameras is None:
+        return input_arr
+    return [item for item in input_arr if item[0].camera in cameras]
 
 
 def _test():

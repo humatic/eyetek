@@ -1,19 +1,21 @@
 // Gesture test: runs tracking with gestures on (the saved settings otherwise)
 // and lights up each gesture as it's recognized, with the model's live
-// signal underneath. The previous state is restored on the way out.
+// signal underneath. The previous state is restored on the way out,
+// including an app's overrides if it had started tracking.
 
 import { LoaderCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
-import { api, type Settings } from "@/api/client"
+import { api, type Settings, type StartPipeline } from "@/api/client"
 import { useEvents } from "@/api/events"
 import { ErrorAlert } from "@/components/common"
 import { SubflowPage } from "@/components/SubflowPage"
 import { Card, CardContent } from "@/components/ui/card"
 import { gestureLabel } from "@/lib/labels"
 import { cn } from "@/lib/utils"
+import { handOverPipeline } from "@/state/handover"
 import { useServer } from "@/state/server"
 
 // The settings' pipeline, with gestures on
@@ -42,11 +44,14 @@ export function GestureTestPage() {
 
   // Run with gestures on; restore on the way out
   useEffect(() => {
-    let wasRunning = false
+    let previous: StartPipeline | null = null // how to restart what ran
     ;(async () => {
       try {
         const [current, settings] = await Promise.all([api.status(), api.settings()])
-        wasRunning = current.pipeline.state === "running" || current.pipeline.state === "starting"
+        const { state, overrides, client } = current.pipeline
+        if (state === "running" || state === "starting") {
+          previous = { overrides: overrides ?? null, client: client ?? null }
+        }
         await api.apply(testConfig(settings))
       } catch (e) {
         toast.error("Couldn't start gestures", { description: (e as Error).message })
@@ -54,7 +59,8 @@ export function GestureTestPage() {
       }
     })()
     return () => {
-      ;(wasRunning ? api.start() : api.stop()).catch(() => {})
+      handOverPipeline()
+      ;(previous ? api.start(previous) : api.stop()).catch(() => {})
     }
   }, [navigate])
 
