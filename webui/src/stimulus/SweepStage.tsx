@@ -1,7 +1,7 @@
 // Full-window stage for gesture calibration: a target sweeps out and back
 // (see gestureSweep.ts) while the user performs the gesture in time with it.
-// Sweeps run along the stage's middle lines, so Cancel and the instructions
-// sit in the top left corner, out of their way.
+// Sweeps run along the stage's middle lines, so Cancel (top) and the
+// instructions (bottom) sit on the left, out of their way.
 
 import { useEffect, useRef, useState } from "react"
 
@@ -85,25 +85,26 @@ export function SweepStage({ sweep, action, cameraReady, tracking, onFrame, onDo
       >
         <span ref={labelRef} className="tabular-nums" />
       </div>
+      <div className="absolute left-0 top-0 p-4">
+        <StageExitButton onClick={() => onCancel("cancelled")} />
+      </div>
       <div
-        className="absolute left-0 top-0 flex items-start gap-4 p-4"
+        className="absolute bottom-6 left-0 flex flex-col items-start gap-2 px-4"
         // Clear of the up and down sweeps' path through the middle
         style={{ maxWidth: `calc(50% - ${RADIUS + 8}px)` }}
+        aria-live="polite"
       >
-        <StageExitButton onClick={() => onCancel("cancelled")} />
-        <div className="flex min-w-0 flex-col items-start gap-2" aria-live="polite">
-          {cameraReady ? (
-            <>
-              <p className="pt-1 text-lg font-medium">{action} as the circle moves out.</p>
-              <p className="text-muted-foreground tabular-nums">
-                {repetition === 0 ? "Get ready" : `${repetition} of ${sweep.repeat}`}
-              </p>
-              <FaceHint tracking={tracking} />
-            </>
-          ) : (
-            <CameraReady ready={false} />
-          )}
-        </div>
+        {cameraReady ? (
+          <>
+            <FaceHint tracking={tracking} />
+            <p className="text-xl font-medium">{action} as the circle moves out.</p>
+            <p className="text-muted-foreground tabular-nums">
+              {repetition === 0 ? "Get ready" : `${repetition} of ${sweep.repeat}`}
+            </p>
+          </>
+        ) : (
+          <CameraReady ready={false} />
+        )}
       </div>
     </Stage>
   )
