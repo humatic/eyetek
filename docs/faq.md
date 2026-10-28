@@ -94,9 +94,10 @@ it and share it, including in commercial products.
 
 ## What do I need?
 
-- **A computer** running Linux, or a Raspberry Pi 5. macOS (on Apple
-  Silicon) and Windows should work too, but aren't tested yet. See
-  [Status and roadmap](status.md#platforms).
+- **A computer** running Linux, or a Raspberry Pi 5. On macOS (Apple
+  Silicon) and Windows, Eyetek's tests pass, but it hasn't been used
+  there with a real webcam yet. See [Status and
+  roadmap](status.md#platforms).
 - **A webcam**: a built-in one, or any USB webcam.
 - **Optionally, an NVIDIA graphics card**, which makes Eyetek faster. It
   runs without one too.

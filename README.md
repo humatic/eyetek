@@ -74,8 +74,8 @@ It's free, open source, and runs entirely on your own computer.
 - **Recording for research**: records video, face and body landmarks,
   positions, and your own data streams, all time-aligned.
 
-Planned next: a PyPI release, testing on macOS and Windows, and
-multi-camera setups. See [Status and roadmap](docs/status.md).
+Planned next: a PyPI release, trying macOS and Windows with real
+webcams, and multi-camera setups. See [Status and roadmap](docs/status.md).
 
 
 ## Platforms
@@ -84,7 +84,7 @@ multi-camera setups. See [Status and roadmap](docs/status.md).
 |---|---|
 | Linux (x86-64) | Tested |
 | Raspberry Pi 5 | Works, with caveats |
-| macOS (Apple Silicon), Windows (x64) | Untested |
+| macOS (Apple Silicon), Windows (x64) | Tests pass; not yet tried with a webcam |
 | macOS (Intel), Windows (ARM64) | Not supported |
 
 Details in [Status and roadmap](docs/status.md#platforms).

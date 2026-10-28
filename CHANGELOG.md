@@ -55,6 +55,8 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 
 ### Fixed
 
+- On Windows, the event, ingest, video and calibration WebSockets failed,
+  and unknown `/api` addresses returned the web app instead of 404.
 - Recorder plugins given as a list of import paths (as `PipelineConfig`
   takes them) failed to load.
 - Clickable controls in the web app show the pointer cursor.

@@ -18,14 +18,14 @@ lists what each release changed.
 |---|---|---|---|
 | Linux, x86-64 | Tested | NVIDIA (CUDA) | Where Eyetek is developed |
 | Linux, ARM64 (Raspberry Pi 5) | Works, with caveats | None | Needs Python 3.12 and an older MediaPipe; see [Raspberry Pi 5](raspberry-pi.md) |
-| macOS, Apple Silicon | Untested | Not yet | Its dependencies have builds for it. Apple's GPU (`EYETEK_DEVICE=mps`) isn't validated |
+| macOS, Apple Silicon | Tests pass | Not yet | Apple's GPU (`EYETEK_DEVICE=mps`) isn't validated |
 | macOS, Intel | Not supported | | PyTorch no longer publishes builds for Intel Macs |
-| Windows, x64 | Untested | NVIDIA (CUDA), untested | |
+| Windows, x64 | Tests pass | NVIDIA (CUDA), untested | |
 | Windows, ARM64 | Not supported | | PyTorch has no Windows ARM64 build on PyPI |
 
-"Tested" means Eyetek is developed and its test suite passes there.
-"Untested" means Eyetek's dependencies install there, but nobody has
-checked that Eyetek works.
+"Tested" means Eyetek is developed and used there, and its test suite
+passes. "Tests pass" means its test suite passes there, on GitHub's
+machines, but nobody has used Eyetek there with a real webcam yet.
 
 <!-- Add a row's details, or change its status, as platforms are tested. -->
 
@@ -72,7 +72,8 @@ During alpha:
 Planned next:
 
 - **A release on PyPI**, so that `pip install eyetek` works.
-- **Testing on macOS and Windows.**
+- **Trying macOS and Windows with real webcams**, and documenting
+  starting Eyetek at login there.
 - **Multi-camera setups**: several webcams combined for steadier tracking,
   or one for tracking and another for gestures.
 

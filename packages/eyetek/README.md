@@ -12,7 +12,8 @@ mouse pointer, click or type by itself: apps built on it do that. The
 included demo keyboard shows how
 ([video](https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm)).
 
-Eyetek is alpha software, tested on Linux. Screenshots, platform support
+Eyetek is alpha software, developed on Linux; its tests also pass on
+macOS and Windows. Screenshots, platform support
 and the full documentation are on
 [GitHub](https://github.com/humatic/eyetek).
 

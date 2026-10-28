@@ -21,9 +21,10 @@ instead.
 
 - **A webcam.** Any built-in or USB webcam works. Eyetek asks it for
   640×480 video. Place it at the top of your screen, facing you.
-- **A supported computer.** Linux is tested. macOS on Apple Silicon and
-  Windows should work, but aren't tested yet. See [Status and
-  roadmap](status.md#platforms) for every platform.
+- **A supported computer.** Linux is tested. On macOS (Apple Silicon)
+  and Windows, Eyetek's tests pass, but it hasn't been used there with a
+  real webcam yet. See [Status and roadmap](status.md#platforms) for
+  every platform.
 - **Python 3.12 or newer.** [uv](https://docs.astral.sh/uv/) installs it for
   you if needed.
 - **Optionally, an NVIDIA GPU.** Eyetek uses it automatically when there is
@@ -233,7 +234,8 @@ Windows PowerShell:
 
   The variable stays set until you close the terminal.
 
-Windows isn't tested yet: see [Status and roadmap](status.md#platforms).
+Eyetek's tests pass on Windows, but it hasn't been used there with a
+real webcam yet: see [Status and roadmap](status.md#platforms).
 
 
 ## Next steps
