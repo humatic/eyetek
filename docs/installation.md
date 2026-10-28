@@ -142,7 +142,7 @@ install "eyetek[demo]"`, or `uv tool install "eyetek[demo]"`.
 
 ```console
 $ eyetek doctor
-Eyetek 0.6.0 on Linux-7.0.0-38-generic-x86_64-with-glibc2.39
+Eyetek 0.7.0 on Linux-7.0.0-38-generic-x86_64-with-glibc2.39
 ✓ Python 3.12.3 /home/me/eyetek/.venv/bin/python
 ✓ PyTorch 2.14.1+cu130 CUDA: NVIDIA GeForce RTX 4060 Ti
 ✓ Model device: cuda

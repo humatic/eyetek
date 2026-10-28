@@ -24,7 +24,7 @@ Runs Eyetek until stopped with Ctrl+C, and prints its address:
 
 ```console
 $ eyetek serve
-Eyetek 0.6.0 is running: http://127.0.0.1:8080/
+Eyetek 0.7.0 is running: http://127.0.0.1:8080/
 ```
 
 | Option | |
@@ -51,7 +51,7 @@ Shows what a running Eyetek is doing:
 
 ```console
 $ eyetek status
-Eyetek 0.6.0 at http://127.0.0.1:8080
+Eyetek 0.7.0 at http://127.0.0.1:8080
 Pipeline: stopped
 ```
 

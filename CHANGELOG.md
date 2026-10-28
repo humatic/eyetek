@@ -5,7 +5,7 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 `v*` tags. See [Status and roadmap](docs/status.md) for what's planned.
 
 
-## Unreleased
+## 0.7.0 (2026-10-28)
 
 ### Added
 
