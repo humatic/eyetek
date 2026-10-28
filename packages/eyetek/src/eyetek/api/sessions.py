@@ -530,12 +530,20 @@ async def _gesture_protocol(session):
 
     if not finish.get("train", True):
         recording = await session.finish_recording()
-        session.saved = True
-        logger.info("Kept %s recording %s", gesture.name, recording.path)
         data = await asyncio.to_thread(
             session.engine.camera_gestures, camera.camera_uid
         )
-        [kept] = [r for r in data.recordings if r.gesture == gesture.name]
+        kept = [
+            r
+            for r in data.recordings
+            if r.gesture == gesture.name and r.id == recording.id
+        ]
+        if not kept:
+            # Too short to hold a camera frame; discarded in cleanup
+            raise EngineError("The recording has no video; record for longer")
+        [kept] = kept
+        session.saved = True
+        logger.info("Kept %s recording %s", gesture.name, recording.path)
         await session.send(type="recorded", recording=kept.model_dump())
         return
 

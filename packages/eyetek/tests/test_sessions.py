@@ -6,6 +6,7 @@ training.
 
 import json
 import os
+import time
 
 import pytest
 
@@ -200,6 +201,7 @@ def record_gesture(client, gesture, **finish):
         receive_until(ws, "state")  # ready
         for i in range(10):
             ws.send_json(target(i))
+        time.sleep(0.5)  # long enough to record some video frames
         ws.send_json(dict(type="finish", **finish))
         return receive_until(ws, "recorded" if finish else "saved")
 
