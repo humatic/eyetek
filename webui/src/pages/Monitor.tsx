@@ -3,7 +3,7 @@
 // cameras stream: the tracking camera, the gesture camera if it's another
 // one, and any extra cameras chosen here (a setting, kept for next time).
 
-import { Circle, Play, Square } from "lucide-react"
+import { Circle, LoaderCircle, Play, Square } from "lucide-react"
 import { useState } from "react"
 
 import { api, type Camera, type RecordingInfo } from "@/api/client"
@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { findCamera } from "@/lib/cameras"
 import { cn } from "@/lib/utils"
+import { useHandingOver } from "@/state/handover"
 import { useServer } from "@/state/server"
 import { useAction } from "@/state/useAction"
 import { useData } from "@/state/useData"
@@ -25,7 +26,10 @@ import { useSettings } from "@/state/useSettings"
 export function MonitorPage() {
   const { status } = useServer()
   const pipeline = status?.pipeline
-  const running = pipeline?.state === "running" || pipeline?.state === "starting"
+  // A pipeline another page is handing back (e.g. a test just left) is
+  // about to stop or change: its cameras aren't shown
+  const handingOver = useHandingOver()
+  const running = !handingOver && (pipeline?.state === "running" || pipeline?.state === "starting")
   const { pending, run } = useAction()
   const [face, setFace] = useState(true)
   const [pose, setPose] = useState(true)
@@ -75,6 +79,15 @@ export function MonitorPage() {
             ))}
           </div>
         </>
+      ) : handingOver ? (
+        <Card>
+          <CardContent>
+            <p className="flex items-center gap-2 text-muted-foreground">
+              <LoaderCircle className="size-5 animate-spin" aria-hidden />
+              Waiting for the cameras…
+            </p>
+          </CardContent>
+        </Card>
       ) : (
         <Card>
           <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center">

@@ -3,6 +3,8 @@
 // trains and activates the new model, or (gestures) keeps the recording for
 // training later. See eyetek/api/sessions.py for the protocol.
 
+import { handOverPipeline } from "@/state/handover"
+
 import { socketUrl, type Schemas } from "./client"
 
 export interface TargetMessage {
@@ -42,9 +44,11 @@ function openSession<Saved>(
 ) {
   const ws = new WebSocket(socketUrl(path))
   let ended = false
+  // However it ends, the server then hands the pipeline back
   const end = (then: () => void) => {
     if (ended) return
     ended = true
+    handOverPipeline()
     then()
   }
   const send = (message: object) => {
@@ -85,6 +89,7 @@ function openSession<Saved>(
     sendTarget: (target: TargetMessage) => send({ type: "target", ...target }),
     finish: (options?: { train?: boolean }) => send({ type: "finish", ...options }),
     cancel: () => {
+      if (!ended) handOverPipeline()
       ended = true // a cancel isn't an error
       send({ type: "cancel" })
       ws.close()

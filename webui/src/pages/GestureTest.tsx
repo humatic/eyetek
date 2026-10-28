@@ -15,6 +15,7 @@ import { SubflowPage } from "@/components/SubflowPage"
 import { Card, CardContent } from "@/components/ui/card"
 import { gestureLabel } from "@/lib/labels"
 import { cn } from "@/lib/utils"
+import { handOverPipeline } from "@/state/handover"
 import { useServer } from "@/state/server"
 
 // The settings' pipeline, with gestures on
@@ -58,6 +59,7 @@ export function GestureTestPage() {
       }
     })()
     return () => {
+      handOverPipeline()
       ;(previous ? api.start(previous) : api.stop()).catch(() => {})
     }
   }, [navigate])

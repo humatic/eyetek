@@ -55,6 +55,10 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 
 ### Fixed
 
+- The Monitor page no longer briefly shows the video of a camera that a
+  test or calibration has just stopped.
+- Gesture recording keeps Cancel and its instructions in the top left
+  corner, out of the moving circle's way.
 - On Windows, the event, ingest, video and calibration WebSockets failed,
   and unknown `/api` addresses returned the web app instead of 404.
 - Recorder plugins given as a list of import paths (as `PipelineConfig`

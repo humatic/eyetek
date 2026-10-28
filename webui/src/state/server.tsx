@@ -7,6 +7,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api, type EngineStatus, type Info, type JobInfo, type Meta } from "@/api/client"
 import { useEvents } from "@/api/events"
 
+import { notePipeline } from "./handover"
+
 interface ServerState {
   connected: boolean // the event stream is up
   status: EngineStatus | null
@@ -26,14 +28,18 @@ export function ServerProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<Info | null>(null)
 
   const refresh = useCallback(async () => {
-    setStatus(await api.status())
+    const status = await api.status()
+    notePipeline(status.pipeline)
+    setStatus(status)
   }, [])
 
   useEvents(
     ["status", "job"],
     (event) => {
-      if (event.type === "status") setStatus(event.status)
-      else if (event.type === "job") setJobs((jobs) => ({ ...jobs, [event.job.id]: event.job }))
+      if (event.type === "status") {
+        notePipeline(event.status.pipeline)
+        setStatus(event.status)
+      } else if (event.type === "job") setJobs((jobs) => ({ ...jobs, [event.job.id]: event.job }))
     },
     setConnected,
   )
