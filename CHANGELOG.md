@@ -55,6 +55,8 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 
 ### Fixed
 
+- After an update or a new build, browsers could keep showing the old web
+  app. Its pages are now always checked with the server.
 - The Monitor page no longer briefly shows the video of a camera that a
   test or calibration has just stopped.
 - Gesture recording keeps Cancel and its instructions on the left, out of

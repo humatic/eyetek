@@ -439,6 +439,21 @@ def test_single_page_app_routes_load_the_app(engine, tmp_path):
         assert client.get("/api/v1/nope").status_code == 404
 
 
+def test_web_app_pages_are_revalidated_and_assets_kept(engine, tmp_path):
+    # A new build must show on the next reload, so the pages (which name
+    # the current assets) are never used without checking with the server
+    (tmp_path / "ui" / "assets").mkdir(parents=True)
+    (tmp_path / "ui" / "index.html").write_text("<p>app</p>")
+    (tmp_path / "ui" / "assets" / "index-abc123.js").write_text("app()")
+    app = create_app(engine, webui_dir=str(tmp_path / "ui"))
+    with TestClient(app, base_url="http://localhost") as client:
+        for page in ("/", "/index.html", "/tracking/calibrate"):
+            response = client.get(page)
+            assert response.headers["cache-control"] == "no-cache", page
+        response = client.get("/assets/index-abc123.js")
+        assert "immutable" in response.headers["cache-control"]
+
+
 def test_single_page_app_refuses_api_paths_with_windows_separators(tmp_path):
     # Starlette gives StaticFiles Windows paths with backslashes
     (tmp_path / "index.html").write_text("<p>app</p>")
