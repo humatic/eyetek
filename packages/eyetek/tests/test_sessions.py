@@ -93,6 +93,10 @@ def test_tracking_calibration(setup, video_camera):
     engine, client = setup
     uid = video_camera.camera_uid
     engine.apply(PipelineConfig(tracking=dict(mode="head")))  # to restore
+    # 2200 pixels across 508 mm (20 inches): 110 pixels per inch
+    engine.settings.update(
+        dict(screen=dict(size_mm=[508, 286], source="card"))
+    )
 
     url = WS + "/api/v1/sessions/tracking-calibration"
     with client.websocket_connect(url) as ws:
@@ -100,7 +104,7 @@ def test_tracking_calibration(setup, video_camera):
             dict(
                 type="start",
                 settings=dict(dwell_preset="lenient", repeat=2),
-                screen=dict(physicalDotsPerInch=110),
+                screen=dict(screen=dict(width=2200, height=1238)),
                 extra=dict(profile="p1"),
             )
         )
@@ -142,6 +146,7 @@ def test_tracking_calibration(setup, video_camera):
     with open(os.path.join(calib_dir, record, "record.json")) as f:
         extra = json.load(f)["extra"]
     assert extra["screen"]["physicalDotsPerInch"] == 110
+    assert extra["screen"]["physicalDotsPerInchSource"] == "card"
     assert extra["client"] == dict(profile="p1")
     assert os.path.isfile(os.path.join(calib_dir, record, "targets.npz"))
 

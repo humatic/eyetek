@@ -118,19 +118,9 @@ GPU: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ## The demo extra
 
-The `demo` extra adds two things:
-
-- **The desktop demo app**, with an on-screen keyboard you type on with
-  gaze and gestures (`eyetek demo`).
-- **Screen measurement.** Eyetek reads your screen's physical size from the
-  operating system. Calibration uses it to convert pixels into centimeters.
-  Without it, Eyetek assumes a standard density of 96 pixels per inch.
-
-Tracking works either way. The measurement matters when positions should
-be in true centimeters: for example, to compare them with real distances,
-or on a high-density screen. Apps that [convert positions to
-pixels](integration.md#positions-in-pixels) the way Eyetek suggests get
-consistent results either way.
+The `demo` extra adds the desktop demo app, with an on-screen keyboard
+you type on with gaze and gestures (`eyetek demo`). Eyetek itself doesn't
+need it.
 
 A source install includes the extra. From PyPI, install it with `pip
 install "eyetek[demo]"`, or `uv tool install "eyetek[demo]"`.

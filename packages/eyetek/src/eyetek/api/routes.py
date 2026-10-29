@@ -19,11 +19,9 @@ from ..engine import (
 from ..jobs import JobInfo
 from ..plugin import validate_plugins
 from ..registry import ModelInfo, ModelKind
-from ..screen import describe_screen
 from ..settings import Settings
 from .schemas import (
     Health,
-    ScreenInfo,
     Info,
     Meta,
     ModelUpdate,
@@ -74,21 +72,6 @@ def get_status(engine: EngineDep) -> EngineStatus:
 def get_metadata() -> Meta:
     """Gestures, tracking modes and dwell presets."""
     return get_meta()
-
-
-@router.post("/screen")
-def describe_client_screen(
-    client: Annotated[dict, Body()] = None,
-) -> ScreenInfo:
-    """
-    The client's screen and its pixel density (pixels per inch and cm, in
-    the client's own pixels), from what the client knows about its screen
-    (window position and size, screen size) and what the OS reports. Clients
-    need the density to place positions (cm) on screen.
-    """
-    screen = describe_screen(client or {})
-    screen["pxPerCm"] = screen["physicalDotsPerInch"] / 2.54
-    return ScreenInfo.model_validate(screen)
 
 
 @router.get("/cameras")

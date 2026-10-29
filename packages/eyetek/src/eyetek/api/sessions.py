@@ -267,7 +267,8 @@ async def tracking_calibration(websocket: WebSocket):
     client: {type: "start", camera?, settings?, screen?, extra?, activate?,
              label?}
       settings: {repeat, dwell_preset, fullscreen}; camera defaults to the
-      default camera; screen is what the client knows about the screen (see
+      default camera; screen is what the client knows about its screen
+      and window, e.g. {screen: {width, height}} in its own pixels (see
       describe_screen); extra is saved with the recording; activate (default
       true) makes the calibration the camera's active one; label is saved
       with it
@@ -299,7 +300,9 @@ async def _tracking_protocol(session):
     camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
 
     await session.send(type="state", state="acquiring")
-    screen = await asyncio.to_thread(describe_screen, start.get("screen"))
+    screen = describe_screen(
+        start.get("screen"), session.engine.settings.get().screen
+    )
     extra = dict(
         screen=screen,
         settings=dict(settings, **dwell_kwargs),

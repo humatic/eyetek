@@ -250,8 +250,7 @@ def _check_optional(report):
         report.add(
             WARN,
             "PySide6 not installed",
-            "needed for the Qt demo and screen size detection: "
-            'pip install "eyetek[demo]"',
+            'needed for the Qt demo: pip install "eyetek[demo]"',
         )
 
 

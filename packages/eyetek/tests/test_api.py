@@ -416,17 +416,6 @@ def _sink_port():
     return get_port("event_sink")
 
 
-def test_screen(client, monkeypatch):
-    monkeypatch.setattr("eyetek.screen.query_screens", lambda: None)
-    r = client.post("/api/v1/screen", json=dict(physicalDotsPerInch=127))
-    assert r.status_code == 200
-    body = r.json()
-    assert body["physicalDotsPerInchSource"] == "client"
-    assert body["pxPerCm"] == pytest.approx(50.0)
-    r = client.post("/api/v1/screen", json=dict(screen=dict(width=1920)))
-    assert r.json()["physicalDotsPerInchSource"] == "assumed"
-
-
 def test_single_page_app_routes_load_the_app(engine, tmp_path):
     (tmp_path / "ui").mkdir()
     (tmp_path / "ui" / "index.html").write_text("<p>app</p>")

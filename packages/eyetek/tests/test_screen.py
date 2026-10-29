@@ -1,38 +1,32 @@
 import pytest
 
-from eyetek.screen import describe_screen
+from eyetek.screen import FALLBACK_PPI, describe_screen, screen_density
+from eyetek.settings import ScreenSettings
 
 
-SCREENS = [
-    dict(name="A", primary=True, x=0, y=0, width=1920, height=1080,
-         physical_width_mm=508, physical_height_mm=286, physical_dpi=96,
-         logical_dpi=96, device_pixel_ratio=1),
-    dict(name="B", primary=False, x=1920, y=0, width=2560, height=1440,
-         physical_width_mm=0, physical_height_mm=0, physical_dpi=108,
-         logical_dpi=96, device_pixel_ratio=1),
-]  # fmt: skip
+SCREEN = ScreenSettings(size_mm=(508, 286), source="diagonal")
 
 
-def test_screen_density_from_client():
-    screen = describe_screen(dict(physicalDotsPerInch=120), screens=[])
-    assert screen["physicalDotsPerInch"] == 120
-    assert screen["physicalDotsPerInchSource"] == "client"
+def test_density_from_the_screen_size():
+    # 1920 pixels across 508 mm (20 inches): 96 pixels per inch
+    assert screen_density(SCREEN, 1920) == (pytest.approx(96), "diagonal")
+    assert screen_density(SCREEN, 3840)[0] == pytest.approx(192)
 
 
-def test_screen_density_from_matching_os_screen():
-    client = dict(screen=dict(width=1920), window=dict(x=10))
-    screen = describe_screen(client, screens=SCREENS)
-    assert screen["physicalDotsPerInch"] == pytest.approx(96, abs=0.01)
-    assert screen["physicalDotsPerInchSource"] == "physical_size"
+def test_density_is_assumed_without_a_size_or_width():
+    assert screen_density(ScreenSettings(), 1920) == (FALLBACK_PPI, "assumed")
+    assert screen_density(SCREEN, None) == (FALLBACK_PPI, "assumed")
 
 
-def test_screen_density_falls_back():
-    # The matching screen reports no size: use the OS's density
-    client = dict(screen=dict(width=2560), window=dict(x=2000))
-    screen = describe_screen(client, screens=SCREENS)
-    assert screen["physicalDotsPerInch"] == 108
-    assert screen["physicalDotsPerInchSource"] == "os_physical_dpi"
-    # Nothing known at all
-    screen = describe_screen(None, screens=[])
-    assert screen["physicalDotsPerInch"] == 96
+def test_describe_screen_keeps_what_the_client_sent():
+    client = dict(screen=dict(width=2540), fullscreen=True)
+    screen = describe_screen(client, SCREEN)
+    assert screen["fullscreen"] is True
+    assert screen["physicalDotsPerInch"] == 127
+    assert screen["physicalDotsPerInchSource"] == "diagonal"
+    assert screen["sizeMm"] == (508, 286)
+
+    screen = describe_screen(None, ScreenSettings())
+    assert screen["physicalDotsPerInch"] == FALLBACK_PPI
     assert screen["physicalDotsPerInchSource"] == "assumed"
+    assert screen["sizeMm"] is None

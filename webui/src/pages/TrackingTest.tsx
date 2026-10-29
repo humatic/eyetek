@@ -10,10 +10,11 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { useEvents } from "@/api/events"
+import { pxPerCm } from "@/lib/screen"
 import { handOverPipeline } from "@/state/handover"
 import { useServer } from "@/state/server"
 import { DwellTarget, setDiscRadius } from "@/stimulus/DwellTarget"
-import { getScreenGeometry, getStageOrigin } from "@/stimulus/geometry"
+import { getStageOrigin } from "@/stimulus/geometry"
 import { FaceHint, Stage, StageTopBar, useStageExit } from "@/stimulus/Stage"
 
 const BUBBLE_RADIUS = 90 // px
@@ -59,13 +60,14 @@ export function TrackingTestPage() {
   const targetsRef = useRef(buildTargets())
   const startedHere = useRef(false)
 
-  const [pxPerCm, setPxPerCm] = useState<number | null>(null)
+  const [density, setDensity] = useState<number | null>(null) // px per cm
   const [tracking, setTracking] = useState(true)
   const [count, setCount] = useState(0)
   const [phase, setPhase] = useState<"target" | "pop">("target")
-  const ready = running && pxPerCm !== null
+  const ready = running && density !== null
 
-  // Start tracking if needed, and learn the screen's pixel density
+  // Start tracking if needed, and learn the screen's pixel density (from its
+  // size, a setting)
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -75,10 +77,10 @@ export function TrackingTestPage() {
           await api.start()
           startedHere.current = true
         }
-        const screen = await api.screen(getScreenGeometry())
+        const density = pxPerCm(await api.settings())
         if (!cancelled) {
-          pxPerCmRef.current = screen.pxPerCm
-          setPxPerCm(screen.pxPerCm)
+          pxPerCmRef.current = density
+          setDensity(density)
         }
       } catch (e) {
         toast.error("Couldn't start tracking", { description: (e as Error).message })

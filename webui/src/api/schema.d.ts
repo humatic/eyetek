@@ -75,29 +75,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/screen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Describe Client Screen
-         * @description The client's screen and its pixel density (pixels per inch and cm, in
-         *     the client's own pixels), from what the client knows about its screen
-         *     (window position and size, screen size) and what the OS reports. Clients
-         *     need the density to place positions (cm) on screen.
-         */
-        post: operations["describe_client_screen"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/cameras": {
         parameters: {
             query?: never;
@@ -863,29 +840,6 @@ export interface components {
             } | null;
         };
         /**
-         * ScreenInfo
-         * @description The client's screen, as calibration records it (see describe_screen).
-         */
-        ScreenInfo: {
-            /**
-             * Physicaldotsperinch
-             * @description Pixels per inch, in the client's (CSS) pixels.
-             */
-            physicalDotsPerInch: number;
-            /**
-             * Physicaldotsperinchsource
-             * @description Where the density came from: client, physical_size, os_physical_dpi, or assumed.
-             */
-            physicalDotsPerInchSource: string;
-            /**
-             * Pxpercm
-             * @description Pixels per cm (from the density).
-             */
-            pxPerCm: number;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
          * ScreenSettings
          * @description The screen the user looks at, which calibration targets are shown on.
          *     Unset until measured or entered; recordings then say it's unknown.
@@ -1399,41 +1353,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Meta"];
-                };
-            };
-        };
-    };
-    describe_client_screen: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScreenInfo"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

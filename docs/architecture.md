@@ -226,7 +226,7 @@ move to the engine and the API. New code should use the engine.
 | `events.py`, `relay.py` | Public JSON events, and their ZeroMQ relay |
 | `recorder.py`, `video_writer.py`, `data_loader.py`, `plugin.py` | Recording, and reading recordings back |
 | `registry.py`, `settings.py`, `jobs.py` | Models, settings, background jobs |
-| `screen.py` | Physical screen size, for converting pixels to centimeters |
+| `screen.py` | The screen's pixel density, from its size (a setting), for converting pixels to centimeters |
 | `api/` | The HTTP API and the web app's serving |
 | `common/` | Multiprocessing, ZeroMQ, shared memory, logging, app directories |
 | `addresses.py`, `device.py` | Ports, and the PyTorch device |

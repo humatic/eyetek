@@ -79,46 +79,6 @@
         }
       }
     },
-    "/api/v1/screen": {
-      "post": {
-        "summary": "Describe Client Screen",
-        "description": "The client's screen and its pixel density (pixels per inch and cm, in\nthe client's own pixels), from what the client knows about its screen\n(window position and size, screen size) and what the OS reports. Clients\nneed the density to place positions (cm) on screen.",
-        "operationId": "describe_client_screen",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": true,
-                "type": "object",
-                "title": "Client"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScreenInfo"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/cameras": {
       "get": {
         "summary": "List Cameras",
@@ -2061,34 +2021,6 @@
           "extra"
         ],
         "title": "RecordingInfo"
-      },
-      "ScreenInfo": {
-        "properties": {
-          "physicalDotsPerInch": {
-            "type": "number",
-            "title": "Physicaldotsperinch",
-            "description": "Pixels per inch, in the client's (CSS) pixels."
-          },
-          "physicalDotsPerInchSource": {
-            "type": "string",
-            "title": "Physicaldotsperinchsource",
-            "description": "Where the density came from: client, physical_size, os_physical_dpi, or assumed."
-          },
-          "pxPerCm": {
-            "type": "number",
-            "title": "Pxpercm",
-            "description": "Pixels per cm (from the density)."
-          }
-        },
-        "additionalProperties": true,
-        "type": "object",
-        "required": [
-          "physicalDotsPerInch",
-          "physicalDotsPerInchSource",
-          "pxPerCm"
-        ],
-        "title": "ScreenInfo",
-        "description": "The client's screen, as calibration records it (see describe_screen)."
       },
       "ScreenSettings": {
         "properties": {

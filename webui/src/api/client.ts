@@ -75,8 +75,6 @@ export const api = {
   info: () => unwrap<Info>(client.GET("/api/v1/info")),
   meta: () => unwrap<Meta>(client.GET("/api/v1/meta")),
   cameras: () => unwrap<Camera[]>(client.GET("/api/v1/cameras")),
-  screen: (geometry: Record<string, unknown>) =>
-    unwrap<Schemas["ScreenInfo"]>(client.POST("/api/v1/screen", { body: geometry })),
 
   apply: (config: PipelineConfig) => unwrap<EngineStatus>(client.PUT("/api/v1/pipeline", { body: config })),
   // Without options, keeps the running pipeline's overrides and client

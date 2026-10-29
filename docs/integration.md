@@ -88,8 +88,8 @@ A position event:
   estimates combined according to the tracking mode, and smoothed.
 - Positions are in **centimeters from the screen's top-left corner**, with
   y pointing down. To get pixels, multiply by the screen's pixels per
-  centimeter. `POST /api/v1/screen` returns the density Eyetek uses
-  (`pxPerCm`); calibration used the same one.
+  centimeter, from the screen's size (see [Positions in
+  pixels](#positions-in-pixels)).
 - `*_var` are the estimates' variances (cm²); lower means more confident.
 - Timestamps are milliseconds since the Unix epoch: when the camera
   captured the frame.
@@ -124,52 +124,31 @@ The full schemas of all events are in the API schema
 
 Positions are in centimeters from the top-left corner of the screen
 tracking was calibrated on, with y pointing down. To place something on
-the screen, convert them to your app's pixels with the screen's density:
+the screen, convert them to your app's pixels with the screen's size, a
+setting (`screen.size_mm`, width and height in mm, set in the web app):
 
-```bash
-curl -X POST http://127.0.0.1:8080/api/v1/screen \
-     -H "Content-Type: application/json" \
-     -d '{"screen": {"width": 1920}}'
+```
+pixels per cm = screen width in your app's pixels / screen width in cm
 ```
 
-```json
-{"physicalDotsPerInch": 95.624, "physicalDotsPerInchSource": "physical_size", "pxPerCm": 37.647, ...}
-```
-
-Give the screen's width in your app's own pixels. Eyetek then finds the
-screen of that width, and divides by its physical width. In Python:
+Without a size set (`size_mm` is `null`), use 96 pixels per inch (37.8
+per cm), as calibration did. In Python, `px_per_cm()` does both:
 
 ```python
-import httpx
-from eyetek_client import Eyetek
+from eyetek_client import Eyetek, px_per_cm
 
 SCREEN_WIDTH = 1920  # the screen's width, in your app's pixels
 
-screen = httpx.post(
-    "http://127.0.0.1:8080/api/v1/screen",
-    json={"screen": {"width": SCREEN_WIDTH}},
-).json()
-px_per_cm = screen["pxPerCm"]
-
 with Eyetek() as eyetek:
+    px = px_per_cm(eyetek.settings(), SCREEN_WIDTH)
     for event in eyetek.events(["position"]):
         x_cm, y_cm = event.mixed_pos
-        print(round(x_cm * px_per_cm), round(y_cm * px_per_cm))
+        print(round(x_cm * px), round(y_cm * px))
 ```
 
-`physicalDotsPerInchSource` says where the density came from:
-
-| Source | Meaning |
-|---|---|
-| `physical_size` | The operating system's size for the screen of that width |
-| `os_physical_dpi` | The operating system's density for the main screen (no screen matched the width) |
-| `client` | You sent `physicalDotsPerInch` yourself |
-| `assumed` | Eyetek couldn't measure the screen, and assumed 96 pixels per inch |
-
-Eyetek reads screen sizes from the operating system through Qt, which comes
-with the `demo` extra (see [Installation](installation.md#the-demo-extra)).
-Without it, the density is assumed. Calibration used the same kind of
-density, so positions and pixels line up when your app asks the same way.
+Calibration converts its targets' pixels to centimeters the same way, so
+positions and pixels line up even when the size is only roughly right, or
+not set. If the size changes after calibrating, calibrate again.
 
 On a setup with several screens, add the calibrated screen's offset on the
 desktop to place positions there.
@@ -548,7 +527,6 @@ needs internet access), and its OpenAPI schema is committed as
 | `GET /gestures/{camera_uid}`; `POST /gestures/{camera_uid}/train` | A camera's gesture recordings and model; train it |
 | `GET /jobs`; `GET`, `DELETE /jobs/{id}` | Training jobs; cancel one |
 | `GET`, `POST /recording`; `POST /recording/stop` | Recording |
-| `POST /screen` | The screen's pixel density |
 
 For example, to start tracking with gestures on, from the shell:
 

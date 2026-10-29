@@ -109,9 +109,9 @@ model)* on the overview), tracking is much less accurate.
 **Positions are scaled wrong in your app** (too small or too large, more so
 far from the top-left corner): your app may convert centimeters to pixels
 with a different density than Eyetek. See [Positions in
-pixels](integration.md#positions-in-pixels). On a high-density screen,
-installing the [demo extra](installation.md#the-demo-extra) lets Eyetek
-measure the screen.
+pixels](integration.md#positions-in-pixels). If you changed the
+[screen size](user-guide.md#tracking) since calibrating,
+calibrate again.
 
 **The position jitters**: raise **Steadiness**, or use the **Head + Eyes**
 mode. Eye-only tracking is the jitteriest.
