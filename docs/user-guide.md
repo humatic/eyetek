@@ -390,9 +390,9 @@ issue](https://github.com/humatic/eyetek/issues), or write to
 ## The demo app
 
 The desktop demo app shows what Eyetek can drive. It includes an on-screen
-keyboard you type on with gaze and gestures. Its main screen offers:
+keyboard you type on with gaze and gestures. It uses the calibrations and
+gesture models made in the web app. Its main screen offers:
 
-- **Calibrate**: tracking and gesture calibration, as in the web app.
 - **Keyboard**: type by looking at a group of letters, then picking one
   with a gesture.
 - **Test Cursor** and **Test Grid**: try pointing, and selecting the cells

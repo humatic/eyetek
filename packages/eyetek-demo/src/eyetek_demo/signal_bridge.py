@@ -25,10 +25,6 @@ class SignalBridge(QObject):
     # simply passed by reference.
     start_stream = Signal(dict, object)
     stop_stream = Signal(dict, object)
-    start_record = Signal(dict, object)
-    stop_record = Signal(dict, object)
-    start_calibrate = Signal(dict, object)
-    stop_calibrate = Signal(dict, object)
 
 
 class SignalBridgeLoop(ZmqProcMethod):
@@ -80,18 +76,6 @@ class SignalBridgeMixin:
         self.bridge.stop_stream.connect(
             self._on_stop_stream, Qt.QueuedConnection
         )
-        self.bridge.start_record.connect(
-            self._on_start_record, Qt.QueuedConnection
-        )
-        self.bridge.stop_record.connect(
-            self._on_stop_record, Qt.QueuedConnection
-        )
-        self.bridge.start_calibrate.connect(
-            self._on_start_calibrate, Qt.QueuedConnection
-        )
-        self.bridge.stop_calibrate.connect(
-            self._on_stop_calibrate, Qt.QueuedConnection
-        )
 
         # Open socket to events stream so we can publish target data.
         # The socket will be cleaned up when the ZMQ manager exits.
@@ -108,31 +92,12 @@ class SignalBridgeMixin:
     @Slot(dict, object)
     def _on_start_stream(self, kwargs, output):
         self._server_mgr.start_stream(**kwargs)
-        # self.add_finalizer(server_mgr.cleanup)
 
     @Slot(dict, object)
     def _on_stop_stream(self, kwargs, output):
         self._server_mgr.stop_stream(**kwargs)
 
     @Slot(dict, object)
-    def _on_start_record(self, kwargs, output):
-        out_path = self._server_mgr.start_record(**kwargs)
-        if isinstance(output, list):
-            output.append(out_path)
-
-    @Slot(dict, object)
-    def _on_stop_record(self, kwargs, output):
-        self._server_mgr.stop_record()
-
-    @Slot(dict, object)
-    def _on_start_calibrate(self, kwargs, output):
-        self._server_mgr.start_calibrate(**kwargs)
-
-    @Slot(dict, object)
-    def _on_stop_calibrate(self, kwargs, output):
-        self._server_mgr.stop_calibrate()
-
-    @Slot(bytes, bytes)
     def _on_new_event(self, msg_type, msg):
         msg = unpack_event_message(msg_type, msg)
         return self.on_new_event(msg_type, msg)

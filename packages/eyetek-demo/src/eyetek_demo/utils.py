@@ -2,7 +2,6 @@ import os
 
 from datetime import datetime
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QRect, QSize, QSizeF, Qt
 
 from eyetek.common.system import get_calib_model_paths
 
@@ -56,61 +55,6 @@ def get_abs_origin(main_window, app_widget):
         window_geo.x() + widget_geo.x(),
         window_geo.y() + widget_geo.y(),
     )
-
-
-def get_screen_params():
-    screen = QApplication.instance().primaryScreen()
-    properties = [
-        "availableGeometry",
-        "availableSize",
-        "availableVirtualGeometry",
-        "availableVirtualSize",
-        "depth",
-        "devicePixelRatio",
-        "geometry",
-        "logicalDotsPerInch",
-        "logicalDotsPerInchX",
-        "logicalDotsPerInchY",
-        "manufacturer",
-        "model",
-        "name",
-        "nativeOrientation",
-        "orientation",
-        "physicalDotsPerInch",
-        "physicalDotsPerInchX",
-        "physicalDotsPerInchY",
-        "physicalSize",
-        "primaryOrientation",
-        "refreshRate",
-        "serialNumber",
-        "size",
-        "virtualGeometry",
-        "virtualSize",
-    ]
-
-    params = {}
-    for prop in properties:
-        val = getattr(screen, prop)()
-        if isinstance(val, QRect):
-            val = (val.x(), val.y(), val.width(), val.height())
-        elif isinstance(val, (QSize, QSizeF)):
-            val = val.toTuple()
-        elif isinstance(val, Qt.ScreenOrientation):
-            val = str(val)
-        params[prop] = val
-
-    return params
-
-
-def get_screen_dims(meta):
-    # Physical screen dimensions (width, height) in centimeters per run.
-    # Note that depending on what information the underlying system
-    # provides the value for `physicalSize` might not be entirely accurate.
-    screen = QApplication.instance().primaryScreen()
-    win_w, win_h = screen.physicalSize  # millimeters
-    win_w /= 10
-    win_h /= 10
-    return win_w, win_h
 
 
 def get_screen_ppcm():

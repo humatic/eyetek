@@ -123,8 +123,6 @@ class CursorApp(CenteredTextMixin, TargetMixin, BaseApp):
         # Clamp cursor to region so that it remains partly visible except
         # when extremely way out of bounds
         if curs_ok:
-            # print(curs_pos)
-            # print()
             margin = max(W, H) / 2
             curs_pos, curs_ok = self.pred_to_curs.clamp_to_region(
                 curs_pos, (0, 0, W, H), margin=margin

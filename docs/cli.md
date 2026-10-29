@@ -116,11 +116,11 @@ FILE`. Eyetek doesn't need to be running.
 
 ## eyetek demo
 
-The desktop demo app, built with Qt: calibration, a gaze-and-gesture
-keyboard, and cursor and grid tests. It needs the `eyetek-demo`
-package (`pip install eyetek-demo`), and runs tracking of its own, so stop `eyetek
-serve` first. `-a` enables advanced and experimental options; `--help`
-lists the others. `eyetek-demo` is the same command.
+The desktop demo app, built with Qt: a gaze-and-gesture keyboard, and
+cursor and grid tests. Calibrate in the web app first. It needs the
+`eyetek-demo` package (`pip install eyetek-demo`), and runs tracking of
+its own, so stop `eyetek serve` first. `-a` enables advanced and
+experimental options; `--help` lists the others. `eyetek-demo` is the same command.
 
 To watch the cameras with their landmarks, or record them, use the web
 app's [Monitor](user-guide.md#monitor) page. It replaces the former

@@ -166,7 +166,6 @@ class CenteredTextArtist:
         painter.setFont(self.font)
         if color:
             painter.setPen(color)
-        # painter.drawEllipse(QPointF(0, 0), 10, 10)
         text_center = self.metrics.boundingRect(text).center()
         painter.translate(*pos)
         painter.drawText(-text_center.x(), -text_center.y(), text)
@@ -206,7 +205,6 @@ class DwellTargetArtist:
         # Array of primary color with varying saturation
         self.primary = [QColor.fromHsvF(0.82, i * 0.1, 1) for i in range(11)]
         self.center_color = self.primary[9]
-        # self.center_color = QColor.fromHsvF(320/360, .2, 0.13)
 
         # Background gradient color
         self.bg_grad_color = QColor.fromHsvF(0.82, 0.1, 0.9)

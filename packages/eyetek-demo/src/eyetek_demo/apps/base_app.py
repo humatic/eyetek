@@ -120,8 +120,6 @@ class PredToCursor:
         width = widget.width()
         height = widget.height()
         center = (width / 2, height / 2)
-        # print('origin:', origin)
-        # print('center:', center)
 
         # Convert absolute positions to pixel space relative to widget
         xy *= self.ppcm
@@ -263,9 +261,6 @@ class BaseApp(QObject):
                 filter_kwargs=self._filter_kwargs,  # to FilterWorker
                 gesture_kwargs=self._gesture_kwargs,  # to GestureProcessor
             ),
-            # broadcast_video=False,
-            # plugins=None,
-            # public=True,
         )
         rich.print("[bold]Stream settings:[/bold]", kwargs)
         self.bridge.start_stream.emit(kwargs, [])

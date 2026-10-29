@@ -139,8 +139,6 @@ def build_letter_groups(perm=None, transpose=True, lower=True):
 
 
 def validate_gestures(gestures):
-    # if len(gestures) != 5:
-    #     raise ValueError('Exactly 5 gestures required')
     if not all(isinstance(g, Gesture) for g in gestures):
         raise TypeError("Invalid gesture types")
 
@@ -167,7 +165,6 @@ def validate_gestures(gestures):
             return False
         if g in arr:
             return False
-        # print(f'insert {g.name} at {i}')
         arr[i] = g
         return True
 
@@ -276,8 +273,6 @@ def keyboard_action_callback(action, content, context):
     else:
         context["shift"] = text_display.is_empty()
 
-    # rich.print(context)
-
 
 class TextRenderer:
     def __init__(self, font_size=24):
@@ -288,7 +283,6 @@ class TextRenderer:
     def __call__(self, painter, text, center):
         painter.save()
         painter.setFont(self.font)
-        # painter.drawEllipse(QPointF(0, 0), 10, 10)
         text_center = self.font_metrics.boundingRect(text).center()
         painter.translate(center)
         painter.drawText(-text_center, text)

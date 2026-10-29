@@ -33,6 +33,8 @@ what's planned.
 
 ### Removed
 
+- The demo app's calibration and data recording screens. The web app
+  calibrates, and its Monitor page records.
 - The `demo` extra. The Qt demo app is now its own package,
   `eyetek-demo` (`pip install eyetek-demo`), and `eyetek` no longer needs
   PySide6.
