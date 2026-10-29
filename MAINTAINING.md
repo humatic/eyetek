@@ -102,7 +102,7 @@ repository, need a public one, or would only fail until then.
 
 | To do | Why it waits | How |
 |---|---|---|
-| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import. The current files too: e.g. `assets/cameras.json` names machines and people ("Robert's desktop") |
+| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import. |
 | Run Platforms automatically | macOS and Windows minutes are costly on a private repo; free on a public one | In `platforms.yml`, add `pull_request: branches: [main]` and a weekly `schedule`; then require the macOS and Windows checks on `main` |
 | More Python versions in CI | Minutes | Add a `python` matrix (3.12, 3.14) to `ci.yml`'s `test` job |
 | Coverage report and badge | Codecov is free for public repositories | Run the CI tests with `--cov --cov-report=xml`, upload with `codecov/codecov-action`, connect the repository at codecov.io |

@@ -32,6 +32,9 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 
 ### Removed
 
+- The bundled `cameras.json` of known cameras. Training takes cameras'
+  angles of view, and whether they're built into the screen, from each
+  recording's `system` block instead.
 - `POST /api/v1/screen`. Apps convert positions to pixels with the screen
   size setting instead (see Positions in pixels).
 

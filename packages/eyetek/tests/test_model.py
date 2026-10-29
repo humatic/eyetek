@@ -97,3 +97,31 @@ def test_model_save_load_roundtrip(tmp_path):
     ):
         assert k1 == k2
         assert torch.equal(v1, v2)
+
+
+def test_camera_specs_come_from_recordings():
+    from types import SimpleNamespace
+
+    from eyetek.model.intrinsics import camera_specs_of
+
+    fov = dict(resolution=[640, 480], degrees=[54.4, 41.9], source="manual")
+    system = dict(
+        cameras=dict(
+            cam1=dict(fov=fov, built_in=True),
+            cam2=dict(fov=None, built_in=None),
+        )
+    )
+
+    def run(camera_uid, meta):
+        raw = SimpleNamespace(data=dict(meta=meta))
+        return SimpleNamespace(camera_uid=camera_uid, raw=raw)
+
+    runs = [
+        run("cam1", dict(system=system)),
+        run("cam2", dict(system=system)),
+        run("cam3", dict()),  # recorded before system blocks
+    ]
+    assert camera_specs_of(runs) == dict(
+        cam1={"fov": {"640x480": [54.4, 41.9]}, "fixed": True},
+        cam2={},
+    )

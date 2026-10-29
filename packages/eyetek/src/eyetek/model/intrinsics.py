@@ -3,7 +3,6 @@ import torch
 import torch.nn as nn
 
 from eyetek.common import is_hex
-from ..assets import get_camera_specs
 from ..camera import create_camera_uid
 from .projector import ScreenProjector
 from .run_data import RunData
@@ -128,6 +127,32 @@ def _validate_cam_uid(cam_uid):
         cam_uid = create_camera_uid(id=cam_uid)
     cam_uid = cam_uid.zfill(64)  # TODO: change later
     return cam_uid
+
+
+def camera_specs_of(run_arr):
+    """
+    What the runs' recordings say about their cameras (record.json's
+    system block, from the settings when recorded), by camera UID: the
+    angles of view per frame size ("640x480": [horizontal, vertical]), and
+    whether it's fixed to the screen (built in). Cameras that a recording
+    says nothing about, or older recordings, are left out: their angles are
+    learned.
+    """
+    specs = {}
+    for run in run_arr:
+        raw = run.raw.data if run.raw is not None else {}
+        meta = raw.get("meta") if isinstance(raw, dict) else None
+        system = (meta or {}).get("system") or {}
+        known = (system.get("cameras") or {}).get(run.camera_uid)
+        if not known:
+            continue
+        spec = specs.setdefault(run.camera_uid, {})
+        if known.get("fov"):
+            width, height = known["fov"]["resolution"]
+            spec["fov"] = {f"{width}x{height}": known["fov"]["degrees"]}
+        if known.get("built_in") is not None:
+            spec["fixed"] = known["built_in"]
+    return specs
 
 
 class SystemIntrinsics(nn.Module):
@@ -389,9 +414,9 @@ class SystemIntrinsics(nn.Module):
         Can be run more than once with different run data.
         """
 
-        # Read known camera specs from built-in JSON file
+        # What the recordings say about their cameras
         if camera_specs is None:
-            camera_specs = get_camera_specs()
+            camera_specs = camera_specs_of(run_arr)
 
         # Build camera alias dictionary (alias --> true name)
         aliases = dict()

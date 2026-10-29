@@ -164,7 +164,6 @@ The `eyetek` package includes model files, in
 - `base.pt`: Eyetek's generic gaze model.
 - `mediapipe/`: MediaPipe's face and pose landmarker models (Apache
   License 2.0, as noted in `NOTICE`).
-- `cameras.json`: known cameras' fields of view and positions.
 
 The web app bundles the [Inter](https://rsms.me/inter/) font (SIL Open Font
 License).
