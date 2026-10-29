@@ -1,6 +1,5 @@
 import asyncio
 import threading
-import time
 
 import pytest
 
@@ -333,7 +332,11 @@ def test_token(engine, tmp_path):
 
 @pytest.fixture
 def bus(bus_ports):
-    """A running event bus on a private port block."""
+    """
+    A running event bus on a private port block. Connections to it are
+    made once it binds, so tests needn't wait for it; they keep sending
+    until received.
+    """
     stop = mp_context.Event()
 
     def run():
@@ -341,7 +344,6 @@ def bus(bus_ports):
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    time.sleep(0.3)
     yield
     stop.set()
     thread.join(5)
@@ -388,22 +390,30 @@ def test_events_websocket_rejects_unknown_types(client, bus):
 def test_ingest_websocket(client, bus):
     with ZmqManager() as zmq_mgr:
         socket = subscribe_events(zmq_mgr, target=True, stream_sample=True)
-        time.sleep(0.3)
         with client.websocket_connect(WS + "/api/v1/ingest") as ws:
             ws.send_json(dict(type="nope"))
             assert ws.receive_json()["type"] == "error"
             ws.send_json(dict(type="stream", name="bad name", values=[1]))
             assert ws.receive_json()["type"] == "error"
-            ws.send_json(
-                dict(type="target", timestamp=5, origin=[0, 0], coord=[1, 2])
-            )
-            ws.send_json(dict(type="stream", name="imu", values=[1, 2, 3]))
-            events = []
-            deadline = time.monotonic() + 10
-            while len(events) < 2 and time.monotonic() < deadline:
-                if socket.poll(200):
-                    events.append(bus_to_event(*socket.recv_multipart()))
-    target, stream = events
+            # Keep sending until both are received: messages sent before
+            # the subscription reaches the ingest socket are dropped (ZMQ's
+            # "slow joiner"), so a single send could be lost
+            messages = [
+                dict(type="target", timestamp=5, origin=[0, 0], coord=[1, 2]),
+                dict(type="stream", name="imu", values=[1, 2, 3]),
+            ]
+            by_type = {}
+            for _ in range(300):  # 30 s at most, should the bus be broken
+                for message in messages:
+                    ws.send_json(message)
+                if socket.poll(100):
+                    for parts in zmq_mgr.recv_all(socket):
+                        event = bus_to_event(*parts)
+                        by_type.setdefault(event["type"], event)
+                if len(by_type) == 2:
+                    break
+    assert by_type.keys() == {"target", "stream"}
+    target, stream = by_type["target"], by_type["stream"]
     assert target["type"] == "target" and target["coord"] == (1.0, 2.0)
     assert stream["type"] == "stream" and stream["values"] == [1, 2, 3]
     assert stream["timestamp"] > 0  # defaulted on receipt
