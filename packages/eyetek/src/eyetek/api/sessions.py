@@ -8,11 +8,14 @@ the targets (the web app, or another app's own screens):
 - gesture calibration: the user performs a gesture in time with a target
   sweeping out and back; the recording retrains the camera's gesture model,
   or is kept for training later (with other gestures recorded meanwhile)
+- camera measurement: the user holds a chessboard up to a camera, whose
+  angles of view are fitted from it (nothing is recorded)
 
 During a session the engine is claimed (others get 409), runs a dedicated
-pipeline, and records. Afterwards the previous pipeline is restored, and the
-new model becomes the camera's active one (unless the client asks
-otherwise). Cancelling, disconnecting, or an error discards the recording.
+pipeline, and (calibrations) records. Afterwards the previous pipeline is
+restored, and a new model becomes the camera's active one (unless the
+client asks otherwise). Cancelling, disconnecting, or an error discards the
+recording.
 """
 
 import asyncio
@@ -29,11 +32,18 @@ from ..camera import find_camera
 from ..config import GestureConfig, PipelineConfig, TrackingConfig
 from ..dwell import DwellAccumulator
 from ..engine import EngineError
-from ..event_proxy import POSITION_EVENT, pack_event, unpack_event_message
+from ..event_proxy import (
+    CAMERA_FRAME_EVENT,
+    POSITION_EVENT,
+    pack_event,
+    unpack_event_message,
+)
+from ..fov import FovMeasurement
 from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
 from ..messages import TargetEvent
 from ..screen import describe_screen
 from .schemas import get_dwell_preset
+from .video import VideoStream
 from .ws import bus_socket
 
 
@@ -56,6 +66,17 @@ CALIBRATION_PIPELINE = dict(
     tracking=TrackingConfig(model="base", weights=(1, 1, 0), smoothing=0),
     gestures=GestureConfig(enabled=False),
 )
+
+# Camera measurement pipeline: the camera alone
+FOV_PIPELINE = dict(
+    tracking=TrackingConfig(enabled=False),
+    gestures=GestureConfig(enabled=False),
+    face=False,
+    pose=False,
+)
+
+# Seconds between the frames looked at for the chessboard
+FOV_INTERVAL = 0.25
 
 REPEAT_LIMITS = dict(tracking=(1, 10), gesture=(1, 50))
 DURATION_LIMITS = (0.1, 60)  # seconds per sweep or pause
@@ -153,16 +174,18 @@ class Session:
         except ValueError:
             raise InvalidInput(f"Camera not connected: {spec}")
 
-    async def begin(self, camera, kind, extra):
-        """Claim the engine, start the pipeline, and start recording."""
+    async def run_pipeline(self, camera, config):
+        """Claim the engine, and run a pipeline with the camera."""
         engine = self.engine
         self.claim = await asyncio.to_thread(engine.claim, self.owner)
-        config = PipelineConfig(
-            camera=camera.camera_uid, **CALIBRATION_PIPELINE
-        )
+        config = PipelineConfig(camera=camera.camera_uid, **config)
         await asyncio.to_thread(engine.apply, config, self.claim)
+
+    async def begin(self, camera, kind, extra):
+        """Run the calibration pipeline, and start recording."""
+        await self.run_pipeline(camera, CALIBRATION_PIPELINE)
         self.recording = await asyncio.to_thread(
-            engine.start_recording, kind, extra, None, self.claim
+            self.engine.start_recording, kind, extra, None, self.claim
         )
 
     def state(self):
@@ -562,3 +585,80 @@ async def _gesture_protocol(session):
     session.saved = True
     logger.info("Saved %s gesture model %s", gesture.name, model["id"])
     await session.send(type="saved", model=model)
+
+
+# --- Camera measurement ----------------------------------------------------
+
+
+@router.websocket("/sessions/camera-fov")
+async def camera_fov(websocket: WebSocket):
+    """
+    Measure a camera's angles of view with a chessboard of 10 by 7 squares
+    (see eyetek.fov), while the client shows the camera's video (/video):
+
+    client: {type: "start", camera?}  camera defaults to the default camera
+    server: {type: "state", state: "acquiring" | "ready"}
+    server: {type: "progress", found, views, needed}  per frame looked at:
+      whether the board was found, and the different views of it so far
+    server: {type: "result", fov: {resolution, degrees}, error}  once
+      enough views are in (error: the fit's RMS, in pixels); the session
+      ends. Saving the result, as the camera's fov setting (source
+      "chessboard"), is up to the client.
+    client: {type: "cancel"} (or disconnecting) ends it
+    server: {type: "error", detail}
+    """
+    await websocket.accept()
+    engine = websocket.app.state.engine
+    session = Session(websocket, engine, "a camera measurement")
+    await _run_session(websocket, session, _fov_protocol)
+
+
+async def _fov_protocol(session):
+    start = await session.websocket.receive_json()
+    if start.get("type") != "start":
+        raise InvalidInput('Expected a "start" message')
+    camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
+
+    await session.send(type="state", state="acquiring")
+    await session.run_pipeline(camera, FOV_PIPELINE)
+    session.start_receiving()
+
+    measurement = FovMeasurement()
+    stream = VideoStream(camera.camera_uid)
+    ready = False
+    looked = 0
+    try:
+        with bus_socket(zmq.SUB, get_event_pub_addr()) as frames:
+            frames.setsockopt(zmq.SUBSCRIBE, CAMERA_FRAME_EVENT)
+            while not measurement.done:
+                pipeline = session.engine.status().pipeline
+                if pipeline.state == "error":
+                    raise EngineError(pipeline.error)
+                while await frames.poll(0):
+                    stream.add(*(await frames.recv_multipart())[:2])
+                now = time.monotonic()
+                item = (
+                    stream.latest() if now - looked >= FOV_INTERVAL else None
+                )
+                if item is not None:
+                    looked = now
+                    if not ready:
+                        ready = True
+                        await session.send(type="state", state="ready")
+                    found = await asyncio.to_thread(measurement.add, item[1])
+                    await session.send(
+                        type="progress",
+                        found=found,
+                        views=measurement.views,
+                        needed=measurement.views_needed,
+                    )
+                for msg in await session.messages(timeout=0.05):
+                    if msg is None or msg.get("type") == "cancel":
+                        return
+    finally:
+        stream.close()
+
+    fov, error = await asyncio.to_thread(measurement.result)
+    await session.release()
+    logger.info("Measured camera %s: %s", camera.name, fov["degrees"])
+    await session.send(type="result", fov=fov, error=round(error, 3))
