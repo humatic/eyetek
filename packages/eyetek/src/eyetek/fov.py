@@ -19,7 +19,7 @@ PATTERN = (9, 6)
 
 # Views needed for a stable fit, and how different each must be from the
 # views kept so far (see _signature)
-VIEWS_NEEDED = 25
+VIEWS_NEEDED = 15
 MIN_CHANGE = 0.08
 
 # A view counts only when the board is found this close to where it was
@@ -45,16 +45,9 @@ CALIBRATE_FLAGS = (
     cv2.CALIB_FIX_K3 | cv2.CALIB_ZERO_TANGENT_DIST | cv2.CALIB_FIX_ASPECT_RATIO
 )
 
-_FIND_FLAGS = (
-    cv2.CALIB_CB_ADAPTIVE_THRESH
-    | cv2.CALIB_CB_NORMALIZE_IMAGE
-    | cv2.CALIB_CB_FAST_CHECK
-)
-_SUBPIX_CRITERIA = (
-    cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER,
-    30,
-    0.001,
-)
+# OpenCV's sector-based detector: more reliable on webcam frames, and
+# accurate to a fraction of a pixel without further refining
+_FIND_FLAGS = cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_ACCURACY
 
 # The pattern's corners in its own plane, one unit per square
 _OBJECT_POINTS = np.zeros((PATTERN[0] * PATTERN[1], 3), np.float32)
@@ -64,14 +57,10 @@ _OBJECT_POINTS[:, :2] = np.mgrid[0 : PATTERN[0], 0 : PATTERN[1]].T.reshape(
 
 
 def find_corners(frame):
-    """The pattern's inner corners in a BGR frame (refined), or None."""
+    """The pattern's inner corners in a BGR frame, or None."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    found, corners = cv2.findChessboardCorners(gray, PATTERN, _FIND_FLAGS)
-    if not found:
-        return None
-    return cv2.cornerSubPix(
-        gray, corners, (11, 11), (-1, -1), _SUBPIX_CRITERIA
-    )
+    found, corners = cv2.findChessboardCornersSB(gray, PATTERN, _FIND_FLAGS)
+    return corners.reshape(-1, 1, 2) if found else None
 
 
 def _signature(corners, width, height):

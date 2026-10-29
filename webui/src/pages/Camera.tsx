@@ -208,7 +208,7 @@ function Measure({ uid, name, onSave }: { uid: string; name: string; onSave: (fo
   }
 
   const views = progress?.views ?? 0
-  const needed = progress?.needed ?? 25
+  const needed = progress?.needed ?? 15
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <div className="max-w-xl">

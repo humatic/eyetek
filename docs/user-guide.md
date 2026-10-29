@@ -263,7 +263,7 @@ many recordings, which note them, or note them as unknown.
   brightness. Then select **Measure** and hold the chessboard up to the
   camera, whole and flat, at different angles and distances, holding it
   fairly still at each: views of a board on the move don't count. Once
-  Eyetek has 25 different views, it fits the angles, leaving out corners
+  Eyetek has 15 different views, it fits the angles, leaving out corners
   (and views) that fit badly. Save the result if
   the fit error is small (under a pixel). Or enter the angles from the
   camera's specifications. Measuring pauses tracking until it's done.
