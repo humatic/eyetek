@@ -54,14 +54,9 @@ dependencies = [
     "uvicorn>=0.42.0",
 ]
 
-[project.optional-dependencies]
-# Transitional Qt demo; removed once the web config app reaches parity
-demo = ["pyside6>=6.10.2"]
-
 [project.scripts]
 eyetek = "eyetek.cli:main"
 eyetek-server = "eyetek.cli:serve_main"
-eyetek-demo = "eyetek.demo.gui:main"
 
 [project.urls]
 Homepage = "https://github.com/humatic/eyetek"

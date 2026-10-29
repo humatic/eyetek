@@ -34,8 +34,8 @@ smaller download. Or, with pip, in a virtual environment:
 pip install eyetek
 ```
 
-The `demo` extra adds a desktop demo app, with a keyboard you type on with
-gaze and gestures: `pip install "eyetek[demo]"`.
+A desktop demo app, with a keyboard you type on with gaze and gestures, is
+a package of its own: `pip install eyetek-demo`.
 
 See the [installation guide](https://github.com/humatic/eyetek/blob/main/docs/installation.md)
 for details, including the Raspberry Pi 5.

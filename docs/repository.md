@@ -22,12 +22,14 @@ releases, what's left to do), see
 ```text
 eyetek/
 ├── packages/
-│   ├── eyetek/              # the eyetek package: server, CLI, web app, demo
+│   ├── eyetek/              # the eyetek package: server, CLI, web app
 │   │   ├── src/eyetek/
 │   │   └── tests/
-│   └── eyetek-client/       # the eyetek-client package: Python client
-│       ├── src/eyetek_client/
-│       └── tests/
+│   ├── eyetek-client/       # the eyetek-client package: Python client
+│   │   ├── src/eyetek_client/
+│   │   └── tests/
+│   └── eyetek-demo/         # the eyetek-demo package: Qt demo app
+│       └── src/eyetek_demo/
 ├── webui/                   # the web app's source (React, TypeScript)
 ├── api/openapi.json         # the HTTP API's schema: the clients' contract
 ├── docs/                    # documentation
@@ -42,17 +44,18 @@ eyetek/
 
 ## Packages
 
-The repository builds two Python packages, which share a version:
+The repository builds three Python packages, which share a version:
 
-- **`eyetek`**: the server, the `eyetek` command, the built web app, and
-  (with the `demo` extra) the Qt demo app. It needs PyTorch, MediaPipe and
-  OpenCV, and Python 3.12 or newer.
+- **`eyetek`**: the server, the `eyetek` command and the built web app. It
+  needs PyTorch, MediaPipe and OpenCV, and Python 3.12 or newer.
 - **`eyetek-client`**: a small client for the HTTP API, with only `httpx`,
   `pydantic` and `websockets` as dependencies, for Python 3.10 or newer. It
   lets apps use Eyetek without its heavy dependencies, on the same machine
   or another one. `eyetek` depends on it, and uses it for `eyetek status`.
+- **`eyetek-demo`**: the Qt desktop demo app (`eyetek demo`), with
+  PySide6. It uses the server's internals, so it depends on `eyetek`.
 
-Both use the `src/` layout, and are built with
+All use the `src/` layout, and are built with
 [hatchling](https://hatch.pypa.io/).
 
 
@@ -60,12 +63,12 @@ Both use the `src/` layout, and are built with
 
 The root `pyproject.toml` makes the repository a
 [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/):
-`uv sync` installs both packages in editable mode into one `.venv`, with
+`uv sync` installs all three packages in editable mode into one `.venv`, with
 the development tools (the `dev` dependency group: pytest, ruff, and
 friends). `uv.lock` locks every dependency for reproducible environments;
 update it with `uv lock`.
 
-Tool settings shared by both packages live in the root `pyproject.toml`
+Tool settings shared by the packages live in the root `pyproject.toml`
 too: ruff (79-character lines) and pytest (which tests to run, and
 warnings as errors).
 
@@ -90,7 +93,7 @@ the wheel includes the web app.
 
 ## Versions
 
-Both packages take their version from git tags, with
+All three packages take their version from git tags, with
 [hatch-vcs](https://github.com/ofek/hatch-vcs):
 
 - A tag `vX.Y.Z` on a commit makes that commit version X.Y.Z.

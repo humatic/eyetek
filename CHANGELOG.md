@@ -1,8 +1,9 @@
 # Changelog
 
-Notable changes to Eyetek, newest first. Both packages, `eyetek` and
-`eyetek-client`, share these versions, which come from the repository's
-`v*` tags. See [Status and roadmap](docs/status.md) for what's planned.
+Notable changes to Eyetek, newest first. Its packages, `eyetek`,
+`eyetek-client` and `eyetek-demo`, share these versions, which come from
+the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
+what's planned.
 
 
 ## Unreleased
@@ -32,6 +33,9 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 
 ### Removed
 
+- The `demo` extra. The Qt demo app is now its own package,
+  `eyetek-demo` (`pip install eyetek-demo`), and `eyetek` no longer needs
+  PySide6.
 - The bundled `cameras.json` of known cameras. Training takes cameras'
   angles of view, and whether they're built into the screen, from each
   recording's `system` block instead.

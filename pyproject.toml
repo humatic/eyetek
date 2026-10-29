@@ -5,8 +5,9 @@ members = ["packages/*"]
 
 [dependency-groups]
 dev = [
-    "eyetek[demo]",
+    "eyetek",
     "eyetek-client",
+    "eyetek-demo",
     "httpx2>=2.0",  # fastapi.testclient (successor of httpx)
     "hypothesis>=6.100",
     "pytest>=8.3",
@@ -20,6 +21,7 @@ default-groups = ["dev"]
 [tool.uv.sources]
 eyetek = {workspace = true}
 eyetek-client = {workspace = true}
+eyetek-demo = {workspace = true}
 
 
 [tool.ruff]

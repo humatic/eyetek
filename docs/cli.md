@@ -117,8 +117,8 @@ FILE`. Eyetek doesn't need to be running.
 ## eyetek demo
 
 The desktop demo app, built with Qt: calibration, a gaze-and-gesture
-keyboard, and cursor and grid tests. It needs the `demo` extra (`pip
-install "eyetek[demo]"`), and runs tracking of its own, so stop `eyetek
+keyboard, and cursor and grid tests. It needs the `eyetek-demo`
+package (`pip install eyetek-demo`), and runs tracking of its own, so stop `eyetek
 serve` first. `-a` enables advanced and experimental options; `--help`
 lists the others. `eyetek-demo` is the same command.
 

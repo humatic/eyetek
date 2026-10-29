@@ -83,6 +83,6 @@ def test_delegated_tools_receive_leading_options(monkeypatch):
     # A stand-in module: importing the real Qt app needs system graphics
     # libraries (e.g. libEGL) that CI runners don't have
     fake_gui = types.SimpleNamespace(main=fake_main)
-    monkeypatch.setitem(sys.modules, "eyetek.demo.gui", fake_gui)
+    monkeypatch.setitem(sys.modules, "eyetek_demo.gui", fake_gui)
     assert cli.main(["demo", "-v", "--advanced"]) == 0
     assert seen["argv"] == ["eyetek demo", "-v", "--advanced"]

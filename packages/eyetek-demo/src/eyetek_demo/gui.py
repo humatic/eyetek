@@ -40,7 +40,7 @@ from eyetek.camera import list_opencv_cameras
 from eyetek.server import ServerMixin, add_public_argument, warn_if_public
 from eyetek.plugin import validate_plugins
 
-from .. import __version__
+from eyetek import __version__
 from .apps import (
     CursorApp,
     GridApp,

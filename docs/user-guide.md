@@ -403,6 +403,6 @@ keyboard you type on with gaze and gestures. Its main screen offers:
 
 To start it, stop `eyetek serve` first, since the demo app runs its own
 tracking. Then run `eyetek demo`. A source install includes it. With
-`pip`, it needs the `demo` extra (`pip install "eyetek[demo]"`).
+`pip`, it needs the `eyetek-demo` package (`pip install eyetek-demo`).
 
 The demo app is transitional: the web app is taking over its setup tasks.

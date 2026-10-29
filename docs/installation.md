@@ -6,7 +6,7 @@ you the tracking server, its web app, and the Python client.
 - [Requirements](#requirements)
 - [Install from source](#install-from-source)
 - [Install from PyPI](#install-from-pypi)
-- [The demo extra](#the-demo-extra)
+- [The demo app](#the-demo-app)
 - [Check your setup](#check-your-setup)
 - [Where Eyetek keeps your data](#where-eyetek-keeps-your-data)
 - [Update or uninstall](#update-or-uninstall)
@@ -78,7 +78,7 @@ Or run single commands in it with `uv run`, e.g. `uv run eyetek serve`.
 
 On Linux, `uv sync` downloads PyTorch with NVIDIA GPU support, which is
 several gigabytes. A source install also includes the [demo
-extra](#the-demo-extra) and the development tools.
+app](#the-demo-app) and the development tools.
 
 Without the web app build, Eyetek still runs, but its address shows a
 placeholder page instead of the web app. For working on Eyetek itself, see
@@ -116,14 +116,14 @@ With pip, install PyTorch's CPU-only build first if you have no NVIDIA
 GPU: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 
-## The demo extra
+## The demo app
 
-The `demo` extra adds the desktop demo app, with an on-screen keyboard
-you type on with gaze and gestures (`eyetek demo`). Eyetek itself doesn't
-need it.
+The desktop demo app, with an on-screen keyboard you type on with gaze and
+gestures (`eyetek demo`), is a package of its own, `eyetek-demo`, as it
+brings Qt, which Eyetek itself doesn't need.
 
-A source install includes the extra. From PyPI, install it with `pip
-install "eyetek[demo]"`, or `uv tool install "eyetek[demo]"`.
+A source install includes it. From PyPI, install it with `pip install
+eyetek-demo`, or `uv tool install eyetek --with eyetek-demo`.
 
 
 ## Check your setup
@@ -144,7 +144,7 @@ Eyetek 0.7.0 on Linux-7.0.0-38-generic-x86_64-with-glibc2.39
 ! 0 tracking calibrations calibrate before tracking
 ✓ 0 gesture models
 ✓ Ports free HTTP 8080, ZMQ 15574+
-✓ PySide6 6.12.0 demo available
+✓ Demo app installed: eyetek demo
 All good
 ```
 

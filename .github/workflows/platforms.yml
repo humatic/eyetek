@@ -47,5 +47,6 @@ jobs:
           uv export --frozen --no-hashes --no-emit-workspace --all-packages \
             --all-extras --group dev -o constraints.txt
           uv pip install --torch-backend cpu -c constraints.txt \
-            -e "packages/eyetek[demo]" -e packages/eyetek-client --group dev
+            -e packages/eyetek -e packages/eyetek-client -e packages/eyetek-demo \
+            --group dev
       - run: uv run --no-sync pytest

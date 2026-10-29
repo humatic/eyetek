@@ -1,0 +1,42 @@
+[project]
+name = "eyetek-demo"
+description = "Desktop demo app for Eyetek: an on-screen keyboard typed on with gaze and gestures."
+readme = "README.md"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dynamic = ["version"]
+keywords = ["eye tracking", "gaze tracking", "hands-free", "demo"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
+# The demo uses the server's internals, so it runs alongside a matching
+# eyetek, and brings Qt, which the server doesn't need
+dependencies = [
+    "eyetek",
+    "pyside6>=6.10.2",
+]
+
+[project.scripts]
+eyetek-demo = "eyetek_demo.gui:main"
+
+[project.urls]
+Homepage = "https://github.com/humatic/eyetek"
+Source = "https://github.com/humatic/eyetek"
+Issues = "https://github.com/humatic/eyetek/issues"
+
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Same version as the eyetek package (see packages/eyetek/pyproject.toml)
+raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eyetek_demo"]

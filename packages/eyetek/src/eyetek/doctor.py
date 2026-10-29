@@ -243,14 +243,16 @@ def _check_ports(report):
 
 def _check_optional(report):
     try:
-        import PySide6
+        import importlib.util
 
-        report.add(OK, f"PySide6 {PySide6.__version__}", "demo available")
+        if importlib.util.find_spec("eyetek_demo") is None:
+            raise ImportError
+        report.add(OK, "Demo app", "installed: eyetek demo")
     except ImportError:
         report.add(
             WARN,
-            "PySide6 not installed",
-            'needed for the Qt demo: pip install "eyetek[demo]"',
+            "Demo app not installed",
+            "optional: pip install eyetek-demo",
         )
 
 

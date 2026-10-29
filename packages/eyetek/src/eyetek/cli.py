@@ -7,7 +7,7 @@ The `eyetek` command:
     eyetek models       list tracking calibrations and gesture models
     eyetek doctor       check that this machine can run Eyetek
     eyetek openapi      print the HTTP API's OpenAPI schema
-    eyetek demo         run the Qt demo app (needs eyetek[demo])
+    eyetek demo         run the Qt demo app (needs eyetek-demo)
     eyetek train-gestures, eyetek evaluate-gestures
                         gesture model tools
 """
@@ -223,9 +223,9 @@ def _delegate(prog, module, argv):
 
     try:
         main = importlib.import_module(module).main
-    except ImportError as e:
-        if "PySide6" in str(e):
-            print('This needs the Qt demo: pip install "eyetek[demo]"')
+    except ModuleNotFoundError as e:
+        if e.name and e.name.split(".")[0] in ("eyetek_demo", "PySide6"):
+            print("This needs the demo app: pip install eyetek-demo")
             return 1
         raise
     sys.argv = [f"eyetek {prog}", *argv]
@@ -233,7 +233,7 @@ def _delegate(prog, module, argv):
 
 
 DELEGATED = {
-    "demo": ("eyetek.demo.gui", "run the Qt demo app (needs eyetek[demo])"),
+    "demo": ("eyetek_demo.gui", "run the Qt demo app (needs eyetek-demo)"),
     "train-gestures": (
         "eyetek.gestures.train",
         "retrain a camera's gesture model from its recordings",
