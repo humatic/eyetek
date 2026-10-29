@@ -35,13 +35,29 @@ def app_dir(tmp_path, monkeypatch):
     return home
 
 
+# Test ports come from below the ephemeral port ranges (Linux 32768-60999,
+# macOS and Windows 49152-65535), which outgoing connections take their local
+# ports from: a port found free in there can go to a connection (say, an
+# engine thread's to the bus) before the test binds it. The search walks the
+# range from a random start, so no two tests of a run share ports, which a
+# finished test's sockets and processes may still hold.
+_TEST_PORTS = range(20000, 32768)
+_next_test_port = None
+
+
 def _free_port_block(size=5):
     """A base port with `size` free consecutive ports after it."""
     import random
     import socket
 
-    for _ in range(100):
-        base = random.randint(20000, 60000)
+    global _next_test_port
+    if _next_test_port is None:
+        _next_test_port = random.randrange(_TEST_PORTS.start, _TEST_PORTS.stop)
+    for _ in range(len(_TEST_PORTS) // size):
+        base = _next_test_port
+        if base + size > _TEST_PORTS.stop:
+            base = _TEST_PORTS.start
+        _next_test_port = base + size
         socks = []
         try:
             for port in range(base, base + size):
@@ -55,6 +71,12 @@ def _free_port_block(size=5):
                 s.close()
         return base
     raise RuntimeError("No free port block found")
+
+
+@pytest.fixture
+def free_port():
+    """A function giving a free port, a different one on each call."""
+    return lambda: _free_port_block(1)
 
 
 @pytest.fixture

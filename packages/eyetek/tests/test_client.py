@@ -25,12 +25,6 @@ from eyetek_client import (
 TOKEN = "s3cret"
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_web_server_reports_a_taken_port():
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
@@ -42,7 +36,7 @@ def test_web_server_reports_a_taken_port():
 
 
 @pytest.fixture
-def server(make_engine, video_camera, tmp_path):
+def server(make_engine, video_camera, tmp_path, free_port):
     engine = make_engine([video_camera])
     app = create_app(
         engine,
@@ -91,7 +85,7 @@ def test_sync_client(server, video_camera):
         assert client.pipeline().state == "stopped"
 
 
-def test_sync_client_errors(server):
+def test_sync_client_errors(server, free_port):
     _, url = server
     with Eyetek(url, token=TOKEN) as client:
         with pytest.raises(BadRequest):
@@ -154,7 +148,7 @@ def test_async_client(server):
     asyncio.run(asyncio.wait_for(run(), timeout=90))
 
 
-def test_serve_runs_a_child_server(bus_ports):
+def test_serve_runs_a_child_server(bus_ports, free_port):
     # bus_ports moves the server's ZMQ ports (inherited by the child), so
     # this doesn't collide with a running Eyetek
     from eyetek_client import serve
