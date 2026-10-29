@@ -14,11 +14,22 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
   and whether it's built into the screen).
 - Recordings save what was known about the setup in `record.json`, as
   `system`, with `null` for what wasn't set.
+- The web app's tracking settings set the screen's size: from its
+  diagonal, by matching a bank card's size on screen, or measured.
+- Python client: `px_per_cm()` converts positions to pixels.
 
 ### Changed
 
 - The settings file is now version 2. Version 1 files are updated
   automatically.
+- Calibration's pixel density comes from the screen size setting (or 96
+  pixels per inch, when not set), instead of the operating system through
+  Qt. Eyetek no longer needs PySide6 for it.
+
+### Removed
+
+- `POST /api/v1/screen`. Apps convert positions to pixels with the screen
+  size setting instead (see Positions in pixels).
 
 
 ## 0.7.0 (2026-10-28)

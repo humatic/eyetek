@@ -1,4 +1,4 @@
-import { Check, Crosshair, Pencil, Plus, Trash2 } from "lucide-react"
+import { Check, Crosshair, Pencil, Plus, Ruler, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -28,6 +28,7 @@ import { Slider } from "@/components/ui/slider"
 import { findCamera } from "@/lib/cameras"
 import { TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
 import { clientName, overriddenValue } from "@/lib/overrides"
+import { formatScreenSize } from "@/lib/screen"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
 import { useSettings } from "@/state/useSettings"
@@ -152,6 +153,23 @@ export function TrackingPage() {
               <span className="w-16 shrink-0 whitespace-nowrap text-right tabular-nums text-muted-foreground">
                 {(smoothingDraft ?? smoothing) === 0 ? "Off" : `${(smoothingDraft ?? smoothing).toFixed(1)} cm`}
               </span>
+            </div>
+          </SettingRow>
+
+          <SettingRow
+            label="Screen size"
+            description="Turns positions in centimeters into pixels. Until it's set, 96 pixels per inch is assumed."
+          >
+            <div className="flex items-center justify-between gap-4">
+              <span className={settings?.screen.size_mm ? "" : "text-muted-foreground"}>
+                {settings?.screen.size_mm ? formatScreenSize(settings.screen.size_mm) : "Not set"}
+              </span>
+              <Button variant="outline" asChild>
+                <Link to="/tracking/screen">
+                  <Ruler aria-hidden />
+                  Set
+                </Link>
+              </Button>
             </div>
           </SettingRow>
         </CardContent>

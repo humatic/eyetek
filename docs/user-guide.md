@@ -98,6 +98,12 @@ app calls it the *cursor*. Apps often draw it as one.)
   centimeters on the screen, such as jitter; larger ones pass through
   unchanged. Higher holds the cursor stiller, but makes small, deliberate
   moves sluggish. *Off* turns the filter off.
+- **Screen size**: the size of the screen you track on, which turns
+  positions in centimeters into pixels. Select **Set**, then enter its
+  diagonal, match a bank card's size on screen, or enter its measured width
+  and height. Until it's set, Eyetek assumes 96 pixels per inch: tracking
+  still works once calibrated, but centimeters are only nominal. After
+  changing it, calibrate again.
 - **Calibrations**: the calibrations made for this camera.
     - The *Active* one is used whenever tracking runs with this camera.
       **Use** makes another one active.
