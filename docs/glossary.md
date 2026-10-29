@@ -3,6 +3,10 @@
 The terms the documentation uses, and the other names the same things go
 by in the web app, the command line and the API.
 
+**Angle of view**: how wide a camera sees, horizontally and vertically, at
+a frame size. Also called field of view (FOV), as in the settings
+(`cameras.<uid>.fov`). See [Camera details](user-guide.md#camera-details).
+
 **Base model**: the generic gaze model that ships with Eyetek. Tracking
 uses it until a camera is calibrated; it's much less accurate than a
 calibration. Shown as *None (base model)* in the web app, and as the model

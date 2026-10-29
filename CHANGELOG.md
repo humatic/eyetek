@@ -17,6 +17,10 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 - The web app's tracking settings set the screen's size: from its
   diagonal, by matching a bank card's size on screen, or measured.
 - Python client: `px_per_cm()` converts positions to pixels.
+- Each camera has a details page in the web app (from the Monitor page),
+  to set its angles of view and whether it's built into the screen. The
+  angles can be measured with a chessboard shown on a phone or printed
+  (`/chessboard`), over the new `/api/v1/sessions/camera-fov` session.
 
 ### Changed
 

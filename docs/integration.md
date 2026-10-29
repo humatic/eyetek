@@ -584,7 +584,9 @@ and `/api/v1/sessions/gesture-calibration`. The client draws the targets
 and streams their positions; the server records, trains, and activates the
 new model. The `start` message can ask for the new model to be left
 inactive (`"activate": false`), for an app that keeps its own choice of
-model, and give it a `label`. Their message protocols are documented in
+model, and give it a `label`. A third session, `/api/v1/sessions/camera-fov`, measures a
+camera's angles of view from a chessboard held up to it. Their message
+protocols are documented in
 [`api/sessions.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/sessions.py), and
 the web app's [`sessions.ts`](https://github.com/humatic/eyetek/blob/main/webui/src/api/sessions.ts) is a complete
 client.

@@ -235,7 +235,8 @@ record sessions.
   streams while tracking runs, and so does the gesture camera if it's
   another one. Turn on **Stream** for any other camera to watch and record
   it too. These extra cameras don't affect tracking or gestures, and stay
-  on until you turn them off.
+  on until you turn them off. **Details** opens what's known about a
+  camera (see [Camera details](#camera-details)).
 - **Recording** saves every streaming camera's video, with the landmarks
   and positions Eyetek finds, in the data folder's `record/` folder. An
   optional note is saved with it. Under **Show advanced options**,
@@ -246,6 +247,25 @@ The page starts tracking only when you select **Start tracking**. To watch
 another computer's cameras, open that computer's web app: start Eyetek
 there with `eyetek serve --public` (see [Set it up for someone
 else](#set-it-up-for-someone-else)).
+
+
+### Camera details
+
+A camera's details page, from **Details** on the Monitor page, holds
+two facts about it. Neither is needed for tracking: calibration estimates
+what isn't set. They make recordings more useful for training models from
+many recordings, which note them, or note them as unknown.
+
+- **Angle of view**: how wide the camera sees, horizontally and
+  vertically, at a frame size. To measure it, select **Open the
+  chessboard** and show the chessboard on a phone or tablet, or print it.
+  Then select **Measure** and hold the chessboard up to the camera, whole
+  and flat, at different angles and distances, until Eyetek has 15 views
+  of it. Save the result if the fit error is small (under a pixel). Or
+  enter the angles from the camera's specifications. Measuring pauses
+  tracking until it's done.
+- **Built into the screen**: whether the camera never moves relative to
+  the screen, like a laptop's.
 
 
 ## Tips for good results
