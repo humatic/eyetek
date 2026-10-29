@@ -304,6 +304,7 @@ class OutputRecorder(ZmqProcMethod):
         handlers=None,
         extra=None,
         cameras=None,
+        system=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -323,6 +324,9 @@ class OutputRecorder(ZmqProcMethod):
         # not given, fall back to every camera connected to the system.
         self._cameras = cameras
 
+        # What's known about the physical setup (see settings.system_info)
+        self._system = system
+
     def _get_cameras(self):
         if self._cameras is None:
             return list_opencv_cameras()
@@ -335,6 +339,7 @@ class OutputRecorder(ZmqProcMethod):
             time_ms=get_now_ms(),
             cameras=[info._asdict() for info in self._get_cameras()],
             extra=self._extra or None,
+            system=self._system,
         )
         with open(path, "w") as f:
             json.dump(data, f, indent=2)

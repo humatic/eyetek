@@ -48,7 +48,7 @@ from .recorder import OutputRecorder
 from .registry import ModelInfo, ModelRegistry
 from .relay import PublicEventRelay
 from .server import ServerInstance
-from .settings import SettingsStore, apply_overrides
+from .settings import SettingsStore, apply_overrides, system_info
 
 
 logger = logging.getLogger(__name__)
@@ -594,6 +594,9 @@ class Engine(MultiprocMixin):
             record_id = f"record_{started_ms}"
             path = os.path.join(self._recording_dir(kind), record_id)
             cameras = self._resolved.cameras if self._resolved else []
+            system = system_info(
+                self.settings.get(), [c.camera_uid for c in cameras]
+            )
             stop_event, ready_event = mp_context.Event(), mp_context.Event()
             proc = start_proc(
                 OutputRecorder,
@@ -604,6 +607,7 @@ class Engine(MultiprocMixin):
                 handlers=handlers,
                 extra=extra,
                 cameras=cameras,
+                system=system,
             )
             info = RecordingInfo(
                 id=record_id,

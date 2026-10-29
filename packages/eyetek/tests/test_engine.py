@@ -67,6 +67,11 @@ def test_pipeline_runs_and_records(make_engine, video_camera):
     with open(os.path.join(info.path, "record.json")) as f:
         meta = json.load(f)
     assert meta["extra"] == dict(note="test")
+    # What's known about the setup: nothing yet
+    assert meta["system"] == dict(
+        screen=dict(size_mm=None, source=None),
+        cameras={video_camera.camera_uid: dict(fov=None, built_in=None)},
+    )
     assert [c["camera_uid"] for c in meta["cameras"]] == [
         video_camera.camera_uid
     ]

@@ -582,7 +582,7 @@ each:
 
 | File | Contents |
 |---|---|
-| `record.json` | When it started, which cameras, and your `extra` data |
+| `record.json` | When it started, which cameras, your `extra` data, and what was known about the screen's size and the cameras' fields of view (`system`; `null` where not set) |
 | `camera_<id>.mp4` | Each camera's video |
 | `camera_<id>.npz` | Each camera's frame times, face and pose landmarks, and raw position estimates |
 | `filtered_positions.npz` | The position events |
