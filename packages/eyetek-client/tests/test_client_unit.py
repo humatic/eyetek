@@ -1,5 +1,7 @@
 """Client behavior that needs no server."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from eyetek_client import (
@@ -10,6 +12,7 @@ from eyetek_client import (
     PositionEvent,
     Unauthorized,
     parse_event,
+    px_per_cm,
 )
 from eyetek_client._base import Connection, Requests, error_for
 
@@ -81,3 +84,12 @@ def test_request_bodies_only_send_what_was_set():
     assert Requests.models("gesture", camera_uid="c").params == {
         "camera_uid": "c"
     }
+
+
+def test_px_per_cm_follows_the_screen_size():
+    def settings(size_mm):
+        return SimpleNamespace(screen=SimpleNamespace(size_mm=size_mm))
+
+    assert px_per_cm(settings([508, 286]), 1920) == pytest.approx(1920 / 50.8)
+    # Unset: 96 pixels per inch, as calibration assumes
+    assert px_per_cm(settings(None), 1920) == pytest.approx(96 / 2.54)

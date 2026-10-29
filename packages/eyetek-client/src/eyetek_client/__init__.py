@@ -33,6 +33,7 @@ from .models import (
     PositionEvent,
     StatusEvent,
 )
+from .screen import px_per_cm
 from .server import serve
 
 try:
@@ -58,5 +59,6 @@ __all__ = [
     "Unauthorized",
     "models",
     "parse_event",
+    "px_per_cm",
     "serve",
 ]
