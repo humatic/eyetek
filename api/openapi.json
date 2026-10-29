@@ -889,6 +889,58 @@
   },
   "components": {
     "schemas": {
+      "CameraFov": {
+        "properties": {
+          "resolution": {
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Resolution",
+            "description": "Frame width and height, in pixels."
+          },
+          "degrees": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Degrees",
+            "description": "Horizontal and vertical angles of view, in degrees."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "chessboard",
+              "manual"
+            ],
+            "title": "Source",
+            "description": "How they were found: measured with a chessboard, or entered."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "resolution",
+          "degrees",
+          "source"
+        ],
+        "title": "CameraFov",
+        "description": "A camera's angles of view, at the frame size they were measured at."
+      },
       "CameraGestures": {
         "properties": {
           "camera_uid": {
@@ -989,6 +1041,41 @@
           "camera_uid"
         ],
         "title": "CameraModel"
+      },
+      "CameraSettings": {
+        "properties": {
+          "fov": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraFov"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Angles of view; unset if unknown."
+          },
+          "built_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In",
+            "description": "Built into the screen (e.g. a laptop's), so it never moves relative to it; unset if unknown."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fov",
+          "built_in"
+        ],
+        "title": "CameraSettings",
+        "description": "What's known about one camera. Only facts about the camera itself:\nwhich models it's used with live elsewhere, since a model may combine\nseveral cameras."
       },
       "DwellPresetMeta": {
         "properties": {
@@ -2003,6 +2090,57 @@
         "title": "ScreenInfo",
         "description": "The client's screen, as calibration records it (see describe_screen)."
       },
+      "ScreenSettings": {
+        "properties": {
+          "size_mm": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Mm",
+            "description": "Width and height of the screen's picture, in mm."
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "diagonal",
+                  "card",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "How the size was found: from the diagonal, by matching a card's size on screen, or entered."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "size_mm",
+          "source"
+        ],
+        "title": "ScreenSettings",
+        "description": "The screen the user looks at, which calibration targets are shown on.\nUnset until measured or entered; recordings then say it's unknown."
+      },
       "SessionInfo": {
         "properties": {
           "owner": {
@@ -2025,9 +2163,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 1,
+            "const": 2,
             "title": "Version",
-            "default": 1
+            "default": 2
           },
           "autostart": {
             "type": "boolean",
@@ -2048,6 +2186,17 @@
             "type": "array",
             "title": "Extra Cameras",
             "description": "More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures."
+          },
+          "screen": {
+            "$ref": "#/components/schemas/ScreenSettings"
+          },
+          "cameras": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CameraSettings"
+            },
+            "type": "object",
+            "title": "Cameras",
+            "description": "What's known about each camera, by camera UID."
           }
         },
         "additionalProperties": false,
@@ -2057,7 +2206,9 @@
           "autostart",
           "tracking",
           "gestures",
-          "extra_cameras"
+          "extra_cameras",
+          "screen",
+          "cameras"
         ],
         "title": "Settings"
       },

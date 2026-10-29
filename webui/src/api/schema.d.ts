@@ -370,6 +370,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * CameraFov
+         * @description A camera's angles of view, at the frame size they were measured at.
+         */
+        CameraFov: {
+            /**
+             * Resolution
+             * @description Frame width and height, in pixels.
+             */
+            resolution: [
+                number,
+                number
+            ];
+            /**
+             * Degrees
+             * @description Horizontal and vertical angles of view, in degrees.
+             */
+            degrees: [
+                number,
+                number
+            ];
+            /**
+             * Source
+             * @description How they were found: measured with a chessboard, or entered.
+             * @enum {string}
+             */
+            source: "chessboard" | "manual";
+        };
         /** CameraGestures */
         CameraGestures: {
             /** Camera Uid */
@@ -402,6 +430,21 @@ export interface components {
             platform_name: string;
             /** Camera Uid */
             camera_uid: string;
+        };
+        /**
+         * CameraSettings
+         * @description What's known about one camera. Only facts about the camera itself:
+         *     which models it's used with live elsewhere, since a model may combine
+         *     several cameras.
+         */
+        CameraSettings: {
+            /** @description Angles of view; unset if unknown. */
+            fov: components["schemas"]["CameraFov"] | null;
+            /**
+             * Built In
+             * @description Built into the screen (e.g. a laptop's), so it never moves relative to it; unset if unknown.
+             */
+            built_in: boolean | null;
         };
         /** DwellPresetMeta */
         DwellPresetMeta: {
@@ -842,6 +885,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ScreenSettings
+         * @description The screen the user looks at, which calibration targets are shown on.
+         *     Unset until measured or entered; recordings then say it's unknown.
+         */
+        ScreenSettings: {
+            /**
+             * Size Mm
+             * @description Width and height of the screen's picture, in mm.
+             */
+            size_mm: [
+                number,
+                number
+            ] | null;
+            /**
+             * Source
+             * @description How the size was found: from the diagonal, by matching a card's size on screen, or entered.
+             */
+            source: ("diagonal" | "card" | "manual") | null;
+        };
         /** SessionInfo */
         SessionInfo: {
             /** Owner */
@@ -853,10 +916,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 1
+             * @default 2
              * @constant
              */
-            version: 1;
+            version: 2;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
@@ -870,6 +933,14 @@ export interface components {
              * @description More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
              */
             extra_cameras: string[];
+            screen: components["schemas"]["ScreenSettings"];
+            /**
+             * Cameras
+             * @description What's known about each camera, by camera UID.
+             */
+            cameras: {
+                [key: string]: components["schemas"]["CameraSettings"];
+            };
         };
         /**
          * StartPipeline

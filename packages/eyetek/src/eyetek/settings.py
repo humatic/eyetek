@@ -1,7 +1,8 @@
 """
 Persistent user settings: the defaults Eyetek runs with (camera, tracking
-mode, gestures) and which calibration or gesture model is active per camera.
-Stored as JSON in the app directory.
+mode, gestures), which calibration or gesture model is active per camera,
+and what's known about the physical setup (the screen's size, each camera's
+field of view). Stored as JSON in the app directory.
 """
 
 import json
@@ -12,7 +13,7 @@ import time
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from .common import get_app_dir
 from .config import (
@@ -29,6 +30,11 @@ logger = logging.getLogger(__name__)
 
 
 SETTINGS_FILE_NAME = "settings.json"
+
+SETTINGS_VERSION = 2
+
+# Angles of view a webcam can plausibly have, in degrees
+FOV_RANGE = (10, 170)
 
 
 class TrackingSettings(StrictModel):
@@ -64,10 +70,82 @@ class GestureSettings(StrictModel):
     )
 
 
+class ScreenSettings(StrictModel):
+    """
+    The screen the user looks at, which calibration targets are shown on.
+    Unset until measured or entered; recordings then say it's unknown.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    size_mm: tuple[float, float] | None = Field(
+        default=None,
+        description="Width and height of the screen's picture, in mm.",
+    )
+    source: Literal["diagonal", "card", "manual"] | None = Field(
+        default=None,
+        description="How the size was found: from the diagonal, by "
+        "matching a card's size on screen, or entered.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self):
+        if (self.size_mm is None) != (self.source is None):
+            raise ValueError("size_mm and source are set together")
+        if self.size_mm and min(self.size_mm) <= 0:
+            raise ValueError("size_mm must be positive")
+        return self
+
+
+class CameraFov(StrictModel):
+    """A camera's angles of view, at the frame size they were measured at."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    resolution: tuple[int, int] = Field(
+        description="Frame width and height, in pixels.",
+    )
+    degrees: tuple[float, float] = Field(
+        description="Horizontal and vertical angles of view, in degrees.",
+    )
+    source: Literal["chessboard", "manual"] = Field(
+        description="How they were found: measured with a chessboard, or "
+        "entered.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self):
+        if min(self.resolution) <= 0:
+            raise ValueError("resolution must be positive")
+        low, high = FOV_RANGE
+        if not all(low <= d <= high for d in self.degrees):
+            raise ValueError(f"degrees must be within {low}-{high}")
+        return self
+
+
+class CameraSettings(StrictModel):
+    """
+    What's known about one camera. Only facts about the camera itself:
+    which models it's used with live elsewhere, since a model may combine
+    several cameras.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    fov: CameraFov | None = Field(
+        default=None, description="Angles of view; unset if unknown."
+    )
+    built_in: bool | None = Field(
+        default=None,
+        description="Built into the screen (e.g. a laptop's), so it never "
+        "moves relative to it; unset if unknown.",
+    )
+
+
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[1] = 1
+    version: Literal[2] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
@@ -79,6 +157,11 @@ class Settings(StrictModel):
         description="More cameras to stream while tracking runs, e.g. to "
         "watch or record them: UIDs, names, device paths, or indexes. They "
         "don't affect tracking or gestures.",
+    )
+    screen: ScreenSettings = Field(default_factory=ScreenSettings)
+    cameras: dict[str, CameraSettings] = Field(
+        default_factory=dict,
+        description="What's known about each camera, by camera UID.",
     )
 
     def pipeline_config(self):
@@ -122,21 +205,50 @@ def apply_overrides(settings, overrides):
     return Settings.model_validate(data)
 
 
+# Mappings by camera UID, whose entries a None value in a patch removes
+_REMOVABLE = ("calibrations", "models", "cameras")
+
+
 def _merge(base, patch):
     """
-    Recursively merge a patch dict into a base dict. In mappings of model ids
-    (calibrations, models), a None value removes the entry.
+    Recursively merge a patch dict into a base dict. In mappings by camera
+    UID (calibrations, models, cameras), a None value removes the entry.
     """
     out = dict(base)
     for key, value in patch.items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             merged = _merge(out[key], value)
-            if key in ("calibrations", "models"):
+            if key in _REMOVABLE:
                 merged = {k: v for k, v in merged.items() if v is not None}
             out[key] = merged
         else:
             out[key] = value
     return out
+
+
+def _migrate(data):
+    """Settings data from an older version, as the current version."""
+    if isinstance(data, dict) and data.get("version") == 1:
+        # Version 2 added screen and cameras, which start unset
+        data = dict(data, version=2)
+    return data
+
+
+def system_info(settings, camera_uids):
+    """
+    What's known about the physical setup, for a recording: the screen and
+    the given cameras. Unknown values are null, so that a recording made
+    without them says so.
+    """
+    cameras = {
+        uid: settings.cameras.get(uid, CameraSettings()).model_dump(
+            mode="json"
+        )
+        for uid in camera_uids
+    }
+    return dict(
+        screen=settings.screen.model_dump(mode="json"), cameras=cameras
+    )
 
 
 class SettingsStore:
@@ -156,7 +268,7 @@ class SettingsStore:
             return Settings()
         try:
             with open(self._path, "r") as f:
-                return Settings.model_validate(json.load(f))
+                return Settings.model_validate(_migrate(json.load(f)))
         except (OSError, ValueError, ValidationError) as e:
             # Keep the unreadable file for the user, and start from defaults
             backup = f"{self._path}.invalid-{int(time.time())}"

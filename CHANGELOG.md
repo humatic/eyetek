@@ -5,6 +5,22 @@ Notable changes to Eyetek, newest first. Both packages, `eyetek` and
 `v*` tags. See [Status and roadmap](docs/status.md) for what's planned.
 
 
+## Unreleased
+
+### Added
+
+- Settings for the physical setup, unset until known: `screen` (the
+  screen's size in mm) and `cameras` (per camera UID: its angles of view,
+  and whether it's built into the screen).
+- Recordings save what was known about the setup in `record.json`, as
+  `system`, with `null` for what wasn't set.
+
+### Changed
+
+- The settings file is now version 2. Version 1 files are updated
+  automatically.
+
+
 ## 0.7.0 (2026-10-28)
 
 ### Added

@@ -7,6 +7,28 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
+class CameraFov(BaseModel):
+    """
+    A camera's angles of view, at the frame size they were measured at.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    resolution: Annotated[tuple[int, int], Field(title="Resolution")]
+    """
+    Frame width and height, in pixels.
+    """
+    degrees: Annotated[tuple[float, float], Field(title="Degrees")]
+    """
+    Horizontal and vertical angles of view, in degrees.
+    """
+    source: Annotated[Literal["chessboard", "manual"], Field(title="Source")]
+    """
+    How they were found: measured with a chessboard, or entered.
+    """
+
+
 class CameraModel(BaseModel):
     index: Annotated[int, Field(title="Index")]
     name: Annotated[str, Field(title="Name")]
@@ -17,6 +39,26 @@ class CameraModel(BaseModel):
     pid: Annotated[int | None, Field(title="Pid")]
     platform_name: Annotated[str, Field(title="Platform Name")]
     camera_uid: Annotated[str, Field(title="Camera Uid")]
+
+
+class CameraSettings(BaseModel):
+    """
+    What's known about one camera. Only facts about the camera itself:
+    which models it's used with live elsewhere, since a model may combine
+    several cameras.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    fov: CameraFov | None
+    """
+    Angles of view; unset if unknown.
+    """
+    built_in: Annotated[bool | None, Field(title="Built In")]
+    """
+    Built into the screen (e.g. a laptop's), so it never moves relative to it; unset if unknown.
+    """
 
 
 class DwellPresetMeta(BaseModel):
@@ -234,6 +276,36 @@ class ScreenInfo(BaseModel):
     pxPerCm: Annotated[float, Field(title="Pxpercm")]
     """
     Pixels per cm (from the density).
+    """
+
+
+class SizeMm(RootModel[tuple[float, float]]):
+    root: Annotated[
+        tuple[float, float], Field(max_length=2, min_length=2, title="Size Mm")
+    ]
+    """
+    Width and height of the screen's picture, in mm.
+    """
+
+
+class ScreenSettings(BaseModel):
+    """
+    The screen the user looks at, which calibration targets are shown on.
+    Unset until measured or entered; recordings then say it's unknown.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    size_mm: Annotated[SizeMm | None, Field(title="Size Mm")]
+    """
+    Width and height of the screen's picture, in mm.
+    """
+    source: Annotated[
+        Literal["diagonal", "card", "manual"] | None, Field(title="Source")
+    ]
+    """
+    How the size was found: from the diagonal, by matching a card's size on screen, or entered.
     """
 
 
@@ -613,7 +685,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[1], Field(title="Version")]
+    version: Annotated[Literal[2], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.
@@ -623,6 +695,11 @@ class Settings(BaseModel):
     extra_cameras: Annotated[list[str], Field(title="Extra Cameras")]
     """
     More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
+    """
+    screen: ScreenSettings
+    cameras: Annotated[dict[str, CameraSettings], Field(title="Cameras")]
+    """
+    What's known about each camera, by camera UID.
     """
 
 

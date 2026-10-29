@@ -5,7 +5,12 @@ import pytest
 from pydantic import ValidationError
 
 from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
-from eyetek.settings import Settings, SettingsStore, apply_overrides
+from eyetek.settings import (
+    Settings,
+    SettingsStore,
+    apply_overrides,
+    system_info,
+)
 
 
 # --- PipelineConfig --------------------------------------------------------
@@ -153,3 +158,57 @@ def test_invalid_file_is_set_aside(tmp_path):
     assert store.get() == Settings()
     assert not path.exists()
     assert len(list(tmp_path.glob("settings.json.invalid-*"))) == 1
+
+
+def test_version_1_settings_are_migrated(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(dict(version=1, tracking=dict(mode="head"))))
+    settings = SettingsStore(path).get()
+    assert settings.version == 2
+    assert settings.tracking.mode == "head"
+    assert settings.screen.size_mm is None and settings.cameras == {}
+
+
+FOV = dict(resolution=[640, 480], degrees=[54.4, 41.9], source="chessboard")
+
+
+def test_screen_and_camera_settings(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.update(dict(screen=dict(size_mm=[527, 296], source="diagonal")))
+    store.update(dict(cameras=dict(cam1=dict(fov=FOV))))
+    store.update(dict(cameras=dict(cam1=dict(built_in=True), cam2={})))
+    settings = SettingsStore(tmp_path / "settings.json").get()
+    assert settings.screen.size_mm == (527, 296)
+    cam1 = settings.cameras["cam1"]
+    assert cam1.fov.degrees == (54.4, 41.9) and cam1.built_in is True
+    assert settings.cameras["cam2"].fov is None
+
+    # None removes a camera's entry; null values unset its fields
+    store.update(dict(cameras=dict(cam2=None, cam1=dict(fov=None))))
+    assert list(store.get().cameras) == ["cam1"]
+    assert store.get().cameras["cam1"].fov is None
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        dict(screen=dict(size_mm=[527, 296])),  # without a source
+        dict(screen=dict(size_mm=[0, 296], source="manual")),
+        dict(cameras=dict(cam1=dict(fov=dict(FOV, degrees=[54, 200])))),
+        dict(cameras=dict(cam1=dict(fov=dict(FOV, resolution=[0, 480])))),
+    ],
+)
+def test_invalid_physical_settings_are_rejected(tmp_path, patch):
+    store = SettingsStore(tmp_path / "settings.json")
+    with pytest.raises(ValidationError):
+        store.update(patch)
+
+
+def test_system_info_marks_unknowns():
+    settings = Settings.model_validate(
+        dict(cameras=dict(cam1=dict(fov=FOV, built_in=False)))
+    )
+    info = system_info(settings, ["cam1", "cam2"])
+    assert info["screen"] == dict(size_mm=None, source=None)
+    assert info["cameras"]["cam1"]["fov"]["degrees"] == [54.4, 41.9]
+    assert info["cameras"]["cam2"] == dict(fov=None, built_in=None)

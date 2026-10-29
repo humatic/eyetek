@@ -179,7 +179,7 @@ separate setups apart. Inside:
 
 | Path | Contents |
 |---|---|
-| `settings.json` | Camera, tracking mode, gestures, and the active models |
+| `settings.json` | Camera, tracking mode, gestures, the active models, and what's known about the screen and cameras |
 | `.instance-id` | This installation's ID, part of every camera's ID |
 | `calib/` | Tracking calibrations, and the recordings they were made from |
 | `gesture/` | Gesture models, and the gesture recordings they're trained on |
