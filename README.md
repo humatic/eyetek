@@ -83,7 +83,7 @@ webcams, and multi-camera setups. See [Status and roadmap](docs/status.md).
 | Platform | Status |
 |---|---|
 | Linux (x86-64) | Tested |
-| Raspberry Pi 5 | Works, with caveats |
+| Raspberry Pi 5 | Untested |
 | macOS (Apple Silicon), Windows (x64) | Tests pass; not yet tried with a webcam |
 | macOS (Intel), Windows (ARM64) | Not supported |
 

@@ -136,7 +136,7 @@ Eyetek 0.7.0 on Linux-7.0.0-38-generic-x86_64-with-glibc2.39
 ✓ Python 3.12.3 /home/me/eyetek/.venv/bin/python
 ✓ PyTorch 2.14.1+cu130 CUDA: NVIDIA GeForce RTX 4060 Ti
 ✓ Model device: cuda
-✓ MediaPipe 0.10.35 face model loads
+✓ MediaPipe 1.2.0 face model loads
 ✓ OpenCV 5.0.0
 ✓ Camera 0: HD Webcam C615 93adc8264c4a7a49
 ✓ PyAV 19.0.2 mpeg4 encoder available

@@ -17,7 +17,7 @@ lists what each release changed.
 | Platform | Status | GPU acceleration | Notes |
 |---|---|---|---|
 | Linux, x86-64 | Tested | NVIDIA (CUDA) | Where Eyetek is developed |
-| Linux, ARM64 (Raspberry Pi 5) | Works, with caveats | None | Needs Python 3.12 and an older MediaPipe; see [Raspberry Pi 5](raspberry-pi.md) |
+| Linux, ARM64 (Raspberry Pi 5) | Untested | None | Ran with an older MediaPipe; not yet tried with MediaPipe 1.x, which Eyetek now needs. See [Raspberry Pi 5](raspberry-pi.md) |
 | macOS, Apple Silicon | Tests pass | Not yet | Apple's GPU (`EYETEK_DEVICE=mps`) isn't validated |
 | macOS, Intel | Not supported | | PyTorch no longer publishes builds for Intel Macs |
 | Windows, x64 | Tests pass | NVIDIA (CUDA), untested | |

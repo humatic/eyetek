@@ -119,9 +119,6 @@ mode. Eye-only tracking is the jitteriest.
 **The position lags**: lower **Steadiness**, and see
 [Performance](#performance).
 
-**Tracking freezes on a Raspberry Pi**: see [If tracking
-freezes](raspberry-pi.md#if-tracking-freezes).
-
 **Glasses**: reflections on the lenses can make eye tracking less
 reliable. Avoid lights reflecting in them, or rely more on the head with
 the **Head + Eyes** or **Head** mode.

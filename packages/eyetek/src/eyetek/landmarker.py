@@ -119,9 +119,10 @@ class CameraLandmarkers:
         # image.
 
         # -------------------------------------------------------------------#
-        # TODO: `detect_async` easily hangs on RPi5 (mediapipe 0.10.18),
-        # it would be better to replace it with synchronous `detect` and
-        # handle concurrency and backpressure with own threading solution.
+        # TODO: `detect_async` easily hung on RPi5 with mediapipe 0.10.18
+        # (see mediapipe#5466). If it still does with 1.x, replace it with
+        # synchronous `detect` and handle concurrency and backpressure with
+        # own threading solution.
         # -------------------------------------------------------------------#
 
         if face_marker:

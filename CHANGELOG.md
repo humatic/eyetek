@@ -25,6 +25,9 @@ what's planned.
 
 ### Changed
 
+- MediaPipe 1.0 or newer is needed. It's the first since 0.10.18 with
+  builds for Linux on ARM64, so a Raspberry Pi 5 no longer needs Python
+  3.12 or an older MediaPipe.
 - The settings file is now version 2. Version 1 files are updated
   automatically.
 - Calibration's pixel density comes from the screen size setting (or 96

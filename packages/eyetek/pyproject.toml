@@ -41,8 +41,8 @@ dependencies = [
     "cv2_enumerate_cameras>=1.3",
     "eyetek-client",
     "fastapi>=0.135.2",
-    # MediaPipe 1.x changed the Tasks API namespacing; not yet verified
-    "mediapipe>=0.10.18,<0.11",
+    # 1.0 is the first with Linux ARM64 (Raspberry Pi) wheels since 0.10.18
+    "mediapipe>=1.0,<2",
     "numpy>=1.26",
     "opencv-python-headless>=4.11",
     "pydantic>=2.12.5",
