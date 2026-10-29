@@ -148,10 +148,6 @@ class BaseScreen(QWidget):
         super().__init__(parent=main_window)
         self.main_window = main_window
 
-    @property
-    def is_advanced_view(self):
-        return self.main_window.advanced
-
     def change_screen_func(self, screen_name):
         def func():
             self.main_window.change_screen(screen_name)
@@ -657,14 +653,9 @@ class MainWindow(SignalBridgeMixin, QMainWindow):
         self,
         zmq_mgr,
         server_mgr,
-        advanced=True,
         init_screen=None,
     ):
         super().__init__(zmq_mgr, server_mgr)
-
-        if init_screen:
-            advanced = True
-        self.advanced = advanced
 
         self.setWindowTitle(f"Eyetek {__version__} (EXPERIMENTAL)")
         min_w, min_h = 800, 600
@@ -845,12 +836,6 @@ class DemoProgram(ServerMixin, MainProgram):
 
         parser = argparse.ArgumentParser("eyetek-demo")
         parser.add_argument(
-            "-a",
-            "--advanced",
-            action="store_true",
-            help="enable advanced and experimental features",
-        )
-        parser.add_argument(
             "--plugins",
             type=str,
             help="Eyetek server plugins "
@@ -893,11 +878,7 @@ class DemoProgram(ServerMixin, MainProgram):
         # Enforce "light" mode at all times
         set_palette(app)
 
-        win = MainWindow(
-            zmq_mgr,
-            server_mgr,
-            advanced=args.advanced,
-        )
+        win = MainWindow(zmq_mgr, server_mgr)
         win.resize(800, 400)
 
         # Start SignalBridge loop, connecting server to Qt window
