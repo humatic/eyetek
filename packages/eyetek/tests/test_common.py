@@ -1,9 +1,11 @@
 import os
 import platform
+import socket
 import time
 
 import numpy as np
 import pytest
+import zmq
 
 from eyetek.common import (
     ExitStackServer,
@@ -11,6 +13,7 @@ from eyetek.common import (
     is_hex,
     np_load,
     np_save,
+    zmq_socket,
 )
 from eyetek.common import system
 
@@ -56,6 +59,27 @@ def test_exit_stack_server_lifecycle():
         with pytest.raises(RuntimeError):
             server.start()  # already started
     assert closed == [1]
+
+
+def test_zmq_socket_closes_when_the_bind_fails():
+    # Left open, the socket's ResourceWarning would fail a later test
+    class Context(zmq.Context):
+        made = None
+
+        def socket(self, *args, **kwargs):
+            self.made = super().socket(*args, **kwargs)
+            return self.made
+
+    context = Context()
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        addr = f"tcp://127.0.0.1:{taken.getsockname()[1]}"
+        with pytest.raises(zmq.ZMQError):
+            with zmq_socket("PUB", addr, context=context, bind=True):
+                pass
+    assert context.made.closed
+    context.term()
 
 
 def test_app_dir_override(app_dir):

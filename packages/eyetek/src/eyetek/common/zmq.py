@@ -30,13 +30,13 @@ def zmq_socket(type_, addr, context=None, bind=False, linger=None):
         addr,
     )
     socket = context.socket(type_)
-    if bind:
-        socket.bind(addr)
-    else:
-        socket.connect(addr)
-
-    # Yield control to calling process
     try:
+        if bind:
+            socket.bind(addr)
+        else:
+            socket.connect(addr)
+
+        # Yield control to calling process
         yield socket
     finally:
         logger.debug(
