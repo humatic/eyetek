@@ -3,8 +3,9 @@
 // cameras stream: the tracking camera, the gesture camera if it's another
 // one, and any extra cameras chosen here (a setting, kept for next time).
 
-import { Circle, LoaderCircle, Play, Square } from "lucide-react"
+import { Circle, LoaderCircle, Play, SlidersHorizontal, Square } from "lucide-react"
 import { useState } from "react"
+import { Link } from "react-router"
 
 import { api, type Camera, type RecordingInfo } from "@/api/client"
 import { CameraView } from "@/components/CameraView"
@@ -15,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { findCamera } from "@/lib/cameras"
+import { findCamera, formatFov } from "@/lib/cameras"
 import { cn } from "@/lib/utils"
 import { useHandingOver } from "@/state/handover"
 import { useServer } from "@/state/server"
@@ -113,6 +114,7 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
   const extra = settings?.extra_cameras ?? []
   const trackingUid = settings && cameras ? findCamera(settings.tracking.camera, cameras)?.camera_uid : undefined
 
+  const fovOf = (camera: Camera) => settings?.cameras[camera.camera_uid]?.fov
   const isExtra = (camera: Camera) => extra.some((spec) => findCamera(spec, [camera]) !== undefined)
   const setExtra = (camera: Camera, on: boolean) => {
     const others = extra.filter((spec) => findCamera(spec, [camera]) === undefined)
@@ -138,7 +140,18 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
             const id = `stream-${camera.camera_uid}`
             return (
               <li key={camera.camera_uid} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="min-w-0 flex-1 font-medium">{camera.name}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{camera.name}</span>
+                  <span className="block text-sm text-muted-foreground">
+                    {fovOf(camera) ? `Angle of view ${formatFov(fovOf(camera)!)}` : "Angle of view not set"}
+                  </span>
+                </span>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={`/cameras/${camera.camera_uid}`}>
+                    <SlidersHorizontal aria-hidden />
+                    Details
+                  </Link>
+                </Button>
                 {fixed ? (
                   <Badge variant="secondary">{role ?? "Tracking"}</Badge>
                 ) : (

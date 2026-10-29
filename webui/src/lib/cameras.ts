@@ -8,3 +8,9 @@ export function findCamera(spec: string | null | undefined, cameras: Camera[]): 
     (c) => c.camera_uid === spec || c.name === spec || c.path === spec || String(c.index) === spec,
   )
 }
+
+// A camera's angles of view, e.g. "54.4° × 41.9° at 640 × 480"
+export function formatFov(fov: { degrees: [number, number]; resolution: [number, number] }) {
+  const [h, v] = fov.degrees
+  return `${h.toFixed(1)}° × ${v.toFixed(1)}° at ${fov.resolution[0]} × ${fov.resolution[1]}`
+}

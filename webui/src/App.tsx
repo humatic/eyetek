@@ -2,6 +2,8 @@ import { BrowserRouter, Route, Routes, useLocation } from "react-router"
 
 import { AppShell } from "@/components/AppShell"
 import { PageHeader } from "@/components/common"
+import { CameraPage } from "@/pages/Camera"
+import { ChessboardPage } from "@/pages/Chessboard"
 import { GestureCalibratePage } from "@/pages/GestureCalibrate"
 import { GesturesPage } from "@/pages/Gestures"
 import { GestureTestPage } from "@/pages/GestureTest"
@@ -24,6 +26,7 @@ export function App() {
       <Routes>
         {/* Full-window stages, outside the page frame */}
         <Route path="/tracking/test" element={<TrackingTestPage />} />
+        <Route path="/chessboard" element={<ChessboardPage />} />
         <Route
           path="*"
           element={
@@ -37,6 +40,7 @@ export function App() {
                 <Route path="/gestures/calibrate/:name" element={<GestureCalibratePage />} />
                 <Route path="/gestures/test" element={<GestureTestPage />} />
                 <Route path="/monitor" element={<MonitorPage />} />
+                <Route path="/cameras/:uid" element={<CameraPage />} />
                 <Route path="/system" element={<SystemPage />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>

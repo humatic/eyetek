@@ -1,7 +1,9 @@
-// Guided calibration sessions (WebSocket /api/v1/sessions/...). The server
-// claims the engine and records while this page shows the targets; then it
-// trains and activates the new model, or (gestures) keeps the recording for
-// training later. See eyetek/api/sessions.py for the protocol.
+// Guided sessions (WebSocket /api/v1/sessions/...). For calibrations, the
+// server claims the engine and records while this page shows the targets;
+// then it trains and activates the new model, or (gestures) keeps the
+// recording for training later. Measuring a camera fits its angles of view
+// from a chessboard held up to it. See eyetek/api/sessions.py for the
+// protocols.
 
 import { handOverPipeline } from "@/state/handover"
 
@@ -12,6 +14,17 @@ export interface TargetMessage {
   origin: [number, number]
   coord: [number, number]
   vel: [number, number]
+}
+
+export interface FovProgress {
+  found: boolean // the chessboard is in view
+  views: number // different views of it so far
+  needed: number
+}
+
+export interface FovResult {
+  fov: { resolution: [number, number]; degrees: [number, number] }
+  error: number // the fit's RMS error, in pixels
 }
 
 export interface TrainingProgress {
@@ -39,6 +52,8 @@ function openSession<Saved>(
     onDwell?: (report: { value: number; target: number }) => void
     onSaved?: (saved: Saved) => void
     onRecorded?: (recording: Schemas["GestureRecording"]) => void
+    onProgress?: (progress: FovProgress) => void
+    onResult?: (result: FovResult) => void
   },
   savedKey: string,
 ) {
@@ -76,6 +91,12 @@ function openSession<Saved>(
         break
       case "recorded":
         end(() => callbacks.onRecorded?.(data.recording))
+        break
+      case "progress":
+        callbacks.onProgress?.(data)
+        break
+      case "result":
+        end(() => callbacks.onResult?.(data))
         break
       case "error":
         end(() => callbacks.onError?.(data.detail))
@@ -133,4 +154,15 @@ export function calibrateGesture(options: {
     callbacks,
     "model",
   )
+}
+
+// Measuring a camera's angles of view: a chessboard held up to it from
+// different angles (onProgress), then the fitted result, to save (onResult)
+export function measureCamera(options: {
+  camera: string
+  onProgress?: (progress: FovProgress) => void
+  onResult?: (result: FovResult) => void
+} & SessionCallbacks): Pick<SessionController, "cancel"> {
+  const { camera, ...callbacks } = options
+  return openSession("/sessions/camera-fov", { camera }, callbacks, "")
 }
