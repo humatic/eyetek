@@ -18,6 +18,7 @@ export interface TargetMessage {
 
 export interface FovProgress {
   found: boolean // the chessboard is in view
+  steady: boolean // and held still (only steady views count)
   views: number // different views of it so far
   needed: number
 }
@@ -25,6 +26,7 @@ export interface FovProgress {
 export interface FovResult {
   fov: { resolution: [number, number]; degrees: [number, number] }
   error: number // the fit's RMS error, in pixels
+  views: number // those used, after dropping outliers
 }
 
 export interface TrainingProgress {

@@ -258,12 +258,14 @@ many recordings, which note them, or note them as unknown.
 
 - **Angle of view**: how wide the camera sees, horizontally and
   vertically, at a frame size. To measure it, select **Open the
-  chessboard** and show the chessboard on a phone or tablet, or print it.
-  Then select **Measure** and hold the chessboard up to the camera, whole
-  and flat, at different angles and distances, until Eyetek has 15 views
-  of it. Save the result if the fit error is small (under a pixel). Or
-  enter the angles from the camera's specifications. Measuring pauses
-  tracking until it's done.
+  chessboard**. Print it, or select **Download image** and send the image
+  to a phone or tablet (by message or email, say) to show it there at full
+  brightness. Then select **Measure** and hold the chessboard up to the
+  camera, whole and flat, at different angles and distances. Hold it still
+  at each: only steady views count. Once Eyetek has 25 different views, it
+  fits the angles, leaving out views that fit badly. Save the result if
+  the fit error is small (under a pixel). Or enter the angles from the
+  camera's specifications. Measuring pauses tracking until it's done.
 - **Built into the screen**: whether the camera never moves relative to
   the screen, like a laptop's.
 

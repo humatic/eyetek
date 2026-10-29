@@ -66,29 +66,50 @@ def _views(matrix, count, seed=0):
         yield _view(board, matrix, rvec, tvec)
 
 
-def test_measures_a_known_camera():
-    measurement = FovMeasurement(views_needed=10)
-    for frame in _views(_camera_matrix((54, 42)), 200):
+def _measure(degrees, views_needed=10):
+    """A measurement of a camera, each view held for two frames."""
+    measurement = FovMeasurement(views_needed=views_needed)
+    for frame in _views(_camera_matrix(degrees), 200):
+        assert measurement.add(frame) in ("missing", "moving")
         measurement.add(frame)
         if measurement.done:
-            break
-    assert measurement.done
+            return measurement
+    raise AssertionError("Not enough views")
 
-    fov, error = measurement.result()
+
+def test_measures_a_known_camera():
+    fov, error, views = _measure((54, 42)).result()
     assert fov["resolution"] == (WIDTH, HEIGHT)
+    assert fov["degrees"] == pytest.approx((54, 42), abs=1)
+    assert error < 1 and views == 10
+
+
+def test_bad_views_are_dropped():
+    measurement = _measure((54, 42))
+    # Two views whose corners were found badly (e.g. a blurred frame)
+    rng = np.random.default_rng(1)
+    for corners in measurement._corners[:2]:
+        corners += rng.normal(0, 4, corners.shape).astype(np.float32)
+    fov, error, views = measurement.result()
+    assert views == 8
     assert fov["degrees"] == pytest.approx((54, 42), abs=1)
     assert error < 1
 
 
-def test_similar_views_count_once():
+def test_only_new_steady_views_count():
     measurement = FovMeasurement()
-    fx = 600
-    matrix = np.array([[fx, 0, 320], [0, fx, 240], [0, 0, 1]], float)
-    frame = _view(_board(), matrix, np.zeros(3), np.array([-4, -2.5, 15.0]))
-    assert measurement.add(frame) and measurement.add(frame)
+    matrix = _camera_matrix((54, 42))
+    board = _board()
+    frame = _view(board, matrix, np.zeros(3), np.array([-4, -2.5, 15.0]))
+    moved = _view(board, matrix, np.zeros(3), np.array([-3, -2.5, 15.0]))
+    assert measurement.add(frame) == "moving"  # nothing to compare with
+    assert measurement.add(moved) == "moving"
+    assert measurement.views == 0
+    assert measurement.add(moved) == "steady"
+    assert measurement.add(moved) == "steady"  # the same view again
     assert measurement.views == 1
     blank = np.full((HEIGHT, WIDTH, 3), 128, np.uint8)
-    assert not measurement.add(blank)
+    assert measurement.add(blank) == "missing"
     with pytest.raises(ValueError):
         FovMeasurement().result()
 
@@ -103,7 +124,7 @@ def chessboard_camera(tmp_path):
     path = str(tmp_path / "chessboard.mp4")
     timestamp = 1000
     with StreamingVideoWriter(path) as writer:
-        for frame in _views(_camera_matrix((60, 46)), 20):
+        for frame in _views(_camera_matrix((60, 46)), 40):
             for _ in range(5):
                 header = CameraFrameHeader(
                     "00" * 8, timestamp, "s", 0, *frame.shape
@@ -117,7 +138,7 @@ def test_camera_measurement_session(
     make_engine, chessboard_camera, monkeypatch, tmp_path
 ):
     monkeypatch.setattr(
-        sessions, "FovMeasurement", functools.partial(FovMeasurement, 5)
+        sessions, "FovMeasurement", functools.partial(FovMeasurement, 10)
     )
     engine = make_engine([chessboard_camera])
     app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
@@ -131,10 +152,14 @@ def test_camera_measurement_session(
             while (msg := ws.receive_json())["type"] == "progress":
                 progress.append(msg)
             assert msg["type"] == "result", msg
-        assert progress[-1]["views"] == progress[-1]["needed"] == 5
+        assert progress[-1]["found"] and progress[-1]["steady"]
+        assert progress[-1]["views"] == progress[-1]["needed"] == 10
         assert msg["fov"]["resolution"] == [WIDTH, HEIGHT]
-        # Video compression blurs the corners a little
-        assert msg["fov"]["degrees"] == pytest.approx([60, 46], abs=2)
+        # Roughly right: which frames the session samples depends on timing,
+        # and the video's compression blurs the corners (accuracy is tested
+        # above, on uncompressed views)
+        assert msg["fov"]["degrees"] == pytest.approx([60, 46], abs=6)
+        assert 7 <= msg["views"] <= 10
 
         # The engine is given back
         status = engine.status()

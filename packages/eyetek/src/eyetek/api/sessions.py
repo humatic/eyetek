@@ -75,8 +75,9 @@ FOV_PIPELINE = dict(
     pose=False,
 )
 
-# Seconds between the frames looked at for the chessboard
-FOV_INTERVAL = 0.25
+# Seconds between the frames looked at for the chessboard (a view counts
+# once the board is found in two in a row, in the same place)
+FOV_INTERVAL = 0.15
 
 REPEAT_LIMITS = dict(tracking=(1, 10), gesture=(1, 50))
 DURATION_LIMITS = (0.1, 60)  # seconds per sweep or pause
@@ -598,12 +599,14 @@ async def camera_fov(websocket: WebSocket):
 
     client: {type: "start", camera?}  camera defaults to the default camera
     server: {type: "state", state: "acquiring" | "ready"}
-    server: {type: "progress", found, views, needed}  per frame looked at:
-      whether the board was found, and the different views of it so far
-    server: {type: "result", fov: {resolution, degrees}, error}  once
-      enough views are in (error: the fit's RMS, in pixels); the session
-      ends. Saving the result, as the camera's fov setting (source
-      "chessboard"), is up to the client.
+    server: {type: "progress", found, steady, views, needed}  per frame
+      looked at: whether the board was found, and held still (only steady
+      views count), and the different views of it so far
+    server: {type: "result", fov: {resolution, degrees}, error, views}
+      once enough views are in (error: the fit's RMS, in pixels; views:
+      those used, after dropping outliers); the session ends. Saving the
+      result, as the camera's fov setting (source "chessboard"), is up to
+      the client.
     client: {type: "cancel"} (or disconnecting) ends it
     server: {type: "error", detail}
     """
@@ -645,10 +648,11 @@ async def _fov_protocol(session):
                     if not ready:
                         ready = True
                         await session.send(type="state", state="ready")
-                    found = await asyncio.to_thread(measurement.add, item[1])
+                    seen = await asyncio.to_thread(measurement.add, item[1])
                     await session.send(
                         type="progress",
-                        found=found,
+                        found=seen != "missing",
+                        steady=seen == "steady",
                         views=measurement.views,
                         needed=measurement.views_needed,
                     )
@@ -658,7 +662,15 @@ async def _fov_protocol(session):
     finally:
         stream.close()
 
-    fov, error = await asyncio.to_thread(measurement.result)
+    fov, error, views = await asyncio.to_thread(measurement.result)
     await session.release()
-    logger.info("Measured camera %s: %s", camera.name, fov["degrees"])
-    await session.send(type="result", fov=fov, error=round(error, 3))
+    logger.info(
+        "Measured camera %s: %s (error %.2f px, %d views)",
+        camera.name,
+        fov["degrees"],
+        error,
+        views,
+    )
+    await session.send(
+        type="result", fov=fov, error=round(error, 3), views=views
+    )

@@ -157,7 +157,8 @@ function Measure({ uid, name, onSave }: { uid: string; name: string; onSave: (fo
         <p className="font-medium">Measure with a chessboard</p>
         <p className="text-sm text-muted-foreground">
           Open the chessboard on a phone or tablet, or print it. Then hold it up to the camera at different angles
-          and distances while Eyetek takes views of it. It takes about a minute, and pauses tracking meanwhile.
+          and distances, holding it still at each, while Eyetek takes views of it. It takes a minute or two, and pauses
+          tracking meanwhile.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button variant="outline" asChild>
@@ -182,7 +183,8 @@ function Measure({ uid, name, onSave }: { uid: string; name: string; onSave: (fo
           Measured: <span className="font-medium">{formatFov(result.fov)}</span>
         </p>
         <p className="text-sm text-muted-foreground">
-          Fit error {result.error.toFixed(2)} pixels{result.error > 1 ? ": high, so measuring again may help." : "."}
+          {`From ${result.views} views. Fit error ${result.error.toFixed(2)} pixels`}
+          {result.error > 1 ? ": high, so measuring again may help, holding the board stiller." : "."}
         </p>
         <div className="flex flex-wrap gap-3">
           <Button
@@ -206,19 +208,21 @@ function Measure({ uid, name, onSave }: { uid: string; name: string; onSave: (fo
   }
 
   const views = progress?.views ?? 0
-  const needed = progress?.needed ?? 15
+  const needed = progress?.needed ?? 25
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <div className="max-w-xl">
         <CameraView camera={uid} name={name} face={false} pose={false} />
       </div>
       <div className="space-y-2" aria-live="polite">
-        <p className={progress?.found ? "text-success" : "text-muted-foreground"}>
+        <p className={progress?.steady ? "text-success" : progress?.found ? "text-warning" : "text-muted-foreground"}>
           {!ready
             ? "Starting the camera…"
-            : progress?.found
-              ? "Chessboard found. Now tilt it, or move it nearer, farther or toward a corner."
-              : "Hold the whole chessboard in view, flat and still."}
+            : progress?.steady
+              ? "Got it. Now tilt it, or move it nearer, farther or toward a corner, and hold it still again."
+              : progress?.found
+                ? "Hold it still."
+                : "Hold the whole chessboard in view, flat and still."}
         </p>
         <Progress value={(100 * views) / needed} aria-label="Views taken" />
         <p className="text-sm text-muted-foreground tabular-nums">
