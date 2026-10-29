@@ -22,17 +22,22 @@ PATTERN = (9, 6)
 VIEWS_NEEDED = 25
 MIN_CHANGE = 0.08
 
-# A view counts only when the board is found twice in a row this close to
-# where it was (the largest corner movement, as a share of the frame's
-# width): a board moving in the hand blurs, and its corners are off
-STEADY = 0.004
+# A view counts only when the board is found this close to where it was
+# the last time (the largest corner movement, as a share of the frame's
+# width), with at most one frame without it in between: a board swung
+# around blurs, and its corners are off. A hand's tremor is fine.
+STEADY = 0.02
 
-# After a first fit, views fitting much worse than the median view (and
-# worse than this many pixels, RMS) are dropped, and the fit is repeated.
-# Some views are always kept.
-OUTLIER_FACTOR = 2.5
+# A trimmed fit: after each fit, corners much farther off than is typical
+# (OUTLIER_FACTOR robust standard deviations, from the median error, and at
+# least OUTLIER_MIN_PX) are left out, and the fit is repeated, up to
+# TRIM_ROUNDS times. The first round compares each view's corners with
+# that view's own (a few bad corners skew its whole pose); later ones, with
+# all corners. A view with too few corners left is left out whole.
+OUTLIER_FACTOR = 3
 OUTLIER_MIN_PX = 0.5
-MAX_DROPPED = 0.3
+TRIM_ROUNDS = 3
+MIN_VIEW_CORNERS = PATTERN[0] * PATTERN[1] // 2
 
 # Fit the focal length (with square pixels), the principal point and radial
 # distortion only: the views a person holds up don't pin down more
@@ -91,6 +96,13 @@ def _signature(corners, width, height):
     )
 
 
+def _outlier_limit(errors):
+    """Errors above this are outliers: see OUTLIER_FACTOR."""
+    median = np.median(errors)
+    spread = 1.4826 * np.median(np.abs(errors - median))  # robust std
+    return max(median + OUTLIER_FACTOR * spread, OUTLIER_MIN_PX)
+
+
 class FovMeasurement:
     """Collects views of the chessboard, then fits the angles of view."""
 
@@ -100,7 +112,8 @@ class FovMeasurement:
         self.resolution = None  # (width, height) of the frames
         self._corners = []
         self._signatures = []
-        self._previous = None  # corners found in the last frame
+        self._previous = None  # corners found the last time
+        self._missed = 0  # frames without the board since
 
     @property
     def views(self):
@@ -113,7 +126,7 @@ class FovMeasurement:
     def add(self, frame):
         """
         Look for the board in a frame: "missing", "moving" (found, but not
-        where it was in the last frame), or "steady". A steady view that's
+        near where it was the last time), or "steady". A steady view that's
         new enough is kept.
         """
         height, width = frame.shape[:2]
@@ -121,9 +134,12 @@ class FovMeasurement:
             raise ValueError("The frame size changed while measuring")
         self.resolution = (width, height)
         corners = find_corners(frame)
-        previous, self._previous = self._previous, corners
         if corners is None:
+            self._missed += 1
+            if self._missed > 1:
+                self._previous = None
             return "missing"
+        previous, self._previous, self._missed = self._previous, corners, 0
         moved = (
             np.inf
             if previous is None
@@ -140,43 +156,56 @@ class FovMeasurement:
             self._signatures.append(signature)
         return "steady"
 
-    def _fit(self, views):
-        """A fit to these views: (RMS error, camera matrix, RMS per view)."""
-        objects = [_OBJECT_POINTS] * len(views)
-        error, matrix, distortion, rvecs, tvecs = cv2.calibrateCamera(
-            objects,
-            views,
+    def _fit(self, corners, masks):
+        """
+        A fit to the corners the masks keep, from the views that keep enough
+        of them: the camera matrix, those views' indexes, and each of their
+        corners' errors (pixels; all of them, kept or not).
+        """
+        used = [i for i, m in enumerate(masks) if m.sum() >= MIN_VIEW_CORNERS]
+        if not used:
+            raise ValueError("Too few corners fit")
+        _, matrix, distortion, rvecs, tvecs = cv2.calibrateCamera(
+            [_OBJECT_POINTS[masks[i]] for i in used],
+            [corners[i][masks[i]] for i in used],
             self.resolution,
             np.eye(3),  # only its aspect ratio (1) is used
             None,
             flags=CALIBRATE_FLAGS,
         )
-        per_view = []
-        for corners, rvec, tvec in zip(views, rvecs, tvecs):
+        errors = []
+        for i, rvec, tvec in zip(used, rvecs, tvecs):
             projected, _ = cv2.projectPoints(
                 _OBJECT_POINTS, rvec, tvec, matrix, distortion
             )
-            residuals = projected.reshape(-1, 2) - corners.reshape(-1, 2)
-            per_view.append(math.sqrt((residuals**2).sum(axis=1).mean()))
-        return float(error), matrix, np.array(per_view)
+            residuals = projected.reshape(-1, 2) - corners[i].reshape(-1, 2)
+            errors.append(np.linalg.norm(residuals, axis=1))
+        return matrix, used, errors
 
     def result(self):
         """
         The angles of view, as {resolution, degrees: (horizontal,
-        vertical)}; the fit's error (RMS, in pixels); and how many views it
-        used, after dropping outliers.
+        vertical)}; the fit's error (RMS over the corners used, in pixels);
+        and how many views it used. Corners far off the fit are left out
+        (see OUTLIER_FACTOR); every corner is checked again against each
+        new fit, so that ones left out early can come back.
         """
         if not self._corners:
             raise ValueError("No views of the chessboard")
-        views = list(self._corners)
-        error, matrix, per_view = self._fit(views)
-        limit = max(OUTLIER_FACTOR * np.median(per_view), OUTLIER_MIN_PX)
-        worst_first = np.argsort(per_view)[::-1]
-        drop = [i for i in worst_first if per_view[i] > limit]
-        drop = drop[: int(MAX_DROPPED * len(views))]
-        if drop:
-            views = [v for i, v in enumerate(views) if i not in drop]
-            error, matrix, _ = self._fit(views)
+        corners = [c.reshape(-1, 1, 2) for c in self._corners]
+        masks = [np.ones(len(c), bool) for c in corners]
+        for round_ in range(TRIM_ROUNDS + 1):
+            matrix, used, errors = self._fit(corners, masks)
+            kept = np.concatenate([e[masks[i]] for i, e in zip(used, errors)])
+            limit = _outlier_limit(kept)
+            new_masks = list(masks)
+            for i, e in zip(used, errors):
+                view_limit = _outlier_limit(e) if round_ == 0 else 0
+                new_masks[i] = e <= max(limit, view_limit)
+            if all((a == b).all() for a, b in zip(masks, new_masks)):
+                break
+            masks = new_masks
+        error = float(np.sqrt(np.mean(kept**2)))
 
         width, height = self.resolution
         fx, fy = matrix[0, 0], matrix[1, 1]
@@ -185,4 +214,4 @@ class FovMeasurement:
             round(math.degrees(2 * math.atan(height / (2 * fy))), 1),
         )
         fov = dict(resolution=(width, height), degrees=degrees)
-        return fov, error, len(views)
+        return fov, error, len(used)

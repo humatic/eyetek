@@ -96,6 +96,31 @@ def test_bad_views_are_dropped():
     assert error < 1
 
 
+def test_bad_corners_are_left_out():
+    measurement = _measure((54, 42))
+    # A few corners far off in some views (e.g. a reflection on a square)
+    for corners in measurement._corners[:4]:
+        corners[[3, 20, 40]] += 12
+    fov, error, views = measurement.result()
+    assert views == 10  # the views themselves are kept
+    assert fov["degrees"] == pytest.approx((54, 42), abs=1)
+    assert error < 0.5
+
+
+def test_a_missed_frame_keeps_the_board_steady():
+    measurement = FovMeasurement()
+    matrix = _camera_matrix((54, 42))
+    frame = _view(_board(), matrix, np.zeros(3), np.array([-4, -2.5, 15.0]))
+    blank = np.full((HEIGHT, WIDTH, 3), 128, np.uint8)
+    assert measurement.add(frame) == "moving"
+    assert measurement.add(blank) == "missing"
+    assert measurement.add(frame) == "steady"
+    # Two missed frames: start over
+    assert measurement.add(blank) == "missing"
+    assert measurement.add(blank) == "missing"
+    assert measurement.add(frame) == "moving"
+
+
 def test_only_new_steady_views_count():
     measurement = FovMeasurement()
     matrix = _camera_matrix((54, 42))
