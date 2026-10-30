@@ -274,6 +274,8 @@ function CalibrationRow({
 }) {
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState(model.label ?? "")
+  const { profiles } = useServer()
+  const shared = (profiles?.length ?? 0) > 1
 
   const save = async () => {
     try {
@@ -361,7 +363,7 @@ function CalibrationRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete this calibration?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {modelName(model)} will be deleted. This can't be undone.
+                  {modelName(model)} will be deleted{shared && ", for every profile"}. This can't be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
