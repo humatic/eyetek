@@ -44,6 +44,9 @@ what's planned.
   calibration sessions' default settings and accepted ranges
   (`tracking_calibration`, `gesture_calibration`), for apps with
   calibration screens of their own.
+- A page of the web app that fails shows the error, with ways to try again
+  or move on, instead of a blank window. The header keeps working, and
+  another page or profile starts afresh.
 
 ### Changed
 

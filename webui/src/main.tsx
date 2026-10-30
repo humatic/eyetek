@@ -5,6 +5,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import { App } from "@/App"
+import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ServerProvider } from "@/state/server"
@@ -19,7 +20,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ServerProvider>
       <TooltipProvider>
-        <App />
+        <ErrorBoundary fullWindow>
+          <App />
+        </ErrorBoundary>
         <Toaster position="bottom-center" />
       </TooltipProvider>
     </ServerProvider>

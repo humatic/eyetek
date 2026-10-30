@@ -3,8 +3,9 @@
 
 import { Crosshair, Hand, LayoutDashboard, Server, Video } from "lucide-react"
 import type { ReactNode } from "react"
-import { NavLink } from "react-router"
+import { NavLink, useLocation } from "react-router"
 
+import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Logo } from "@/components/Logo"
 import { OverridesBanner } from "@/components/Overrides"
 import { ProfileSwitcher } from "@/components/Profiles"
@@ -38,6 +39,8 @@ function ConnectionDot() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const profileId = useServer().status?.profile.id
   return (
     <div className="min-h-dvh">
       <a
@@ -80,7 +83,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <OverridesBanner />
-        {children}
+        {/* A crashed page starts again on another page, or another profile */}
+        <ErrorBoundary key={`${pathname} ${profileId}`}>{children}</ErrorBoundary>
       </main>
     </div>
   )
