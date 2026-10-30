@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { createGestureSweep } from "./gestureSweep"
+import { createGestureSweep, sweepOptions } from "./gestureSweep"
 
 describe("createGestureSweep", () => {
   const sweep = createGestureSweep("up", { repeat: 2, pauseDur: 2, gestDur: 1, countdown: 3, pauseJitter: 0 })
@@ -23,5 +23,20 @@ describe("createGestureSweep", () => {
     )
     expect(jittery.settings).toMatchObject({ mode: "left", repeat: 3, pause_dur: 2, pause_jitter: 0.2 })
     expect(jittery.settings.pauses).toEqual([2.4, 2.4, 2.4])
+  })
+})
+
+describe("sweepOptions", () => {
+  it("takes the server's defaults from /meta", () => {
+    const options = sweepOptions({
+      repeat: 8,
+      pause_dur: 2,
+      gest_dur: 1,
+      countdown: 3,
+      pause_jitter: 0.2,
+      fullscreen: false,
+    })
+    expect(options).toEqual({ repeat: 8, pauseDur: 2, gestDur: 1, countdown: 3, pauseJitter: 0.2 })
+    expect(createGestureSweep("up", options).settings).toMatchObject({ repeat: 8, gest_dur: 1, countdown: 3 })
   })
 })
