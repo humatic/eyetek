@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from .. import __version__
@@ -173,24 +173,49 @@ def delete_model(kind: ModelKind, model_id: str, engine: EngineDep) -> None:
     engine.registry.delete(kind, model_id)
 
 
+ProfileQuery = Annotated[
+    str | None,
+    Query(
+        alias="profile",
+        description="A profile's id, for its settings rather than the "
+        "active profile's.",
+    ),
+]
+
+
+def _settings_of(engine, profile_id):
+    if profile_id is None:
+        return engine.settings.get()
+    return engine.settings.settings_of(profile_id)
+
+
 @router.get("/models/{kind}/active/{camera_uid}")
 def get_active_model(
-    kind: ModelKind, camera_uid: str, engine: EngineDep
+    kind: ModelKind,
+    camera_uid: str,
+    engine: EngineDep,
+    profile_id: ProfileQuery = None,
 ) -> ModelInfo | None:
-    """The model a camera uses by default."""
-    return engine.registry.active(kind, camera_uid, engine.settings.get())
+    """
+    The model a camera uses: the one the (active, or given) profile chose,
+    else the newest made for the camera.
+    """
+    settings = _settings_of(engine, profile_id)
+    return engine.registry.active(kind, camera_uid, settings)
 
 
 # --- Gestures --------------------------------------------------------------
 
 
 @router.get("/gestures/{camera_uid}")
-def get_camera_gestures(camera_uid: str, engine: EngineDep) -> CameraGestures:
+def get_camera_gestures(
+    camera_uid: str, engine: EngineDep, profile_id: ProfileQuery = None
+) -> CameraGestures:
     """
-    A camera's gesture model and recordings, including recordings waiting
-    for the next training.
+    A camera's gesture model (the active, or given, profile's) and
+    recordings, including recordings waiting for the next training.
     """
-    return engine.camera_gestures(camera_uid)
+    return engine.camera_gestures(camera_uid, profile_id)
 
 
 @router.post("/gestures/{camera_uid}/train")
@@ -298,6 +323,32 @@ def rename_profile(
 def delete_profile(profile_id: str, engine: EngineDep) -> None:
     """Delete a profile. If it's the active one, Default becomes active."""
     engine.delete_profile(profile_id)
+
+
+@router.get("/profiles/{profile_id}/settings")
+def get_profile_settings(profile_id: str, engine: EngineDep) -> Settings:
+    """
+    The settings with a profile's tracking and gesture settings, whether or
+    not it's the active profile.
+    """
+    return engine.settings.settings_of(profile_id)
+
+
+@router.patch("/profiles/{profile_id}/settings")
+def update_profile_settings(
+    profile_id: str, engine: EngineDep, patch: Annotated[dict, Body()]
+) -> Settings:
+    """
+    Merge a partial settings object into a profile's, whether or not it's
+    the active profile; returns its settings. As with PATCH /settings, the
+    settings other than tracking and gestures are the machine's.
+    """
+    try:
+        return engine.settings.update(patch, profile_id)
+    except ValidationError as e:
+        raise HTTPException(
+            422, e.errors(include_url=False, include_context=False)
+        )
 
 
 @router.post("/profiles/{profile_id}/activate")

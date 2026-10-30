@@ -146,6 +146,10 @@ class Request:
         return TypeAdapter(self.response).validate_python(data)
 
 
+def _profile_param(profile_id):
+    return {"profile": profile_id} if profile_id else {}
+
+
 def _model(model, value):
     """Accept a model instance or a dict for a request body."""
     if value is None or isinstance(value, BaseModel):
@@ -221,9 +225,12 @@ class Requests:
         return Request("GET", f"/models/{kind}/{model_id}", m.ModelInfo)
 
     @staticmethod
-    def active_model(kind, camera_uid):
+    def active_model(kind, camera_uid, profile_id=None):
         return Request(
-            "GET", f"/models/{kind}/active/{camera_uid}", m.ModelInfo | None
+            "GET",
+            f"/models/{kind}/active/{camera_uid}",
+            m.ModelInfo | None,
+            params=_profile_param(profile_id),
         )
 
     @staticmethod
@@ -238,8 +245,13 @@ class Requests:
         return Request("DELETE", f"/models/{kind}/{model_id}")
 
     @staticmethod
-    def camera_gestures(camera_uid):
-        return Request("GET", f"/gestures/{camera_uid}", m.CameraGestures)
+    def camera_gestures(camera_uid, profile_id=None):
+        return Request(
+            "GET",
+            f"/gestures/{camera_uid}",
+            m.CameraGestures,
+            params=_profile_param(profile_id),
+        )
 
     @staticmethod
     def train_gestures(camera_uid, activate=True, label=None):
@@ -289,6 +301,19 @@ class Requests:
     @staticmethod
     def delete_profile(profile_id):
         return Request("DELETE", f"/profiles/{profile_id}")
+
+    @staticmethod
+    def profile_settings(profile_id):
+        return Request("GET", f"/profiles/{profile_id}/settings", m.Settings)
+
+    @staticmethod
+    def update_profile_settings(profile_id, patch):
+        return Request(
+            "PATCH",
+            f"/profiles/{profile_id}/settings",
+            m.Settings,
+            body=dict(patch),
+        )
 
     @staticmethod
     def activate_profile(profile_id):

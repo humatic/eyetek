@@ -232,7 +232,8 @@ export interface paths {
         };
         /**
          * Get Active Model
-         * @description The model a camera uses by default.
+         * @description The model a camera uses: the one the (active, or given) profile chose,
+         *     else the newest made for the camera.
          */
         get: operations["get_active_model"];
         put?: never;
@@ -252,8 +253,8 @@ export interface paths {
         };
         /**
          * Get Camera Gestures
-         * @description A camera's gesture model and recordings, including recordings waiting
-         *     for the next training.
+         * @description A camera's gesture model (the active, or given, profile's) and
+         *     recordings, including recordings waiting for the next training.
          */
         get: operations["get_camera_gestures"];
         put?: never;
@@ -394,6 +395,33 @@ export interface paths {
         head?: never;
         /** Rename Profile */
         patch: operations["rename_profile"];
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile Settings
+         * @description The settings with a profile's tracking and gesture settings, whether or
+         *     not it's the active profile.
+         */
+        get: operations["get_profile_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Profile Settings
+         * @description Merge a partial settings object into a profile's, whether or not it's
+         *     the active profile; returns its settings. As with PATCH /settings, the
+         *     settings other than tracking and gestures are the machine's.
+         */
+        patch: operations["update_profile_settings"];
         trace?: never;
     };
     "/api/v1/profiles/{profile_id}/activate": {
@@ -612,9 +640,9 @@ export interface components {
             camera?: string | null;
             /**
              * Gestures
-             * @description Gestures to report. Default: every trained gesture.
+             * @description Gestures to report: null for every trained gesture, an empty list for none.
              */
-            gestures?: components["schemas"]["GestureName"][];
+            gestures?: components["schemas"]["GestureName"][] | null;
             /**
              * Models
              * @description Gesture model ids. Default: each camera's active model.
@@ -704,9 +732,9 @@ export interface components {
             camera: string | null;
             /**
              * Gestures
-             * @description Gestures to report. Default: every trained gesture.
+             * @description Gestures to report: null for every trained gesture, an empty list for none.
              */
-            gestures: components["schemas"]["GestureName"][];
+            gestures: components["schemas"]["GestureName"][] | null;
             /**
              * Models
              * @description Active gesture model id per camera UID.
@@ -1043,10 +1071,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 2
+             * @default 3
              * @constant
              */
-            version: 2;
+            version: 3;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
@@ -1888,7 +1916,10 @@ export interface operations {
     };
     get_active_model: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A profile's id, for its settings rather than the active profile's. */
+                profile?: string | null;
+            };
             header?: never;
             path: {
                 kind: "tracking" | "gesture";
@@ -1920,7 +1951,10 @@ export interface operations {
     };
     get_camera_gestures: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A profile's id, for its settings rather than the active profile's. */
+                profile?: string | null;
+            };
             header?: never;
             path: {
                 camera_uid: string;
@@ -2256,6 +2290,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_profile_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
                 };
             };
             /** @description Validation Error */

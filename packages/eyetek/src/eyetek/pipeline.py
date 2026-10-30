@@ -157,7 +157,8 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
     gesture_camera = None
     gesture_ids, gesture_paths = [], []
     gestures = config.gestures
-    if gestures.enabled:
+    reported = gestures.gestures  # None: every trained gesture
+    if gestures.enabled and reported != []:
         if gestures.camera is None:
             gesture_camera = tracking_camera
         else:
@@ -197,7 +198,7 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         model_path=model_path,
         weights=weights,
         smoothing=tracking.smoothing,
-        gestures=[str(g) for g in gestures.gestures],
+        gestures=[str(g) for g in reported or []],
         gesture_model_ids=gesture_ids,
         gesture_model_paths=gesture_paths,
         face=config.face,

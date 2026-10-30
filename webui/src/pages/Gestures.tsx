@@ -33,10 +33,10 @@ export function availableGestures(gestures: GestureMeta[], trained: string[]) {
     .map((g) => g.name)
 }
 
-// The gestures reported: the settings' list, where empty means all available
+// The gestures reported: the settings' list, where null means all available
 export function reportedGestures(settings: Settings, available: string[]) {
   const chosen = settings.gestures.gestures
-  return chosen.length ? chosen.filter((g) => available.includes(g)) : available
+  return chosen == null ? available : chosen.filter((g) => available.includes(g))
 }
 
 export function GesturesPage() {
@@ -69,9 +69,10 @@ export function GesturesPage() {
 
   const setReported = (name: string, on: boolean) => {
     const next = on ? [...reported, name] : reported.filter((g) => g !== name)
-    // All of them: store as "all", so newly trained gestures are included
+    // All of them: store as "all" (null), so newly trained gestures are
+    // included
     const all = available.every((g) => next.includes(g))
-    update({ gestures: { gestures: all ? [] : next } })
+    update({ gestures: { gestures: all ? null : next } })
   }
 
   return (

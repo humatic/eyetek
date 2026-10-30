@@ -79,9 +79,10 @@ class GestureConfig(StrictModel):
         default=None,
         description="Camera for gestures. Default: the tracking camera.",
     )
-    gestures: list[GestureName] = Field(
-        default_factory=list,
-        description="Gestures to report. Default: every trained gesture.",
+    gestures: list[GestureName] | None = Field(
+        default=None,
+        description="Gestures to report: null for every trained gesture, an "
+        "empty list for none.",
     )
     models: list[str] | None = Field(
         default=None,

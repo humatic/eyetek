@@ -536,7 +536,7 @@
     "/api/v1/models/{kind}/active/{camera_uid}": {
       "get": {
         "summary": "Get Active Model",
-        "description": "The model a camera uses by default.",
+        "description": "The model a camera uses: the one the (active, or given) profile chose,\nelse the newest made for the camera.",
         "operationId": "get_active_model",
         "parameters": [
           {
@@ -560,6 +560,24 @@
               "type": "string",
               "title": "Camera Uid"
             }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A profile's id, for its settings rather than the active profile's.",
+              "title": "Profile"
+            },
+            "description": "A profile's id, for its settings rather than the active profile's."
           }
         ],
         "responses": {
@@ -597,7 +615,7 @@
     "/api/v1/gestures/{camera_uid}": {
       "get": {
         "summary": "Get Camera Gestures",
-        "description": "A camera's gesture model and recordings, including recordings waiting\nfor the next training.",
+        "description": "A camera's gesture model (the active, or given, profile's) and\nrecordings, including recordings waiting for the next training.",
         "operationId": "get_camera_gestures",
         "parameters": [
           {
@@ -608,6 +626,24 @@
               "type": "string",
               "title": "Camera Uid"
             }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A profile's id, for its settings rather than the active profile's.",
+              "title": "Profile"
+            },
+            "description": "A profile's id, for its settings rather than the active profile's."
           }
         ],
         "responses": {
@@ -1010,6 +1046,96 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{profile_id}/settings": {
+      "get": {
+        "summary": "Get Profile Settings",
+        "description": "The settings with a profile's tracking and gesture settings, whether or\nnot it's the active profile.",
+        "operationId": "get_profile_settings",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update Profile Settings",
+        "description": "Merge a partial settings object into a profile's, whether or not it's\nthe active profile; returns its settings. As with PATCH /settings, the\nsettings other than tracking and gestures are the machine's.",
+        "operationId": "update_profile_settings",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Patch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1476,12 +1602,19 @@
             "description": "Camera for gestures. Default: the tracking camera."
           },
           "gestures": {
-            "items": {
-              "$ref": "#/components/schemas/GestureName"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GestureName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Gestures",
-            "description": "Gestures to report. Default: every trained gesture."
+            "description": "Gestures to report: null for every trained gesture, an empty list for none."
           },
           "models": {
             "anyOf": [
@@ -1692,12 +1825,19 @@
             "description": "Camera for gestures. Default: the tracking camera."
           },
           "gestures": {
-            "items": {
-              "$ref": "#/components/schemas/GestureName"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GestureName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Gestures",
-            "description": "Gestures to report. Default: every trained gesture."
+            "description": "Gestures to report: null for every trained gesture, an empty list for none."
           },
           "models": {
             "additionalProperties": {
@@ -2501,9 +2641,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 2,
+            "const": 3,
             "title": "Version",
-            "default": 2
+            "default": 3
           },
           "autostart": {
             "type": "boolean",

@@ -42,11 +42,11 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 PROFILES_DIR_NAME = "profiles"
 
-PROFILE_FILE_VERSION = 1
+PROFILE_FILE_VERSION = 2
 
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
@@ -85,9 +85,10 @@ class GestureSettings(StrictModel):
         default=None,
         description="Camera for gestures. Default: the tracking camera.",
     )
-    gestures: list[GestureName] = Field(
-        default_factory=list,
-        description="Gestures to report. Default: every trained gesture.",
+    gestures: list[GestureName] | None = Field(
+        default=None,
+        description="Gestures to report: null for every trained gesture, an "
+        "empty list for none.",
     )
     models: dict[str, str] = Field(
         default_factory=dict,
@@ -170,7 +171,7 @@ class CameraSettings(StrictModel):
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[2] = SETTINGS_VERSION
+    version: Literal[3] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
@@ -200,7 +201,11 @@ class Settings(StrictModel):
             gestures=GestureConfig(
                 enabled=self.gestures.enabled,
                 camera=self.gestures.camera,
-                gestures=list(self.gestures.gestures),
+                gestures=(
+                    None
+                    if self.gestures.gestures is None
+                    else list(self.gestures.gestures)
+                ),
             ),
             extra_cameras=list(self.extra_cameras),
         )
@@ -251,11 +256,36 @@ def _merge(base, patch):
     return out
 
 
+def _report_all_as_null(gestures):
+    """
+    Gesture settings from before null meant every trained gesture, when an
+    empty list did (and none couldn't be chosen).
+    """
+    if isinstance(gestures, dict) and gestures.get("gestures") == []:
+        gestures = dict(gestures, gestures=None)
+    return gestures
+
+
 def _migrate(data):
     """Settings data from an older version, as the current version."""
-    if isinstance(data, dict) and data.get("version") == 1:
+    if not isinstance(data, dict):
+        return data
+    if data.get("version") == 1:
         # Version 2 added screen and cameras, which start unset
         data = dict(data, version=2)
+    if data.get("version") == 2 and "gestures" in data:
+        data = dict(data, gestures=_report_all_as_null(data["gestures"]))
+    if data.get("version") == 2:
+        data = dict(data, version=3)
+    return data
+
+
+def _migrate_profile(data):
+    """A profile file from an older version, as the current version."""
+    if isinstance(data, dict) and data.get("version") == 1:
+        data = dict(data, version=2)
+        if "gestures" in data:
+            data["gestures"] = _report_all_as_null(data["gestures"])
     return data
 
 
@@ -276,7 +306,7 @@ class ProfileData(StrictModel):
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[1] = PROFILE_FILE_VERSION
+    version: Literal[2] = PROFILE_FILE_VERSION
     name: str
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)
@@ -401,7 +431,7 @@ class SettingsStore:
             try:
                 with open(path, "r") as f:
                     profiles[profile_id] = ProfileData.model_validate(
-                        json.load(f)
+                        _migrate_profile(json.load(f))
                     )
             except (OSError, ValueError, ValidationError) as e:
                 _set_aside(path, e, "profile file")
@@ -464,14 +494,14 @@ class SettingsStore:
         """
         Merge a (partial) dict into the settings and save them. Tracking and
         gesture settings go to the active profile, or to `profile_id`'s if
-        given. Returns the (active profile's) settings.
+        given. Returns that profile's settings.
         """
         with self._lock:
             profile_id = profile_id or self._active
             data = self._settings_of(profile_id).model_dump(mode="json")
             settings = Settings.model_validate(_merge(data, patch))
             self._store(settings, profile_id)
-            return self._settings_of(self._active).model_copy(deep=True)
+            return self._settings_of(profile_id).model_copy(deep=True)
 
     def set_active_calibration(self, camera_uid, model_id, profile_id=None):
         patch = {camera_uid: model_id}

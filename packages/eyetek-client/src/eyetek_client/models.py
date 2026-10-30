@@ -189,11 +189,12 @@ class GestureSettings(BaseModel):
                 "SMIRK_LEFT",
                 "SMIRK_RIGHT",
             ]
-        ],
+        ]
+        | None,
         Field(title="Gestures"),
     ]
     """
-    Gestures to report. Default: every trained gesture.
+    Gestures to report: null for every trained gesture, an empty list for none.
     """
     models: Annotated[dict[str, str], Field(title="Models")]
     """
@@ -666,7 +667,7 @@ class GestureConfig(BaseModel):
         Field(title="Gestures"),
     ] = None
     """
-    Gestures to report. Default: every trained gesture.
+    Gestures to report: null for every trained gesture, an empty list for none.
     """
     models: Annotated[list[str] | None, Field(title="Models")] = None
     """
@@ -766,7 +767,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[2], Field(title="Version")]
+    version: Annotated[Literal[3], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.

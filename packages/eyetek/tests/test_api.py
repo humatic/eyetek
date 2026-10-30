@@ -246,6 +246,21 @@ def test_models(client, engine):
     assert client.get("/api/v1/models/other").status_code == 422
     active = client.get(f"/api/v1/models/tracking/active/{CAMERA.camera_uid}")
     assert active.json()["id"] == "model_1_0100.pt"
+    # A profile's choice, without activating it
+    path = os.path.join(
+        engine.registry.model_dir("tracking"), "model_2_0100.pt"
+    )
+    open(path, "wb").close()
+    engine.settings.create_profile("Alex")
+    engine.settings.set_active_calibration(
+        CAMERA.camera_uid, "model_1_0100.pt", "alex"
+    )
+    url = f"/api/v1/models/tracking/active/{CAMERA.camera_uid}"
+    assert client.get(url).json()["id"] == "model_2_0100.pt"  # newest
+    r = client.get(url, params=dict(profile="alex"))
+    assert r.json()["id"] == "model_1_0100.pt"
+    assert client.get(url, params=dict(profile="nobody")).status_code == 404
+    os.remove(path)
     r = client.delete("/api/v1/models/tracking/model_1_0100.pt")
     assert r.status_code == 204
     assert client.get("/api/v1/models/tracking").json() == []
@@ -300,6 +315,25 @@ def test_profiles(client):
         "head_eyes"
     )
     assert client.post(f"{url}/nobody/activate").status_code == 404
+
+    # A profile's settings, whether or not it's active
+    r = client.patch(
+        f"{url}/alex/settings",
+        json=dict(tracking=dict(calibrations=dict(cam1="model_1_0100.pt"))),
+    )
+    assert r.json()["tracking"]["mode"] == "eyes"  # Alex's, from above
+    assert r.json()["tracking"]["calibrations"] == {"cam1": "model_1_0100.pt"}
+    assert (
+        client.get("/api/v1/settings").json()["tracking"]["calibrations"] == {}
+    )
+    assert (
+        client.get(f"{url}/alex/settings").json()["tracking"]["mode"] == "eyes"
+    )
+    r = client.patch(
+        f"{url}/alex/settings", json=dict(tracking=dict(mode="x"))
+    )
+    assert r.status_code == 422
+    assert client.get(f"{url}/nobody/settings").status_code == 404
 
     assert client.delete(f"{url}/alex").status_code == 204
     assert client.delete(f"{url}/alex").status_code == 404

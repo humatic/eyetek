@@ -837,17 +837,20 @@ class Engine(MultiprocMixin):
             on_done=on_done,
         )
 
-    def camera_gestures(self, camera_uid):
+    def camera_gestures(self, camera_uid, profile_id=None):
         """
-        A camera's gesture data: its active model, and the newest recording
+        A camera's gesture data: its active model (in `profile_id`'s
+        settings, default: the active profile's), and the newest recording
         of each gesture with whether that model was trained on it (recordings
         that aren't are waiting for the next training).
         """
         from .gestures.data import find_gesture_recordings
 
-        model = self.registry.active(
-            "gesture", camera_uid, self.settings.get()
-        )
+        if profile_id is None:
+            settings = self.settings.get()
+        else:
+            settings = self.settings.settings_of(profile_id)
+        model = self.registry.active("gesture", camera_uid, settings)
         in_model = model.recordings if model else {}
         found = find_gesture_recordings(
             camera_uid, self.registry.model_dir("gesture")

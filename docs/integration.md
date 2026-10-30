@@ -333,6 +333,12 @@ print(eyetek.status().profile.name)  # Alex
   unique.
 - `rename_profile()` and `delete_profile()` don't apply to the Default
   profile. Deleting the active profile makes the Default one active.
+- An app can read and change any profile's settings without activating
+  it, e.g. to show one user's settings while another's tracking runs:
+  `profile_settings(id)` and `update_profile_settings(id, patch)`. The
+  camera's active model and gesture data take a `profile_id` too:
+  `active_model(kind, camera_uid, profile_id)` and
+  `camera_gestures(camera_uid, profile_id)`.
 - During a calibration session, profiles can't be switched or deleted
   (`Busy`).
 - Gesture recordings belong to a camera, not a profile: training uses the
@@ -443,13 +449,14 @@ context manager, or call `close()`. Return types are models from
 | `profiles()` | `list[ProfileInfo]` | Every [profile](#profiles), the Default one first |
 | `create_profile(name, profile_id=None, copy_from=None)` | `ProfileInfo` | Adds a profile, with another's settings (default: the Default profile's) |
 | `rename_profile(profile_id, name)`, `delete_profile(profile_id)` | `ProfileInfo`, `None` | Renames or deletes a profile |
+| `profile_settings(profile_id)`, `update_profile_settings(profile_id, patch)` | `Settings` | A profile's settings, read or changed without activating it |
 | `activate_profile(profile_id)` | `EngineStatus` | Uses a profile's settings from now on |
 | `models(kind, camera_uid=None)` | `list[ModelInfo]` | Calibrations (`"tracking"`) or gesture models (`"gesture"`) |
 | `model(kind, model_id)` | `ModelInfo` | One model |
-| `active_model(kind, camera_uid)` | `ModelInfo` or `None` | The model a camera uses |
+| `active_model(kind, camera_uid, profile_id=None)` | `ModelInfo` or `None` | The model a camera uses (with the active profile's settings, or the given one's) |
 | `label_model(kind, model_id, label)` | `ModelInfo` | Renames a model (`None` removes the label) |
 | `delete_model(kind, model_id)` | `None` | Deletes a model |
-| `camera_gestures(camera_uid)` | `CameraGestures` | A camera's gesture model and recordings, and which still need training |
+| `camera_gestures(camera_uid, profile_id=None)` | `CameraGestures` | A camera's gesture model and recordings, and which still need training |
 | `train_gestures(camera_uid, activate=True, label=None)` | `JobInfo` | Trains a camera's gesture model on its newest recordings; with `activate=False`, the active model stays as it is |
 | `jobs()`, `job(job_id)` | `list[JobInfo]`, `JobInfo` | Training jobs |
 | `cancel_job(job_id)` | `JobInfo` | Cancels a training job |
@@ -576,6 +583,7 @@ needs internet access), and its OpenAPI schema is committed as
 | `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings (and optional overrides), or stop it |
 | `GET`, `PATCH /settings` | The settings, the machine's and the active profile's (a partial object merges into them) |
 | `GET`, `POST /profiles`; `GET`, `PATCH`, `DELETE /profiles/{id}`; `POST /profiles/{id}/activate` | Profiles: list, add, rename, delete, and choose the active one |
+| `GET`, `PATCH /profiles/{id}/settings` | A profile's settings, whether or not it's active (`?profile=` does the same for `/models/{kind}/active/{camera_uid}` and `/gestures/{camera_uid}`) |
 | `GET /models/{kind}`, `/models/{kind}/active/{camera_uid}`; `PATCH`, `DELETE /models/{kind}/{id}` | Tracking calibrations and gesture models |
 | `GET /gestures/{camera_uid}`; `POST /gestures/{camera_uid}/train` | A camera's gesture recordings and model; train it |
 | `GET /jobs`; `GET`, `DELETE /jobs/{id}` | Training jobs; cancel one |

@@ -34,6 +34,12 @@ what's planned.
   settings restarts with a profile's when it becomes active. The System
   page manages profiles, and settings every profile shares are marked
   **All profiles**.
+- A profile's settings can be read and changed without activating it:
+  `GET` and `PATCH /api/v1/profiles/{id}/settings` (Python client:
+  `profile_settings()`, `update_profile_settings()`), and `?profile=` on
+  `/api/v1/models/{kind}/active/{camera_uid}` and
+  `/api/v1/gestures/{camera_uid}` (`profile_id` in `active_model()` and
+  `camera_gestures()`).
 - `/api/v1/meta` gives each gesture's calibration `instruction`, and the
   calibration sessions' default settings and accepted ranges
   (`tracking_calibration`, `gesture_calibration`), for apps with
@@ -47,8 +53,12 @@ what's planned.
 - MediaPipe 1.0 or newer is needed. It's the first since 0.10.18 with
   builds for Linux on ARM64, so a Raspberry Pi 5 no longer needs Python
   3.12 or an older MediaPipe.
-- The settings file is now version 2. Version 1 files are updated
+- The settings file is now version 3. Older files are updated
   automatically.
+- Reported gestures (`gestures.gestures`, in the settings and in pipeline
+  configs): null reports every trained gesture, and an empty list now
+  reports none. An empty list used to mean every gesture, so settings files
+  that have one are updated to null.
 - Calibration's pixel density comes from the screen size setting (or 96
   pixels per inch, when not set), instead of the operating system through
   Qt. Eyetek no longer needs PySide6 for it.
@@ -65,6 +75,11 @@ what's planned.
   recording's `system` block instead.
 - `POST /api/v1/screen`. Apps convert positions to pixels with the screen
   size setting instead (see Positions in pixels).
+
+### Fixed
+
+- Turning off the last reported gesture in the web app no longer turns
+  every gesture back on.
 
 
 ## 0.7.0 (2026-10-28)

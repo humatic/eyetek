@@ -82,6 +82,13 @@ def test_sync_client(server, video_camera):
         assert client.jobs() == []
 
         alex = client.create_profile("Alex", copy_from="default")
+        settings = client.update_profile_settings(
+            alex.id, dict(tracking=dict(mode="eyes"))
+        )
+        assert settings.tracking.mode == "eyes"
+        assert client.profile_settings(alex.id).tracking.mode == "eyes"
+        assert client.camera_gestures(uid, alex.id).model is None
+        assert client.active_model("tracking", uid, alex.id) is None
         assert client.rename_profile(alex.id, "Alex B.").name == "Alex B."
         assert client.activate_profile(alex.id).profile.name == "Alex B."
         client.update_settings(dict(tracking=dict(mode="head")))

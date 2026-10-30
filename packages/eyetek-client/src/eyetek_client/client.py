@@ -156,8 +156,12 @@ class Eyetek:
     def model(self, kind, model_id):
         return self._send(Requests.model(kind, model_id))
 
-    def active_model(self, kind, camera_uid):
-        return self._send(Requests.active_model(kind, camera_uid))
+    def active_model(self, kind, camera_uid, profile_id=None):
+        """
+        The model a camera uses, with the active profile's settings (or
+        `profile_id`'s).
+        """
+        return self._send(Requests.active_model(kind, camera_uid, profile_id))
 
     def label_model(self, kind, model_id, label):
         return self._send(Requests.label_model(kind, model_id, label))
@@ -167,9 +171,12 @@ class Eyetek:
 
     # --- Gestures -----------------------------------------------------------
 
-    def camera_gestures(self, camera_uid):
-        """A camera's gesture model, and the recordings training uses."""
-        return self._send(Requests.camera_gestures(camera_uid))
+    def camera_gestures(self, camera_uid, profile_id=None):
+        """
+        A camera's gesture model (the active profile's, or `profile_id`'s),
+        and the recordings training uses.
+        """
+        return self._send(Requests.camera_gestures(camera_uid, profile_id))
 
     def train_gestures(self, camera_uid, activate=True, label=None):
         """Retrain a camera's gesture model on its newest recordings."""
@@ -216,6 +223,14 @@ class Eyetek:
 
     def delete_profile(self, profile_id):
         return self._send(Requests.delete_profile(profile_id))
+
+    def profile_settings(self, profile_id):
+        """A profile's settings, whether or not it's active."""
+        return self._send(Requests.profile_settings(profile_id))
+
+    def update_profile_settings(self, profile_id, patch):
+        """Merge a partial settings dict into a profile's settings."""
+        return self._send(Requests.update_profile_settings(profile_id, patch))
 
     def activate_profile(self, profile_id):
         """Use a profile's settings from now on."""

@@ -36,6 +36,7 @@ export function GestureTestPage() {
   const { status } = useServer()
   const pipeline = status?.pipeline
   const [active, setActive] = useState<Record<string, boolean>>({})
+  const [reportsNone, setReportsNone] = useState(false)
   // Raw signals arrive per frame; the bars show a copy taken a few times a
   // second
   const latest = useRef<Record<string, number>>({})
@@ -52,6 +53,7 @@ export function GestureTestPage() {
         if (state === "running" || state === "starting") {
           previous = { overrides: overrides ?? null, client: client ?? null }
         }
+        setReportsNone(settings.gestures.gestures?.length === 0)
         await api.apply(testConfig(settings))
       } catch (e) {
         toast.error("Couldn't start gestures", { description: (e as Error).message })
@@ -96,7 +98,14 @@ export function GestureTestPage() {
     >
       {pipeline?.state === "error" && pipeline.error && <ErrorAlert message={pipeline.error} />}
       {pipeline?.state === "running" && pipeline.gesture_model_ids.length === 0 && (
-        <ErrorAlert title="No gestures to test" message="Record and train a gesture for this camera first." />
+        <ErrorAlert
+          title="No gestures to test"
+          message={
+            reportsNone
+              ? "No gestures are reported. Turn on Report for the ones you want to test."
+              : "Record and train a gesture for this camera first."
+          }
+        />
       )}
       {pipeline?.state !== "running" && pipeline?.state !== "error" && (
         <p className="flex items-center gap-2 text-muted-foreground">

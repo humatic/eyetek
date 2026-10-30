@@ -167,9 +167,39 @@ def test_version_1_settings_are_migrated(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(dict(version=1, tracking=dict(mode="head"))))
     settings = SettingsStore(path).get()
-    assert settings.version == 2
+    assert settings.version == 3
     assert settings.tracking.mode == "head"
     assert settings.screen.size_mm is None and settings.cameras == {}
+
+
+def test_version_2_settings_report_every_gesture_with_null(tmp_path):
+    path = tmp_path / "settings.json"
+    gestures = dict(enabled=True, gestures=[])  # then: every trained one
+    path.write_text(json.dumps(dict(version=2, gestures=gestures)))
+    settings = SettingsStore(path).get()
+    assert settings.version == 3 and settings.gestures.gestures is None
+    assert settings.pipeline_config().gestures.gestures is None
+
+    path.write_text(
+        json.dumps(dict(version=2, gestures=dict(gestures=["SMILE"])))
+    )
+    assert SettingsStore(path).get().gestures.gestures == ["SMILE"]
+
+    # Now an empty list reports none
+    store = SettingsStore(path)
+    store.update(dict(gestures=dict(gestures=[])))
+    assert SettingsStore(path).get().gestures.gestures == []
+    assert store.get().pipeline_config().gestures.gestures == []
+
+
+def test_version_1_profiles_report_every_gesture_with_null(tmp_path):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    data = dict(version=1, name="Alex", gestures=dict(gestures=[]))
+    (profiles / "alex.json").write_text(json.dumps(data))
+    store = SettingsStore(tmp_path / "settings.json")
+    store.activate("alex")
+    assert store.get().gestures.gestures is None
 
 
 FOV = dict(resolution=[640, 480], degrees=[54.4, 41.9], source="chessboard")
@@ -274,7 +304,11 @@ def test_updates_can_go_to_another_profile(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     store.create_profile("Alex")
     settings = store.set_active_calibration("cam1", "model_3.pt", "alex")
-    assert settings.tracking.calibrations == {}  # the active profile's
+    assert settings.tracking.calibrations == {"cam1": "model_3.pt"}
+    assert store.get().tracking.calibrations == {}  # the active profile's
+    assert store.settings_of("alex").tracking.calibrations == {
+        "cam1": "model_3.pt"
+    }
     store.activate("alex")
     assert store.get().tracking.calibrations == {"cam1": "model_3.pt"}
     with pytest.raises(ProfileNotFound):

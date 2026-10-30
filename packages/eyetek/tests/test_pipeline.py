@@ -100,6 +100,21 @@ def test_gestures_on_another_camera(registry):
     assert gesture_kwargs["model_paths"] == p.gesture_model_paths
 
 
+def test_reported_gestures(registry):
+    every = resolve(registry, gestures=dict(enabled=True, camera="2"))
+    assert every.gestures_enabled and every.gestures == []  # all of them
+    some = resolve(
+        registry, gestures=dict(enabled=True, camera="2", gestures=["SMILE"])
+    )
+    assert some.gestures_enabled and some.gestures == ["SMILE"]
+    # Reporting none runs no gesture model at all
+    none = resolve(
+        registry, gestures=dict(enabled=True, camera="2", gestures=[])
+    )
+    assert not none.gestures_enabled and none.gesture_camera is None
+    assert none.cameras == [CAM0]
+
+
 def test_extra_cameras_stream_but_dont_track(registry):
     p = resolve(registry, extra_cameras=["2", "Missing camera", "0"])
     assert p.extra_cameras == [CAM2, CAM0]  # the missing one is skipped
