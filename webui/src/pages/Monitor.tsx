@@ -10,6 +10,7 @@ import { Link } from "react-router"
 import { api, type Camera, type RecordingInfo } from "@/api/client"
 import { CameraView } from "@/components/CameraView"
 import { ErrorAlert, PageHeader } from "@/components/common"
+import { SharedBadge } from "@/components/Profiles"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -124,7 +125,10 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Cameras</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+          Cameras
+          <SharedBadge />
+        </CardTitle>
         <CardDescription>
           Tracking streams its own camera, and the gesture camera if it's another one. Turn on more cameras to watch
           and record them too; they don't affect tracking or gestures. Several cameras at once are still largely

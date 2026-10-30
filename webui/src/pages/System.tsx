@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react"
 
 import { api } from "@/api/client"
 import { PageHeader, SettingRow } from "@/components/common"
+import { ProfilesCard, SharedBadge } from "@/components/Profiles"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
@@ -25,11 +26,16 @@ export function SystemPage() {
 
   return (
     <>
-      <PageHeader title="System" description="This Eyetek server and the machine it runs on." />
+      <PageHeader title="System" description="This Eyetek server, its profiles, and the machine it runs on." />
+
+      <ProfilesCard />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">Startup</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+            Startup
+            <SharedBadge />
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <SettingRow

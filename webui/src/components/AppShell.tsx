@@ -1,4 +1,5 @@
-// Page frame: header with the navigation and the server's connection state.
+// Page frame: header with the navigation, the active profile, and the
+// server's connection state.
 
 import { Crosshair, Hand, LayoutDashboard, Server, Video } from "lucide-react"
 import type { ReactNode } from "react"
@@ -6,6 +7,7 @@ import { NavLink } from "react-router"
 
 import { Logo } from "@/components/Logo"
 import { OverridesBanner } from "@/components/Overrides"
+import { ProfileSwitcher } from "@/components/Profiles"
 import { useServer } from "@/state/server"
 import { cn } from "@/lib/utils"
 
@@ -20,12 +22,17 @@ const NAV = [
 function ConnectionDot() {
   const { connected } = useServer()
   return (
-    <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+    <span
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+      role="status"
+      title={connected ? "Connected" : "Connecting…"}
+    >
       <span
         className={cn("size-2.5 rounded-full", connected ? "bg-success" : "animate-pulse bg-warning")}
         aria-hidden
       />
-      {connected ? "Connected" : "Connecting…"}
+      {/* Said only while connecting; the green dot says the rest */}
+      <span className={connected ? "sr-only" : "max-sm:sr-only"}>{connected ? "Connected" : "Connecting…"}</span>
     </span>
   )
 }
@@ -65,7 +72,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
+            <ProfileSwitcher />
             <ConnectionDot />
           </div>
         </div>

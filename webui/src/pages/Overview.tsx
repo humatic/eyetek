@@ -4,6 +4,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { ErrorAlert, PageHeader, StateBadge } from "@/components/common"
+import { useProfileId } from "@/components/Profiles"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -29,13 +30,14 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 // Gestures recorded since the camera's model was last trained: they aren't
 // recognized until it's trained again
 function UntrainedGestures() {
+  const profileId = useProfileId()
   const { settings } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
   const camera =
     settings && cameras ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras) : undefined
   const { data, reload } = useData(
     () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
-    [camera?.camera_uid],
+    [camera?.camera_uid, profileId],
   )
   const { training, train } = useGestureTraining(camera?.camera_uid, (done) => {
     reload()

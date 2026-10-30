@@ -1,5 +1,7 @@
-// The server's saved settings. Changes save at once and, while tracking runs,
-// apply right away (re-applying the settings only restarts what changed).
+// The server's saved settings (the machine's, with the active profile's).
+// Changes save at once and, while tracking runs, apply right away
+// (re-applying the settings only restarts what changed). They load again
+// when another profile becomes active.
 
 import { useCallback, useState } from "react"
 import { toast } from "sonner"
@@ -10,7 +12,7 @@ import { useData } from "@/state/useData"
 
 export function useSettings() {
   const { status } = useServer()
-  const { data: settings, setData } = useData(api.settings, [])
+  const { data: settings, setData } = useData(api.settings, [status?.profile.id])
   const [saving, setSaving] = useState(false)
   const running = status?.pipeline.state === "running" || status?.pipeline.state === "starting"
 

@@ -7,6 +7,7 @@ import { api, type ModelInfo } from "@/api/client"
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { OverriddenBadge, useOverrides } from "@/components/Overrides"
+import { SharedBadge } from "@/components/Profiles"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -159,6 +160,7 @@ export function TrackingPage() {
           <SettingRow
             label="Screen size"
             description="Turns positions in centimeters into pixels. Until it's set, 96 pixels per inch is assumed."
+            badge={<SharedBadge />}
           >
             <div className="flex items-center justify-between gap-4">
               <span className={settings?.screen.size_mm ? "" : "text-muted-foreground"}>

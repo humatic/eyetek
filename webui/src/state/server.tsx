@@ -1,10 +1,11 @@
 // The server's status, kept current by the event stream: one connection for
 // the whole app, receiving status changes and job progress. Static data
-// (metadata, server info) is fetched once.
+// (metadata, server info) is fetched once. The profiles are fetched again
+// when the active one changes, and after changes made here.
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 
-import { api, type EngineStatus, type Info, type JobInfo, type Meta } from "@/api/client"
+import { api, type EngineStatus, type Info, type JobInfo, type Meta, type ProfileInfo } from "@/api/client"
 import { useEvents } from "@/api/events"
 
 import { notePipeline } from "./handover"
@@ -15,7 +16,9 @@ interface ServerState {
   jobs: Record<string, JobInfo> // recent jobs by id (running and finished)
   meta: Meta | null
   info: Info | null
+  profiles: ProfileInfo[] | null // the Default one first
   refresh: () => Promise<void>
+  reloadProfiles: () => void
 }
 
 const ServerContext = createContext<ServerState | null>(null)
@@ -26,6 +29,7 @@ export function ServerProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<Record<string, JobInfo>>({})
   const [meta, setMeta] = useState<Meta | null>(null)
   const [info, setInfo] = useState<Info | null>(null)
+  const [profiles, setProfiles] = useState<ProfileInfo[] | null>(null)
 
   const refresh = useCallback(async () => {
     const status = await api.status()
@@ -52,8 +56,16 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     api.info().then(setInfo, () => {})
   }, [connected])
 
+  const reloadProfiles = useCallback(() => {
+    api.profiles().then(setProfiles, () => {})
+  }, [])
+  const active = status?.profile
+  useEffect(() => {
+    if (connected) reloadProfiles()
+  }, [connected, active?.id, active?.name, reloadProfiles])
+
   return (
-    <ServerContext.Provider value={{ connected, status, jobs, meta, info, refresh }}>
+    <ServerContext.Provider value={{ connected, status, jobs, meta, info, profiles, refresh, reloadProfiles }}>
       {children}
     </ServerContext.Provider>
   )

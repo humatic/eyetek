@@ -11,6 +11,7 @@ import { api, type Schemas } from "@/api/client"
 import { measureCamera, type FovProgress, type FovResult } from "@/api/sessions"
 import { CameraView } from "@/components/CameraView"
 import { ErrorAlert, SettingRow } from "@/components/common"
+import { SharedBadge } from "@/components/Profiles"
 import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -58,7 +59,10 @@ export function CameraPage() {
     >
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">Angle of view</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+            Angle of view
+            <SharedBadge />
+          </CardTitle>
           <CardDescription>
             How wide the camera sees, horizontally and vertically, at a frame size. Most webcams see 50–80° across.
           </CardDescription>
@@ -92,6 +96,7 @@ export function CameraPage() {
             label="Built into the screen"
             htmlFor="built-in"
             description="Like a laptop's camera: it never moves relative to the screen."
+            badge={<SharedBadge />}
           >
             <Select
               value={known?.built_in == null ? "unknown" : known.built_in ? "yes" : "no"}

@@ -24,6 +24,7 @@ export type RecordingInfo = Schemas["RecordingInfo"]
 export type Meta = Schemas["Meta"]
 export type GestureMeta = Schemas["GestureMeta"]
 export type Info = Schemas["Info"]
+export type ProfileInfo = Schemas["ProfileInfo"]
 export type PositionEvent = Schemas["PositionEvent"]
 export type GestureEvent = Schemas["GestureEvent"]
 export type RawGestureEvent = Schemas["RawGestureEvent"]
@@ -127,6 +128,20 @@ export const api = {
 
   cancelJob: (id: string) =>
     unwrap<JobInfo>(client.DELETE("/api/v1/jobs/{job_id}", { params: { path: { job_id: id } } })),
+
+  profiles: () => unwrap<ProfileInfo[]>(client.GET("/api/v1/profiles")),
+  createProfile: (name: string, copyFrom?: string) =>
+    unwrap<ProfileInfo>(client.POST("/api/v1/profiles", { body: { name, copy_from: copyFrom } })),
+  renameProfile: (id: string, name: string) =>
+    unwrap<ProfileInfo>(
+      client.PATCH("/api/v1/profiles/{profile_id}", { params: { path: { profile_id: id } }, body: { name } }),
+    ),
+  deleteProfile: (id: string) =>
+    unwrap<void>(client.DELETE("/api/v1/profiles/{profile_id}", { params: { path: { profile_id: id } } })),
+  activateProfile: (id: string) =>
+    unwrap<EngineStatus>(
+      client.POST("/api/v1/profiles/{profile_id}/activate", { params: { path: { profile_id: id } } }),
+    ),
 }
 
 // URL of an API WebSocket on this server

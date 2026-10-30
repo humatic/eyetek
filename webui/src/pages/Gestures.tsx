@@ -12,6 +12,7 @@ import { api, type GestureMeta, type GestureRecording, type Settings } from "@/a
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { OverriddenBadge } from "@/components/Overrides"
+import { useProfileId } from "@/components/Profiles"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -40,6 +41,7 @@ export function reportedGestures(settings: Settings, available: string[]) {
 
 export function GesturesPage() {
   const { meta } = useServer()
+  const profileId = useProfileId()
   const { settings, update, saving } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
   const camera =
@@ -48,7 +50,7 @@ export function GesturesPage() {
       : undefined
   const { data, reload } = useData(
     () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
-    [camera?.camera_uid],
+    [camera?.camera_uid, profileId],
   )
   const model = data?.model
   const trained = model?.gestures ?? []
