@@ -525,6 +525,11 @@ class SettingsStore:
         with self._lock:
             return self._info(profile_id)
 
+    def settings_of(self, profile_id):
+        """The settings with a profile's own, whether or not it's active."""
+        with self._lock:
+            return self._settings_of(profile_id).model_copy(deep=True)
+
     def create_profile(self, name, profile_id=None, copy_from=None):
         """
         Add a profile, with the settings of `copy_from` (default: the

@@ -84,8 +84,8 @@ Listing cameras doesn't turn them on.
 ## eyetek models
 
 Lists tracking calibrations and gesture models, or only one kind (`eyetek
-models tracking`, `eyetek models gesture`). `*` marks the ones in use.
-`--json` prints JSON.
+models tracking`, `eyetek models gesture`). `*` marks the ones a profile
+uses. `--json` prints JSON.
 
 ```console
 $ eyetek models

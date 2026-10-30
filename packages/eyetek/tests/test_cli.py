@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -30,6 +31,21 @@ def test_models_json_empty(capsys):
     assert json.loads(capsys.readouterr().out) == []
 
 
+def test_models_marks_those_any_profile_uses(capsys):
+    from eyetek.common import get_calib_dir
+    from eyetek.settings import SettingsStore
+
+    for name in ("model_1_0100.pt", "model_2_0200.pt"):
+        open(os.path.join(get_calib_dir(), name), "wb").close()
+    store = SettingsStore()
+    store.create_profile("Alex")
+    store.set_active_calibration("cam1", "model_2_0200.pt", "alex")
+    assert cli.main(["models", "tracking"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line[0] for line in lines] == [" ", "*"]
+    assert "model_2_0200.pt" in lines[1]
+
+
 def test_cameras(capsys, monkeypatch):
     camera = CameraInfo(0, "Cam", 200, "V4L2", "/dev/video0", 1, 2, "p", "ab")
     monkeypatch.setattr("eyetek.camera.list_opencv_cameras", lambda: [camera])
@@ -48,6 +64,7 @@ def test_serve_arguments():
     args = cli.get_parser().parse_args(
         ["serve", "--port", "9000", "--public", "--token", "x", "--start"]
     )
+    assert args.profile is None
     assert (args.port, args.public, args.token, args.start) == (
         9000,
         True,

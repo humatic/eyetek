@@ -170,14 +170,18 @@ def models(args):
     from .settings import SettingsStore
 
     registry = ModelRegistry()
-    settings = SettingsStore().get()
+    store = SettingsStore()
     kinds = [args.kind] if args.kind else ["tracking", "gesture"]
     infos = [i for kind in kinds for i in registry.list(kind)]
     if args.json:
         print(json.dumps([i.model_dump() for i in infos], indent=2))
         return 0
-    active = set(settings.tracking.calibrations.values())
-    active |= set(settings.gestures.models.values())
+    # In use: chosen by any profile
+    active = set()
+    for profile in store.profiles():
+        settings = store.settings_of(profile.id)
+        active |= set(settings.tracking.calibrations.values())
+        active |= set(settings.gestures.models.values())
     for info in infos:
         created = time.strftime(
             "%Y-%m-%d %H:%M", time.localtime((info.created_ms or 0) / 1000)
