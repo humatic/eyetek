@@ -1391,6 +1391,71 @@
         ],
         "title": "EngineStatus"
       },
+      "GestureCalibrationDefaults": {
+        "properties": {
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat",
+            "description": "Sweeps per recording."
+          },
+          "pause_dur": {
+            "type": "number",
+            "title": "Pause Dur",
+            "description": "Seconds of countdown before each sweep, on average."
+          },
+          "gest_dur": {
+            "type": "number",
+            "title": "Gest Dur",
+            "description": "Seconds per sweep, out and back."
+          },
+          "countdown": {
+            "type": "number",
+            "title": "Countdown",
+            "description": "Extra seconds before the first."
+          },
+          "pause_jitter": {
+            "type": "number",
+            "title": "Pause Jitter",
+            "description": "Each pause is scaled by a random factor within 1 \u00b1 this, so that the rhythm can't be anticipated."
+          },
+          "fullscreen": {
+            "type": "boolean",
+            "title": "Fullscreen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repeat",
+          "pause_dur",
+          "gest_dur",
+          "countdown",
+          "pause_jitter",
+          "fullscreen"
+        ],
+        "title": "GestureCalibrationDefaults"
+      },
+      "GestureCalibrationMeta": {
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/GestureCalibrationDefaults"
+          },
+          "limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "object",
+            "title": "Limits",
+            "description": "What the session accepts, per setting."
+          }
+        },
+        "type": "object",
+        "required": [
+          "defaults",
+          "limits"
+        ],
+        "title": "GestureCalibrationMeta",
+        "description": "The gesture calibration session's settings: defaults and limits."
+      },
       "GestureConfig": {
         "properties": {
           "enabled": {
@@ -1518,6 +1583,18 @@
             ],
             "title": "Direction",
             "description": "Direction of the calibration target's sweep."
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction",
+            "description": "What to do as the calibration target sweeps out (undone as it returns), e.g. \"Smile broadly\"."
           }
         },
         "type": "object",
@@ -1527,7 +1604,8 @@
           "source",
           "trainable",
           "components",
-          "direction"
+          "direction",
+          "instruction"
         ],
         "title": "GestureMeta"
       },
@@ -1843,6 +1921,12 @@
             },
             "type": "array",
             "title": "Dwell Presets"
+          },
+          "tracking_calibration": {
+            "$ref": "#/components/schemas/TrackingCalibrationMeta"
+          },
+          "gesture_calibration": {
+            "$ref": "#/components/schemas/GestureCalibrationMeta"
           }
         },
         "type": "object",
@@ -1850,7 +1934,9 @@
           "gestures",
           "gesture_groups",
           "track_modes",
-          "dwell_presets"
+          "dwell_presets",
+          "tracking_calibration",
+          "gesture_calibration"
         ],
         "title": "Meta"
       },
@@ -2259,6 +2345,24 @@
         ],
         "title": "ProfileUpdate"
       },
+      "Range": {
+        "properties": {
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "Range"
+      },
       "RecordingInfo": {
         "properties": {
           "id": {
@@ -2565,6 +2669,52 @@
           "default"
         ],
         "title": "TrackModeMeta"
+      },
+      "TrackingCalibrationDefaults": {
+        "properties": {
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat",
+            "description": "Rounds of targets."
+          },
+          "dwell_preset": {
+            "type": "string",
+            "title": "Dwell Preset"
+          },
+          "fullscreen": {
+            "type": "boolean",
+            "title": "Fullscreen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repeat",
+          "dwell_preset",
+          "fullscreen"
+        ],
+        "title": "TrackingCalibrationDefaults"
+      },
+      "TrackingCalibrationMeta": {
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/TrackingCalibrationDefaults"
+          },
+          "limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "object",
+            "title": "Limits",
+            "description": "What the session accepts, per setting."
+          }
+        },
+        "type": "object",
+        "required": [
+          "defaults",
+          "limits"
+        ],
+        "title": "TrackingCalibrationMeta",
+        "description": "The tracking calibration session's settings: defaults and limits."
       },
       "TrackingConfig": {
         "properties": {

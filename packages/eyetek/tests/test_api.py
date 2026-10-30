@@ -163,6 +163,18 @@ def test_meta(client):
     presets = {p["id"]: p for p in meta["dwell_presets"]}
     assert presets["default"]["default"] is True
     assert "dwell_time" in presets["very_strict"]["settings"]
+    assert gestures["SMILE"]["instruction"] == "Smile broadly"
+    assert gestures["BLINK_EITHER"]["instruction"] is None
+
+    # Calibration settings: the defaults are within the limits, and the
+    # tracking default's preset exists
+    for kind in ("tracking_calibration", "gesture_calibration"):
+        options = meta[kind]
+        for key, limit in options["limits"].items():
+            assert limit["min"] <= options["defaults"][key] <= limit["max"]
+    default_preset = meta["tracking_calibration"]["defaults"]["dwell_preset"]
+    assert presets[default_preset]["default"] is True
+    assert meta["gesture_calibration"]["defaults"]["repeat"] == 8
 
 
 def test_pipeline(client, engine):

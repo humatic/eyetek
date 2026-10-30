@@ -42,7 +42,13 @@ from ..fov import FovMeasurement
 from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
 from ..messages import TargetEvent
 from ..screen import describe_screen
-from .schemas import get_dwell_preset
+from .schemas import (
+    GESTURE_CALIBRATION_DEFAULTS,
+    GESTURE_CALIBRATION_LIMITS,
+    TRACKING_CALIBRATION_DEFAULTS,
+    TRACKING_CALIBRATION_LIMITS,
+    get_dwell_preset,
+)
 from .video import VideoStream
 from .ws import bus_socket
 
@@ -78,9 +84,6 @@ FOV_PIPELINE = dict(
 # Seconds between the frames looked at for the chessboard (a view counts
 # once the board is found in two in a row, in the same place)
 FOV_INTERVAL = 0.15
-
-REPEAT_LIMITS = dict(tracking=(1, 10), gesture=(1, 50))
-DURATION_LIMITS = (0.1, 60)  # seconds per sweep or pause
 
 
 class InvalidInput(ValueError):
@@ -271,14 +274,25 @@ async def _run_session(websocket, session, protocol):
 
 def _tracking_settings(start):
     settings = start.get("settings") or {}
-    preset = settings.get("dwell_preset", "default")
+    preset = settings.get(
+        "dwell_preset", TRACKING_CALIBRATION_DEFAULTS["dwell_preset"]
+    )
     try:
         dwell_kwargs = get_dwell_preset(preset)
     except KeyError:
         raise InvalidInput(f"Unknown dwell_preset: {preset}")
     return dict(
-        repeat=_whole(settings, "repeat", REPEAT_LIMITS["tracking"], 1),
-        fullscreen=bool(settings.get("fullscreen", True)),
+        repeat=_whole(
+            settings,
+            "repeat",
+            TRACKING_CALIBRATION_LIMITS["repeat"],
+            TRACKING_CALIBRATION_DEFAULTS["repeat"],
+        ),
+        fullscreen=bool(
+            settings.get(
+                "fullscreen", TRACKING_CALIBRATION_DEFAULTS["fullscreen"]
+            )
+        ),
         dwell_preset=preset,
     ), dwell_kwargs
 
@@ -439,17 +453,24 @@ def _gesture_settings(start):
     mode = CALIBRATION_DIRECTIONS[gesture]
     if settings.get("mode", mode) != mode:
         raise InvalidInput(f'"mode" must be "{mode}" for {name}')
+    limits = GESTURE_CALIBRATION_LIMITS
     out = dict(
         mode=mode,
-        repeat=_whole(settings, "repeat", REPEAT_LIMITS["gesture"]),
-        pause_dur=_number(settings, "pause_dur", DURATION_LIMITS),
-        gest_dur=_number(settings, "gest_dur", DURATION_LIMITS),
-        countdown=_number(settings, "countdown", (0, 60), 0),
+        repeat=_whole(settings, "repeat", limits["repeat"]),
+        pause_dur=_number(settings, "pause_dur", limits["pause_dur"]),
+        gest_dur=_number(settings, "gest_dur", limits["gest_dur"]),
+        countdown=_number(settings, "countdown", limits["countdown"], 0),
         gesture_type=name,
-        fullscreen=bool(settings.get("fullscreen", False)),
+        fullscreen=bool(
+            settings.get(
+                "fullscreen", GESTURE_CALIBRATION_DEFAULTS["fullscreen"]
+            )
+        ),
     )
     if "pause_jitter" in settings:
-        out["pause_jitter"] = _number(settings, "pause_jitter", (0, 0.9))
+        out["pause_jitter"] = _number(
+            settings, "pause_jitter", limits["pause_jitter"]
+        )
     if "pauses" in settings:
         pauses = settings["pauses"]
         if not (

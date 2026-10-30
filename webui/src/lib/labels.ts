@@ -6,32 +6,6 @@ export function gestureLabel(name: string) {
   return [words[0][0].toUpperCase() + words[0].slice(1), ...words.slice(1)].join(" ")
 }
 
-// What to do as the calibration target moves out (and undo as it returns)
-const ACTIONS: Record<string, string> = {
-  SHOULDER_UP_LEFT: "Raise your left shoulder",
-  SHOULDER_UP_RIGHT: "Raise your right shoulder",
-  SHOULDER_UP_BOTH: "Raise both shoulders",
-  HEAD_TURN_LEFT: "Turn your head left",
-  HEAD_TURN_RIGHT: "Turn your head right",
-  HEAD_NOD_UP: "Tip your head up",
-  HEAD_NOD_DOWN: "Nod your head down",
-  HEAD_TILT_LEFT: "Tilt your head left",
-  HEAD_TILT_RIGHT: "Tilt your head right",
-  BROWS_UP: "Raise your eyebrows",
-  BROWS_DOWN: "Lower your eyebrows",
-  BLINK_LEFT: "Close your left eye",
-  BLINK_RIGHT: "Close your right eye",
-  BLINK_BOTH: "Close both eyes",
-  PUCKER: "Pucker your lips",
-  SMILE: "Smile broadly",
-  SMIRK_LEFT: "Smirk to the left",
-  SMIRK_RIGHT: "Smirk to the right",
-}
-
-export function gestureAction(name: string) {
-  return ACTIONS[name] ?? gestureLabel(name)
-}
-
 const GROUPS: Record<string, string> = {
   eyes_brows: "Eyes and brows",
   mouth: "Mouth",

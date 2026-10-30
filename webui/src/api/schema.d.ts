@@ -551,6 +551,50 @@ export interface components {
             jobs: components["schemas"]["JobInfo"][];
             ports: components["schemas"]["Ports"];
         };
+        /** GestureCalibrationDefaults */
+        GestureCalibrationDefaults: {
+            /**
+             * Repeat
+             * @description Sweeps per recording.
+             */
+            repeat: number;
+            /**
+             * Pause Dur
+             * @description Seconds of countdown before each sweep, on average.
+             */
+            pause_dur: number;
+            /**
+             * Gest Dur
+             * @description Seconds per sweep, out and back.
+             */
+            gest_dur: number;
+            /**
+             * Countdown
+             * @description Extra seconds before the first.
+             */
+            countdown: number;
+            /**
+             * Pause Jitter
+             * @description Each pause is scaled by a random factor within 1 ± this, so that the rhythm can't be anticipated.
+             */
+            pause_jitter: number;
+            /** Fullscreen */
+            fullscreen: boolean;
+        };
+        /**
+         * GestureCalibrationMeta
+         * @description The gesture calibration session's settings: defaults and limits.
+         */
+        GestureCalibrationMeta: {
+            defaults: components["schemas"]["GestureCalibrationDefaults"];
+            /**
+             * Limits
+             * @description What the session accepts, per setting.
+             */
+            limits: {
+                [key: string]: components["schemas"]["Range"];
+            };
+        };
         /**
          * GestureConfig
          * @description Gesture detection.
@@ -618,6 +662,11 @@ export interface components {
              * @description Direction of the calibration target's sweep.
              */
             direction: ("up" | "down" | "left" | "right") | null;
+            /**
+             * Instruction
+             * @description What to do as the calibration target sweeps out (undone as it returns), e.g. "Smile broadly".
+             */
+            instruction: string | null;
         };
         /**
          * GestureName
@@ -755,6 +804,8 @@ export interface components {
             track_modes: components["schemas"]["TrackModeMeta"][];
             /** Dwell Presets */
             dwell_presets: components["schemas"]["DwellPresetMeta"][];
+            tracking_calibration: components["schemas"]["TrackingCalibrationMeta"];
+            gesture_calibration: components["schemas"]["GestureCalibrationMeta"];
         };
         /** ModelInfo */
         ModelInfo: {
@@ -928,6 +979,13 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** Range */
+        Range: {
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+        };
         /** RecordingInfo */
         RecordingInfo: {
             /** Id */
@@ -1068,6 +1126,32 @@ export interface components {
              * @default false
              */
             default: boolean;
+        };
+        /** TrackingCalibrationDefaults */
+        TrackingCalibrationDefaults: {
+            /**
+             * Repeat
+             * @description Rounds of targets.
+             */
+            repeat: number;
+            /** Dwell Preset */
+            dwell_preset: string;
+            /** Fullscreen */
+            fullscreen: boolean;
+        };
+        /**
+         * TrackingCalibrationMeta
+         * @description The tracking calibration session's settings: defaults and limits.
+         */
+        TrackingCalibrationMeta: {
+            defaults: components["schemas"]["TrackingCalibrationDefaults"];
+            /**
+             * Limits
+             * @description What the session accepts, per setting.
+             */
+            limits: {
+                [key: string]: components["schemas"]["Range"];
+            };
         };
         /**
          * TrackingConfig

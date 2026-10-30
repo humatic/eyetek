@@ -16,7 +16,11 @@ describe("createGestureSweep", () => {
   })
 
   it("records Eyetek's settings, with randomized pauses", () => {
-    const jittery = createGestureSweep("left", { repeat: 3, pauseDur: 2, pauseJitter: 0.2 }, () => 1)
+    const jittery = createGestureSweep(
+      "left",
+      { repeat: 3, pauseDur: 2, gestDur: 1, countdown: 3, pauseJitter: 0.2 },
+      () => 1,
+    )
     expect(jittery.settings).toMatchObject({ mode: "left", repeat: 3, pause_dur: 2, pause_jitter: 0.2 })
     expect(jittery.settings.pauses).toEqual([2.4, 2.4, 2.4])
   })

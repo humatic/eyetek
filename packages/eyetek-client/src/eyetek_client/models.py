@@ -86,6 +86,30 @@ class DwellPresetMeta(BaseModel):
     default: Annotated[bool, Field(title="Default")]
 
 
+class GestureCalibrationDefaults(BaseModel):
+    repeat: Annotated[int, Field(title="Repeat")]
+    """
+    Sweeps per recording.
+    """
+    pause_dur: Annotated[float, Field(title="Pause Dur")]
+    """
+    Seconds of countdown before each sweep, on average.
+    """
+    gest_dur: Annotated[float, Field(title="Gest Dur")]
+    """
+    Seconds per sweep, out and back.
+    """
+    countdown: Annotated[float, Field(title="Countdown")]
+    """
+    Extra seconds before the first.
+    """
+    pause_jitter: Annotated[float, Field(title="Pause Jitter")]
+    """
+    Each pause is scaled by a random factor within 1 ± this, so that the rhythm can't be anticipated.
+    """
+    fullscreen: Annotated[bool, Field(title="Fullscreen")]
+
+
 class GestureGroupMeta(BaseModel):
     name: Annotated[str, Field(title="Name")]
     source: Annotated[Literal["face", "pose"], Field(title="Source")]
@@ -112,6 +136,10 @@ class GestureMeta(BaseModel):
     ]
     """
     Direction of the calibration target's sweep.
+    """
+    instruction: Annotated[str | None, Field(title="Instruction")]
+    """
+    What to do as the calibration target sweeps out (undone as it returns), e.g. "Smile broadly".
     """
 
 
@@ -279,6 +307,11 @@ class ProfileUpdate(BaseModel):
     name: Annotated[str, Field(title="Name")]
 
 
+class Range(BaseModel):
+    min: Annotated[float, Field(title="Min")]
+    max: Annotated[float, Field(title="Max")]
+
+
 class RecordingInfo(BaseModel):
     id: Annotated[str, Field(title="Id")]
     kind: Annotated[Literal["record", "calib", "gesture"], Field(title="Kind")]
@@ -370,6 +403,27 @@ class TrackModeMeta(BaseModel):
     label: Annotated[str, Field(title="Label")]
     weights: Annotated[tuple[float, float, float], Field(title="Weights")]
     default: Annotated[bool, Field(title="Default")]
+
+
+class TrackingCalibrationDefaults(BaseModel):
+    repeat: Annotated[int, Field(title="Repeat")]
+    """
+    Rounds of targets.
+    """
+    dwell_preset: Annotated[str, Field(title="Dwell Preset")]
+    fullscreen: Annotated[bool, Field(title="Fullscreen")]
+
+
+class TrackingCalibrationMeta(BaseModel):
+    """
+    The tracking calibration session's settings: defaults and limits.
+    """
+
+    defaults: TrackingCalibrationDefaults
+    limits: Annotated[dict[str, Range], Field(title="Limits")]
+    """
+    What the session accepts, per setting.
+    """
 
 
 class Weights(RootModel[tuple[float, float, float]]):
@@ -558,6 +612,18 @@ class CameraGestures(BaseModel):
     """
 
 
+class GestureCalibrationMeta(BaseModel):
+    """
+    The gesture calibration session's settings: defaults and limits.
+    """
+
+    defaults: GestureCalibrationDefaults
+    limits: Annotated[dict[str, Range], Field(title="Limits")]
+    """
+    What the session accepts, per setting.
+    """
+
+
 class GestureConfig(BaseModel):
     """
     Gesture detection.
@@ -623,6 +689,8 @@ class Meta(BaseModel):
     dwell_presets: Annotated[
         list[DwellPresetMeta], Field(title="Dwell Presets")
     ]
+    tracking_calibration: TrackingCalibrationMeta
+    gesture_calibration: GestureCalibrationMeta
 
 
 class PipelineConfig(BaseModel):

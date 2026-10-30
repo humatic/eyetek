@@ -10,6 +10,7 @@ __all__ = [
     "COMBINED_GESTURES",
     "RECORDABLE_GESTURES",
     "CALIBRATION_DIRECTIONS",
+    "CALIBRATION_INSTRUCTIONS",
     "as_gesture",
     "get_gesture_group",
     "get_combined_gestures",
@@ -145,6 +146,28 @@ CALIBRATION_DIRECTIONS = {
     Gesture.SMIRK_RIGHT: "right",
 }
 
+# What the user does as the target sweeps out (and undoes as it returns)
+CALIBRATION_INSTRUCTIONS = {
+    Gesture.SHOULDER_UP_LEFT: "Raise your left shoulder",
+    Gesture.SHOULDER_UP_RIGHT: "Raise your right shoulder",
+    Gesture.SHOULDER_UP_BOTH: "Raise both shoulders",
+    Gesture.HEAD_TURN_LEFT: "Turn your head left",
+    Gesture.HEAD_TURN_RIGHT: "Turn your head right",
+    Gesture.HEAD_NOD_UP: "Tip your head up",
+    Gesture.HEAD_NOD_DOWN: "Nod your head down",
+    Gesture.HEAD_TILT_LEFT: "Tilt your head left",
+    Gesture.HEAD_TILT_RIGHT: "Tilt your head right",
+    Gesture.BROWS_UP: "Raise your eyebrows",
+    Gesture.BROWS_DOWN: "Lower your eyebrows",
+    Gesture.BLINK_LEFT: "Close your left eye",
+    Gesture.BLINK_RIGHT: "Close your right eye",
+    Gesture.BLINK_BOTH: "Close both eyes",
+    Gesture.PUCKER: "Pucker your lips",
+    Gesture.SMILE: "Smile broadly",
+    Gesture.SMIRK_LEFT: "Smirk to the left",
+    Gesture.SMIRK_RIGHT: "Smirk to the right",
+}
+
 # Every gesture is either recordable (in exactly one group) or combined
 assert len(_GROUP_BY_GESTURE) == len(RECORDABLE_GESTURES)
 assert set(RECORDABLE_GESTURES) | set(COMBINED_GESTURES) == set(Gesture)
@@ -153,6 +176,7 @@ assert all(
     for components in COMBINED_GESTURES.values()
 )
 assert set(CALIBRATION_DIRECTIONS) == set(RECORDABLE_GESTURES)
+assert set(CALIBRATION_INSTRUCTIONS) == set(RECORDABLE_GESTURES)
 
 
 def as_gesture(x):

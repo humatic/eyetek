@@ -11,12 +11,12 @@ import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { findCamera } from "@/lib/cameras"
-import { gestureAction, gestureLabel } from "@/lib/labels"
+import { gestureLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
 import { useGestureTraining } from "@/state/useGestureTraining"
 import { useSettings } from "@/state/useSettings"
-import { createGestureSweep, SWEEP_DEFAULTS, type Direction } from "@/stimulus/gestureSweep"
+import { createGestureSweep, sweepOptions, type Direction } from "@/stimulus/gestureSweep"
 import { getScreenGeometry } from "@/stimulus/geometry"
 import { SweepStage } from "@/stimulus/SweepStage"
 import { createTargetStream } from "@/stimulus/targetStream"
@@ -39,7 +39,9 @@ export function GestureCalibratePage() {
       ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras)
       : undefined)
 
-  const [repeat, setRepeat] = useState(SWEEP_DEFAULTS.repeat)
+  const defaults = meta?.gesture_calibration.defaults
+  const [chosenRepeat, setRepeat] = useState<number>()
+  const repeat = chosenRepeat ?? defaults?.repeat ?? REPEATS.min
   const [phase, setPhase] = useState<"setup" | "record" | "saving" | "recorded" | "training" | "saved">(
     "setup",
   )
@@ -104,13 +106,14 @@ export function GestureCalibratePage() {
 
   const direction = (gesture?.direction ?? "up") as Direction
   const Arrow = DIRECTION_ICONS[direction]
-  const action = gestureAction(name)
+  const action = gesture?.instruction ?? gestureLabel(name)
 
   const start = () => {
     setCameraReady(false)
     setTracking(true)
     setPhase("record")
-    setSweep(createGestureSweep(direction, { repeat }))
+    if (!defaults) return
+    setSweep(createGestureSweep(direction, { ...sweepOptions(defaults), repeat }))
   }
 
   if (phase === "record" && sweep) {

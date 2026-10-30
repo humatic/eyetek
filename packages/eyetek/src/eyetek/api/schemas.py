@@ -12,6 +12,7 @@ from ..engine import EngineStatus
 from ..jobs import JobInfo
 from ..gestures import (
     CALIBRATION_DIRECTIONS,
+    CALIBRATION_INSTRUCTIONS,
     COMBINED_GESTURES,
     GESTURE_GROUPS,
     Gesture,
@@ -135,6 +136,11 @@ class GestureMeta(ResponseModel):
         default=None,
         description="Direction of the calibration target's sweep.",
     )
+    instruction: str | None = Field(
+        default=None,
+        description="What to do as the calibration target sweeps out "
+        '(undone as it returns), e.g. "Smile broadly".',
+    )
 
 
 class GestureGroupMeta(ResponseModel):
@@ -159,11 +165,82 @@ class DwellPresetMeta(ResponseModel):
     default: bool = False
 
 
+class Range(ResponseModel):
+    min: float
+    max: float
+
+
+class TrackingCalibrationDefaults(ResponseModel):
+    repeat: int = Field(description="Rounds of targets.")
+    dwell_preset: str
+    fullscreen: bool
+
+
+class TrackingCalibrationMeta(ResponseModel):
+    """The tracking calibration session's settings: defaults and limits."""
+
+    defaults: TrackingCalibrationDefaults
+    limits: dict[str, Range] = Field(
+        description="What the session accepts, per setting."
+    )
+
+
+class GestureCalibrationDefaults(ResponseModel):
+    repeat: int = Field(description="Sweeps per recording.")
+    pause_dur: float = Field(
+        description="Seconds of countdown before each sweep, on average."
+    )
+    gest_dur: float = Field(description="Seconds per sweep, out and back.")
+    countdown: float = Field(description="Extra seconds before the first.")
+    pause_jitter: float = Field(
+        description="Each pause is scaled by a random factor within 1 ± "
+        "this, so that the rhythm can't be anticipated."
+    )
+    fullscreen: bool
+
+
+class GestureCalibrationMeta(ResponseModel):
+    """The gesture calibration session's settings: defaults and limits."""
+
+    defaults: GestureCalibrationDefaults
+    limits: dict[str, Range] = Field(
+        description="What the session accepts, per setting."
+    )
+
+
 class Meta(ResponseModel):
     gestures: list[GestureMeta]
     gesture_groups: list[GestureGroupMeta]
     track_modes: list[TrackModeMeta]
     dwell_presets: list[DwellPresetMeta]
+    tracking_calibration: TrackingCalibrationMeta
+    gesture_calibration: GestureCalibrationMeta
+
+
+# What calibration sessions accept, and what clients start from
+TRACKING_CALIBRATION_LIMITS = dict(repeat=(1, 10))
+TRACKING_CALIBRATION_DEFAULTS = dict(
+    repeat=1, dwell_preset="default", fullscreen=True
+)
+GESTURE_CALIBRATION_LIMITS = dict(
+    repeat=(1, 50),
+    pause_dur=(0.1, 60),
+    gest_dur=(0.1, 60),
+    countdown=(0, 60),
+    pause_jitter=(0, 0.9),
+)
+GESTURE_CALIBRATION_DEFAULTS = dict(
+    repeat=8,
+    pause_dur=2.0,
+    gest_dur=1.0,
+    countdown=3.0,
+    pause_jitter=0.2,
+    fullscreen=False,
+)
+
+
+def _ranges(limits):
+    return {k: Range(min=low, max=high) for k, (low, high) in limits.items()}
 
 
 def _slug(label):
@@ -182,6 +259,7 @@ def get_meta():
                 trainable=g not in COMBINED_GESTURES,
                 components=[c.name for c in COMBINED_GESTURES.get(g, ())],
                 direction=CALIBRATION_DIRECTIONS.get(g),
+                instruction=CALIBRATION_INSTRUCTIONS.get(g),
             )
         )
     return Meta(
@@ -212,6 +290,18 @@ def get_meta():
             )
             for i, preset in enumerate(DWELL_PRESETS)
         ],
+        tracking_calibration=TrackingCalibrationMeta(
+            defaults=TrackingCalibrationDefaults(
+                **TRACKING_CALIBRATION_DEFAULTS
+            ),
+            limits=_ranges(TRACKING_CALIBRATION_LIMITS),
+        ),
+        gesture_calibration=GestureCalibrationMeta(
+            defaults=GestureCalibrationDefaults(
+                **GESTURE_CALIBRATION_DEFAULTS
+            ),
+            limits=_ranges(GESTURE_CALIBRATION_LIMITS),
+        ),
     )
 
 

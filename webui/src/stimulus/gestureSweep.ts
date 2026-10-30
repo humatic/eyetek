@@ -1,19 +1,32 @@
 // The gesture calibration animation: a target sweeps from one side of the
 // stage and back, with a countdown pause before each sweep. The user performs
-// the gesture as the target moves out and relaxes as it returns. Matches the
-// Qt demo's GestureRecordingApp, whose settings (below, in Eyetek's naming)
-// go into the recording for training.
+// the gesture as the target moves out and relaxes as it returns. Its settings
+// (in Eyetek's naming) go into the recording for training; the server's
+// defaults for them are in /meta (gesture_calibration).
+
+import type { Schemas } from "@/api/client"
 
 export type Direction = "up" | "down" | "left" | "right"
 
-export const SWEEP_DEFAULTS = {
-  repeat: 8, // sweeps per recording
-  pauseDur: 2, // seconds of countdown before each sweep (on average)
-  gestDur: 1, // seconds per sweep, out and back
-  countdown: 3, // extra seconds before the first pause
+export interface SweepOptions {
+  repeat: number // sweeps per recording
+  pauseDur: number // seconds of countdown before each sweep (on average)
+  gestDur: number // seconds per sweep, out and back
+  countdown: number // extra seconds before the first pause
   // Each pause is scaled by a random factor in [1 - jitter, 1 + jitter], so
   // the user can't anticipate the rhythm
-  pauseJitter: 0.2,
+  pauseJitter: number
+}
+
+// The server's default sweep, from /meta
+export function sweepOptions(defaults: Schemas["GestureCalibrationDefaults"]): SweepOptions {
+  return {
+    repeat: defaults.repeat,
+    pauseDur: defaults.pause_dur,
+    gestDur: defaults.gest_dur,
+    countdown: defaults.countdown,
+    pauseJitter: defaults.pause_jitter,
+  }
 }
 
 export interface SweepFrame {
@@ -40,10 +53,10 @@ function position(direction: Direction, s: number): [number, number] {
 
 export function createGestureSweep(
   direction: Direction,
-  options: Partial<typeof SWEEP_DEFAULTS> = {},
+  options: SweepOptions,
   random: () => number = Math.random,
 ) {
-  const { repeat, pauseDur, gestDur, countdown, pauseJitter } = { ...SWEEP_DEFAULTS, ...options }
+  const { repeat, pauseDur, gestDur, countdown, pauseJitter } = options
   const pauses = Array.from(
     { length: repeat },
     () => pauseDur * (1 - pauseJitter + 2 * pauseJitter * random()),

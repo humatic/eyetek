@@ -19,7 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
 import { findCamera } from "@/lib/cameras"
-import { formatDate, gestureAction, gestureLabel, groupLabel } from "@/lib/labels"
+import { formatDate, gestureLabel, groupLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
 import { useGestureTraining } from "@/state/useGestureTraining"
@@ -258,7 +258,7 @@ function GestureRow({
         </p>
         <p className="text-sm text-muted-foreground">
           {gesture.trainable
-            ? gestureAction(gesture.name)
+            ? (gesture.instruction ?? gestureLabel(gesture.name))
             : `Either of ${gesture.components.map(gestureLabel).join(" or ").toLowerCase()}.`}
         </p>
       </div>
