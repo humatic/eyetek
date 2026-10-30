@@ -179,8 +179,12 @@ The engine (`engine.py`) is the long-lived core of the server:
   back; the engine then registers the new model and makes it active.
 - **Models and settings**: `registry.py` lists calibrations and gesture
   models (a model's ID is its file name; metadata lives next to it in a
-  JSON file), and `settings.py` keeps the user's settings in
-  `settings.json`.
+  JSON file), and `settings.py` keeps the settings: the machine's in
+  `settings.json`, and the active profile's tracking and gesture settings
+  (the Default profile's also in `settings.json`, the others' in
+  `profiles/`). `SettingsStore` merges the two for every read, and splits
+  every write between them, so the rest of the engine sees one
+  `Settings`.
 - **Status**: changes to the pipeline, recordings, sessions and jobs are
   published on the bus as engine events, which the API forwards as
   `status` and `job` events.

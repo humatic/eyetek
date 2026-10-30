@@ -148,6 +148,7 @@ good results.
 | Steady a jittery position | **Tracking → Steadiness** |
 | See what the cameras see, with landmarks | **Monitor** |
 | Record the cameras for research | **Monitor → Recording** |
+| Share the computer between people, each with their own settings | The profile menu in the header, and **System → Profiles** |
 | See what's running | `eyetek status` |
 | Use Eyetek from another computer | `eyetek serve --public` ([read this first](docs/integration.md#security-and-remote-access)) |
 

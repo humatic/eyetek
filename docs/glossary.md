@@ -76,6 +76,10 @@ the screen's top-left corner. The web app calls it the *cursor*, as apps
 often draw it as one; Eyetek itself doesn't move the system's mouse
 pointer.
 
+**Profile**: a named set of tracking and gesture settings, so that
+several people can share one computer. One is active at a time, the
+Default one unless chosen otherwise. See [Profiles](user-guide.md#profiles).
+
 **Report**: whether Eyetek sends events for a trained gesture. Each
 gesture has a **Report** switch on the web app's Gestures page.
 

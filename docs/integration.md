@@ -262,8 +262,10 @@ and its web app is where the user manages them. Apps use them through the
 API, and keep only their own choices.
 
 - [Who keeps what](#who-keeps-what)
+- [Profiles](#profiles)
 - [Settings of your own](#settings-of-your-own)
-- [Example: a setup per user](#example-a-setup-per-user)
+- [Example: a profile per user](#example-a-profile-per-user)
+- [Linking to the web app](#linking-to-the-web-app)
 
 ### Who keeps what
 
@@ -271,8 +273,8 @@ API, and keep only their own choices.
 |---|---|---|
 | Calibrations and gesture models | Eyetek | By ID (`ModelInfo.id`), through the API |
 | Recordings | Eyetek | By the path or ID the API returns |
-| Settings (`settings.json`) | Eyetek, changed in its web app | Read with `settings()`; run with them, or with [overrides](#settings-of-your-own) |
-| Which model, mode or gestures your app wants, per user or otherwise | Your app | Passed as overrides when it starts tracking |
+| Settings: the machine's, and each [profile](#profiles)'s | Eyetek, changed in its web app or over the API | `settings()` and `update_settings()`, which use the active profile |
+| Which profile belongs to which of your users | Your app | By profile ID |
 
 A few rules follow from that:
 
@@ -281,42 +283,76 @@ A few rules follow from that:
   the Eyetek installation, and Eyetek lists, labels and deletes models in
   its own folders only. A copy elsewhere is invisible to Eyetek and its
   web app, and goes out of date as soon as the user calibrates again.
-- **Store only what you mean to change.** Whatever your app doesn't
-  override follows the user's saved settings, so a new calibration or a
-  setting changed in the web app reaches your app too.
+- **Keep per-user settings in profiles.** A profile per user (or per
+  setup) holds their camera, mode, steadiness, calibration and gestures.
+  Your app stores the profile's ID; Eyetek writes the profile, including
+  the changes made in its web app while the profile is active.
 - **Make models where Eyetek keeps them.** Your app can calibrate with
   its own screens ([custom calibration screens](#custom-calibration-screens)):
-  the new model lands in Eyetek's data folder, and with `"activate":
-  false` it doesn't replace the user's active model, so your app can keep
-  its ID as its own choice. A `label` names it in the web app.
+  the new model lands in Eyetek's data folder, and becomes the camera's
+  active model in the active profile (unless `"activate": false`). A
+  `label` names it in the web app.
 - **Expect models to go away.** The user can delete a model in the web
-  app. If an override names a model that no longer exists, Eyetek uses the
-  camera's active model instead (and logs it); `pipeline.model_id` and
+  app. If the settings name a model that no longer exists, Eyetek uses the
+  camera's newest model instead (and logs it); `pipeline.model_id` and
   `pipeline.gesture_model_ids` in the status say what actually runs.
 - **Copy data only on purpose,** for example to export a setup for
   another computer. To move everything, copy the whole data folder,
   including `.instance-id`; otherwise cameras get new UIDs, and models no
   longer find their camera.
 
+### Profiles
+
+A profile is a named set of tracking and gesture settings: the camera, the
+mode, steadiness, each camera's active calibration and gesture model, and
+which gestures to report. The rest of the settings (the screen's size,
+what's known about each camera, extra cameras, and startup) belong to the
+machine, and every profile shares them, as it does calibrations, gesture
+models and recordings.
+
+One profile is active at a time: the Default one, unless the user or an
+app chooses another (in the web app's header, with `eyetek serve --profile
+ID`, or over the API). Everything that reads or changes the settings uses
+the active profile: `settings()` and `update_settings()`, the web app,
+tracking that runs as the settings describe (it restarts with the new
+profile's settings when the profile changes), and calibrations and
+trainings, which make their new model active in the profile that was
+active when they started.
+
+```python
+alex = eyetek.create_profile("Alex")  # with the Default profile's settings
+eyetek.activate_profile(alex.id)
+eyetek.update_settings({"tracking": {"mode": "head"}})  # Alex's
+print(eyetek.status().profile.name)  # Alex
+```
+
+- `create_profile(name, profile_id=None, copy_from=None)` starts with
+  another profile's settings (default: the Default profile's), and doesn't
+  activate the new profile. Its ID comes from the name unless given:
+  lowercase letters and digits, in words joined by hyphens. Names are
+  unique.
+- `rename_profile()` and `delete_profile()` don't apply to the Default
+  profile. Deleting the active profile makes the Default one active.
+- During a calibration session, profiles can't be switched or deleted
+  (`Busy`).
+- Gesture recordings belong to a camera, not a profile: training uses the
+  newest recording of each gesture, whichever profile was active when it
+  was made.
+- On disk, the Default profile's settings are in `settings.json`, with the
+  machine's; each other profile has a file in the `profiles/` folder.
+
 ### Settings of your own
 
-An app with settings of its own, such as a choice of mode or calibration
-per user, can run tracking with them without changing the user's saved
-settings. `start()` takes overrides: a partial settings object, in the
-same shape as `update_settings()` takes, that applies for this run only.
-Whatever it leaves out follows the saved settings, so changes made in
-Eyetek's web app still apply.
+Overrides are for choices that belong to one run rather than to a person:
+for example, an app that only uses gestures can turn them on for its run,
+whatever the profile says. `start()` takes overrides, a partial settings
+object in the same shape as `update_settings()` takes, which apply for
+this run only, on top of the active profile's settings. Nothing is saved.
 
 ```python
 eyetek.start(
-    overrides={
-        "tracking": {
-            "mode": "head",
-            "calibrations": {camera_uid: "model_1790000000_0123.pt"},
-        },
-        "gestures": {"enabled": True, "gestures": ["SMILE", "BLINK_LEFT"]},
-    },
-    client="Keyboard (Alex)",  # shown in the status and the web app
+    overrides={"gestures": {"enabled": True}},
+    client="Keyboard",  # shown in the status and the web app
 )
 ```
 
@@ -324,49 +360,61 @@ eyetek.start(
   `calibrations` and `models` maps, `None` drops the saved choice for a
   camera, so that it uses its newest model.
 - They last while tracking runs. Calling `start()` again without them
-  keeps them (the web app does that when the user changes a setting);
-  `start(overrides=None, client=None)` goes back to the saved settings.
-  `stop()` and `apply()` clear them, and a calibration session restores
-  them afterwards.
+  keeps them (the web app does that when the user changes a setting), and
+  so does switching profiles; `start(overrides=None, client=None)` goes
+  back to the settings alone. `stop()` and `apply()` clear them, and a
+  calibration session restores them afterwards.
 - The status's `pipeline.overrides` and `pipeline.client` say what runs.
   The web app shows a notice naming the client, marks the settings it
   overrides, and offers the user to switch back to their own.
 
-### Example: a setup per user
+### Example: a profile per user
 
-An app that serves several users keeps each one's choices in its own
-storage, in the shape overrides take, and starts tracking with them:
+An app that serves several users gives each one a profile, and only
+remembers which profile is whose. Here the app derives the profile's ID
+from its own user ID, and makes the profile on first use:
 
 ```python
-import json
-from pathlib import Path
+from eyetek_client import Eyetek, NotFound
 
-from eyetek_client import Eyetek
 
-SETUPS = Path("setups.json")  # your app's file, not Eyetek's
+def track_for(eyetek, user_id, name):
+    """Track with the user's profile, making it the first time."""
+    profile_id = f"keyboard-{user_id}"
+    try:
+        eyetek.activate_profile(profile_id)
+    except NotFound:
+        eyetek.create_profile(f"{name} (Keyboard)", profile_id)
+        eyetek.activate_profile(profile_id)
+    eyetek.start(client=f"Keyboard ({name})")
+    return eyetek.wait_until_running()
+
 
 with Eyetek() as eyetek:
-    setups = json.loads(SETUPS.read_text()) if SETUPS.exists() else {}
-
-    # Setting up Alex: head only, with the newest calibration of this
-    # camera. Everything else follows Eyetek's saved settings.
-    camera = eyetek.cameras()[0]
-    tracking = {"mode": "head"}
-    calibrations = eyetek.models("tracking", camera.camera_uid)  # oldest first
-    if calibrations:
-        tracking["calibrations"] = {camera.camera_uid: calibrations[-1].id}
-    setups["alex"] = {"tracking": tracking}
-    SETUPS.write_text(json.dumps(setups, indent=2))
-
-    # Later: track for Alex
-    eyetek.start(overrides=setups["alex"], client="Keyboard (Alex)")
-    pipeline = eyetek.wait_until_running()
+    pipeline = track_for(eyetek, "alex", "Alex")
     print("Calibration in use:", pipeline.model_id)
 ```
 
-When Alex is done, `eyetek.stop()` stops tracking, or
-`eyetek.start(overrides=None, client=None)` hands it back to the saved
-settings.
+While Alex's profile is active, the user (or a helper) can adjust it in
+Eyetek's web app; the header shows the profile, and every change goes to
+it. When Alex is done, `eyetek.stop()` stops tracking.
+
+### Linking to the web app
+
+An app with a user interface of its own can link to Eyetek's web app, for
+example for settings it doesn't show itself. Activate the right profile
+first, then open the web app in a new browser tab:
+
+- **Host**: the address of the computer Eyetek runs on, as the browser
+  reaches it. A page of your app served from that computer can take it
+  from its own address (e.g. `location.hostname` in JavaScript), with
+  Eyetek's port (8080 unless `eyetek serve --port` says otherwise).
+- **Remote browsers**: a browser on another device can only reach Eyetek
+  if it runs with `--public`, which requires a token. Add it to the link
+  once (`http://192.168.1.20:8080/tracking?token=...`); the browser then
+  remembers it.
+- **Pages**: `/` (overview), `/tracking`, `/gestures`, `/monitor`,
+  `/system`.
 
 
 ## Python client reference
@@ -386,12 +434,16 @@ context manager, or call `close()`. Return types are models from
 | `meta()` | `Meta` | Gestures, tracking modes and calibration options |
 | `cameras()` | `list[CameraModel]` | Connected cameras |
 | `pipeline()` | `PipelineStatus` | What tracking runs |
-| `start(overrides=..., client=...)` | `EngineStatus` | Starts tracking with the saved settings, or applies changed ones; optionally with [settings of your own](#settings-of-your-own) for this run |
+| `start(overrides=..., client=...)` | `EngineStatus` | Starts tracking with the settings, or applies changed ones; optionally with [settings of your own](#settings-of-your-own) for this run |
 | `apply(config)` | `EngineStatus` | Runs the pipeline `config` describes (a dict or `PipelineConfig`) |
 | `stop()` | `EngineStatus` | Stops tracking |
 | `wait_until_running(timeout=60, interval=0.25)` | `PipelineStatus` | Waits until the camera delivers frames; raises on error or timeout |
-| `settings()` | `Settings` | The saved settings |
-| `update_settings(patch)` | `Settings` | Merges a partial settings dict |
+| `settings()` | `Settings` | The settings: the machine's, with the active profile's |
+| `update_settings(patch)` | `Settings` | Merges a partial settings dict; tracking and gesture settings go to the active profile |
+| `profiles()` | `list[ProfileInfo]` | Every [profile](#profiles), the Default one first |
+| `create_profile(name, profile_id=None, copy_from=None)` | `ProfileInfo` | Adds a profile, with another's settings (default: the Default profile's) |
+| `rename_profile(profile_id, name)`, `delete_profile(profile_id)` | `ProfileInfo`, `None` | Renames or deletes a profile |
+| `activate_profile(profile_id)` | `EngineStatus` | Uses a profile's settings from now on |
 | `models(kind, camera_uid=None)` | `list[ModelInfo]` | Calibrations (`"tracking"`) or gesture models (`"gesture"`) |
 | `model(kind, model_id)` | `ModelInfo` | One model |
 | `active_model(kind, camera_uid)` | `ModelInfo` or `None` | The model a camera uses |
@@ -522,7 +574,8 @@ needs internet access), and its OpenAPI schema is committed as
 | `GET /health`, `/info`, `/status`, `/meta` | Liveness; version and machine; current state; gestures, tracking modes and calibration options |
 | `GET /cameras` | Connected cameras |
 | `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings (and optional overrides), or stop it |
-| `GET`, `PATCH /settings` | The saved settings (a partial object merges into them) |
+| `GET`, `PATCH /settings` | The settings, the machine's and the active profile's (a partial object merges into them) |
+| `GET`, `POST /profiles`; `GET`, `PATCH`, `DELETE /profiles/{id}`; `POST /profiles/{id}/activate` | Profiles: list, add, rename, delete, and choose the active one |
 | `GET /models/{kind}`, `/models/{kind}/active/{camera_uid}`; `PATCH`, `DELETE /models/{kind}/{id}` | Tracking calibrations and gesture models |
 | `GET /gestures/{camera_uid}`; `POST /gestures/{camera_uid}/train` | A camera's gesture recordings and model; train it |
 | `GET /jobs`; `GET`, `DELETE /jobs/{id}` | Training jobs; cancel one |
@@ -582,10 +635,13 @@ The web app calibrates over two WebSocket sessions, which other apps can
 drive with screens of their own: `/api/v1/sessions/tracking-calibration`
 and `/api/v1/sessions/gesture-calibration`. The client draws the targets
 and streams their positions; the server records, trains, and activates the
-new model. The `start` message can ask for the new model to be left
-inactive (`"activate": false`), for an app that keeps its own choice of
-model, and give it a `label`. A third session, `/api/v1/sessions/camera-fov`, measures a
-camera's angles of view from a chessboard held up to it. Their message
+new model in the active profile. The `start` message can ask for the new
+model to be left inactive (`"activate": false`), and give it a `label`.
+`/meta` has what such screens need: each gesture's sweep `direction` and
+`instruction` (e.g. "Smile broadly"), and the sessions' default settings
+and the ranges they accept (`tracking_calibration`,
+`gesture_calibration`). A third session, `/api/v1/sessions/camera-fov`,
+measures a camera's angles of view from a chessboard held up to it. Their message
 protocols are documented in
 [`api/sessions.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/sessions.py), and
 the web app's [`sessions.ts`](https://github.com/humatic/eyetek/blob/main/webui/src/api/sessions.ts) is a complete

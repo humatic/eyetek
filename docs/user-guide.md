@@ -15,6 +15,7 @@ apps that use it.
 - [Tips for good results](#tips-for-good-results)
 - [Start Eyetek at login](#start-eyetek-at-login)
 - [Set it up for someone else](#set-it-up-for-someone-else)
+- [Profiles](#profiles)
 - [Your data](#your-data)
 - [Accessibility](#accessibility)
 - [The demo app](#the-demo-app)
@@ -352,6 +353,27 @@ user can see. Settings, training and testing work from any device.
 
 Only use `--public` on a network you trust, such as your home network:
 see [Security and remote access](integration.md#security-and-remote-access).
+
+
+## Profiles
+
+Profiles let several people share one computer, each with their own
+tracking and gesture settings: the camera, mode, steadiness, active
+calibration, and gestures. The header shows the active profile; choose
+another there. Everything you change applies to the active profile.
+
+Some settings belong to the computer, and every profile shares them: the
+screen size, the cameras' details, extra cameras on the Monitor page, and
+startup. Once there's more than one profile, these are marked **All
+profiles**. Calibrations, gesture recordings and gesture models are shared
+too: each profile chooses which calibration and gesture model it uses.
+Gesture recordings belong to the camera, so training uses the newest
+recording of each gesture, whoever made it.
+
+**System → Profiles** adds, renames and deletes profiles. A new profile
+starts with the active profile's settings. The Default profile is active
+when Eyetek starts, unless it's started with `eyetek serve --profile ID`.
+Apps built on Eyetek can choose the profile too.
 
 
 ## Your data

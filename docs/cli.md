@@ -30,7 +30,8 @@ Eyetek 0.7.0 is running: http://127.0.0.1:8080/
 | Option | |
 |---|---|
 | `--open` | Open the web app in a browser |
-| `--start` | Start tracking right away, with the saved settings |
+| `--profile ID` | Use this profile's settings (default: the Default profile) |
+| `--start` | Start tracking right away, with the settings |
 | `--port PORT` | HTTP port (default: 8080) |
 | `--public` | Listen on all network interfaces, not just this computer; requires a token (generated unless given) |
 | `--token TOKEN` | Access token the API requires (default: `$EYETEK_TOKEN`) |

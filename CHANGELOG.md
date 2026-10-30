@@ -22,8 +22,27 @@ what's planned.
   to set its angles of view and whether it's built into the screen. The
   angles can be measured with a chessboard shown on a phone or printed
   (`/chessboard`), over the new `/api/v1/sessions/camera-fov` session.
+- Profiles: several people's tracking and gesture settings on one
+  computer, while the screen, the cameras' details, extra cameras and
+  startup stay the computer's. The Default profile is active unless
+  another is chosen: in the web app's header, with `eyetek serve
+  --profile ID`, or over the API (`/api/v1/profiles`, and the Python
+  client's `profiles()`, `create_profile()`, `rename_profile()`,
+  `delete_profile()` and `activate_profile()`). The status reports the
+  active profile. Settings changes, and the new models of calibrations
+  and trainings, go to the active profile; tracking that follows the
+  settings restarts with a profile's when it becomes active. The System
+  page manages profiles, and settings every profile shares are marked
+  **All profiles**.
+- `/api/v1/meta` gives each gesture's calibration `instruction`, and the
+  calibration sessions' default settings and accepted ranges
+  (`tracking_calibration`, `gesture_calibration`), for apps with
+  calibration screens of their own.
 
 ### Changed
+
+- The connection status in the web app's header is only a green dot while
+  connected; it says "Connecting…" otherwise.
 
 - MediaPipe 1.0 or newer is needed. It's the first since 0.10.18 with
   builds for Linux on ARM64, so a Raspberry Pi 5 no longer needs Python

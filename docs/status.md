@@ -41,6 +41,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | HTTP API, and events over WebSocket and ZeroMQ | Works; may change before 1.0 (see [Stability](#stability)) |
 | Python client | Works; may change before 1.0 |
 | Watching the cameras live, with face and body landmarks (Monitor page) | Works |
+| Profiles: several people's settings on one computer | Works. Gesture recordings belong to the camera, not the profile |
 | Recording video, landmarks, positions and external data | Works |
 | Remote access (`eyetek serve --public`) | Works. The access token doesn't cover ZeroMQ |
 | Several cameras at once | Experimental: extra cameras can stream for watching and recording, and a separate gesture camera can be chosen. Largely untested with real webcams |
