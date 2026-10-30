@@ -1,8 +1,9 @@
 # Raspberry Pi 5
 
-Eyetek runs on a Raspberry Pi 5, on the CPU, with MediaPipe 1.x. This
-guide follows the setup Eyetek has been run with. It isn't tested
-automatically, so details may need adjusting for your Pi.
+Eyetek runs on a Raspberry Pi 5, on the CPU, with MediaPipe 1.x, and its
+test suite passes there. This guide follows the setup Eyetek has been run
+with. The Pi isn't part of the automatic tests, so details may need
+adjusting for your Pi.
 
 - [What to expect](#what-to-expect)
 - [Check Python](#check-python)

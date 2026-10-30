@@ -17,7 +17,7 @@ lists what each release changed.
 | Platform | Status | GPU acceleration | Notes |
 |---|---|---|---|
 | Linux, x86-64 | Tested | NVIDIA (CUDA) | Where Eyetek is developed |
-| Linux, ARM64 (Raspberry Pi 5) | Works | None | Used with a webcam, on the CPU, with MediaPipe 1.x. See [Raspberry Pi 5](raspberry-pi.md) |
+| Linux, ARM64 (Raspberry Pi 5) | Tested | None | On the CPU, with MediaPipe 1.x. See [Raspberry Pi 5](raspberry-pi.md) |
 | macOS, Apple Silicon | Tests pass | Not yet | Apple's GPU (`EYETEK_DEVICE=mps`) isn't validated |
 | macOS, Intel | Not supported | | PyTorch no longer publishes builds for Intel Macs |
 | Windows, x64 | Tests pass | NVIDIA (CUDA), untested | |
@@ -26,8 +26,6 @@ lists what each release changed.
 "Tested" means Eyetek is developed and used there, and its test suite
 passes. "Tests pass" means its test suite passes there, on GitHub's
 machines, but nobody has used Eyetek there with a real webcam yet.
-"Works" means Eyetek has been used there with a real webcam, but its
-test suite isn't run there regularly.
 
 <!-- Add a row's details, or change its status, as platforms are tested. -->
 
