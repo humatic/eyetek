@@ -192,8 +192,34 @@ class Eyetek:
         return self._send(Requests.settings())
 
     def update_settings(self, patch):
-        """Merge a partial settings dict (None removes a model id entry)."""
+        """
+        Merge a partial settings dict (None removes a model id entry).
+        Tracking and gesture settings go to the active profile.
+        """
         return self._send(Requests.update_settings(patch))
+
+    # --- Profiles -----------------------------------------------------------
+
+    def profiles(self):
+        """Every profile, the Default one first."""
+        return self._send(Requests.profiles())
+
+    def create_profile(self, name, profile_id=None, copy_from=None):
+        """
+        Add a profile, starting with the settings of `copy_from` (default:
+        the Default profile). Its id comes from its name unless given.
+        """
+        return self._send(Requests.create_profile(name, profile_id, copy_from))
+
+    def rename_profile(self, profile_id, name):
+        return self._send(Requests.rename_profile(profile_id, name))
+
+    def delete_profile(self, profile_id):
+        return self._send(Requests.delete_profile(profile_id))
+
+    def activate_profile(self, profile_id):
+        """Use a profile's settings from now on."""
+        return self._send(Requests.activate_profile(profile_id))
 
     # --- Streams ------------------------------------------------------------
 

@@ -20,6 +20,7 @@ from eyetek.engine import EngineBusy, EngineError
 from eyetek.event_proxy import ENGINE_EVENT, subscribe_events
 from eyetek.events import bus_to_event
 from eyetek.pipeline import PipelineError
+from eyetek.settings import ProfileNotFound
 
 
 def wait_for(predicate, timeout=60, interval=0.1):
@@ -212,6 +213,58 @@ def test_invalid_overrides_change_nothing(make_engine, video_camera):
     assert pipeline.state == "stopped" and pipeline.overrides is None
 
 
+def test_profiles_switch_what_runs(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    engine.settings.update(dict(tracking=dict(mode="eyes")))
+    engine.create_profile("Alex")
+    status = engine.activate_profile("alex")
+    assert (status.profile.id, status.profile.name) == ("alex", "Alex")
+    engine.settings.update(dict(tracking=dict(mode="head")))
+
+    # Tracking that runs as the settings describe follows the profile
+    pipeline = engine.start_pipeline().pipeline
+    assert pipeline.config.tracking.mode == "head"
+    status = engine.activate_profile("default")
+    assert status.profile.id == "default"
+    assert status.pipeline.config.tracking.mode == "eyes"
+    assert status.pipeline.state in ("starting", "running")
+
+    # A described pipeline keeps its own options
+    engine.apply(PipelineConfig(tracking=dict(mode="head_eyes")))
+    pipeline = engine.activate_profile("alex").pipeline
+    assert pipeline.config.tracking.mode == "head_eyes"
+
+    # Not during a session
+    claim = engine.claim("a calibration")
+    with pytest.raises(EngineBusy):
+        engine.activate_profile("default")
+    with pytest.raises(EngineBusy):
+        engine.delete_profile("alex")
+    engine.release(claim)
+
+    # Deleting the active profile activates the Default one
+    engine.start_pipeline()
+    engine.delete_profile("alex")
+    status = engine.status()
+    assert status.profile.id == "default"
+    assert status.pipeline.config.tracking.mode == "eyes"
+    with pytest.raises(ProfileNotFound):
+        engine.activate_profile("alex")
+    engine.stop_pipeline()
+
+
+def test_profile_switch_reports_what_cant_run(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    engine.create_profile("Elsewhere")
+    engine.activate_profile("elsewhere")
+    engine.settings.update(dict(tracking=dict(camera="Not connected")))
+    engine.activate_profile("default")
+    engine.start_pipeline()
+    pipeline = engine.activate_profile("elsewhere").pipeline
+    assert pipeline.state == "error"
+    assert "Not connected" in pipeline.error
+
+
 def test_status_events_reach_the_bus(make_engine, video_camera):
     engine = make_engine([video_camera])
     with ZmqManager() as zmq_mgr:
@@ -293,6 +346,31 @@ def test_training_can_leave_the_active_model_alone(
     settings = engine.settings.get()
     assert settings.tracking.calibrations == {}
     assert settings.gestures.models == {}
+
+
+def slow_finetune(progress, data_path, out_dir, camera_uid, dwell_time):
+    time.sleep(3)
+    return fake_finetune(progress, data_path, out_dir, camera_uid, dwell_time)
+
+
+def test_training_activates_in_its_own_profile(
+    make_engine, video_camera, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(engine_module, "finetune_tracking", slow_finetune)
+    engine = make_engine([video_camera])
+    uid = video_camera.camera_uid
+    engine.create_profile("Alex")
+    engine.activate_profile("alex")
+    job = engine.finetune(str(tmp_path / "record_1"), uid, 2.5)
+    assert job.params["profile"] == "alex"
+    engine.activate_profile("default")  # while it trains
+    job = engine.jobs.wait(job.id, timeout=60)
+    assert job.state == "succeeded", job.error
+    assert engine.settings.get().tracking.calibrations == {}
+    engine.activate_profile("alex")
+    assert engine.settings.get().tracking.calibrations == {
+        uid: job.result["id"]
+    }
 
 
 def slow_train_gestures(progress, **kwargs):

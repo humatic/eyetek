@@ -6,9 +6,12 @@ from pydantic import ValidationError
 
 from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
 from eyetek.settings import (
+    ProfileError,
+    ProfileNotFound,
     Settings,
     SettingsStore,
     apply_overrides,
+    profile_id_from_name,
     system_info,
 )
 
@@ -212,3 +215,151 @@ def test_system_info_marks_unknowns():
     assert info["screen"] == dict(size_mm=None, source=None)
     assert info["cameras"]["cam1"]["fov"]["degrees"] == [54.4, 41.9]
     assert info["cameras"]["cam2"] == dict(fov=None, built_in=None)
+
+
+# --- Profiles ---------------------------------------------------------------
+
+
+def read_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def test_profiles_keep_their_own_settings(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.update(dict(tracking=dict(mode="head", camera="Cam")))
+    assert store.active_profile().id == "default"
+
+    # A new profile starts with the Default profile's settings
+    alex = store.create_profile("Alex")
+    assert (alex.id, alex.name, alex.active) == ("alex", "Alex", False)
+    store.activate("alex")
+    assert store.get().tracking.mode == "head"
+
+    # Its tracking and gesture settings are its own; the rest is shared
+    screen = dict(size_mm=[527, 296], source="manual")
+    store.update(
+        dict(
+            tracking=dict(mode="eyes", calibrations=dict(cam1="model_2.pt")),
+            gestures=dict(enabled=True),
+            screen=screen,
+            autostart=True,
+        )
+    )
+    settings = store.get()
+    assert settings.tracking.mode == "eyes" and settings.gestures.enabled
+    store.activate("default")
+    settings = store.get()
+    assert settings.tracking.mode == "head"
+    assert settings.tracking.calibrations == {}
+    assert not settings.gestures.enabled
+    assert settings.screen.size_mm == (527, 296) and settings.autostart
+
+    # On disk: the profile's file holds only its own settings
+    data = read_json(tmp_path / "profiles" / "alex.json")
+    assert data["name"] == "Alex" and data["tracking"]["mode"] == "eyes"
+    assert set(data) == {"version", "name", "tracking", "gestures"}
+    assert read_json(tmp_path / "settings.json")["tracking"]["mode"] == "head"
+
+    # Profiles are there after a restart, with the Default one active
+    store = SettingsStore(tmp_path / "settings.json")
+    assert [p.id for p in store.profiles()] == ["default", "alex"]
+    assert store.get().tracking.mode == "head"
+    store.activate("alex")
+    assert store.get().tracking.calibrations == {"cam1": "model_2.pt"}
+    assert store.get().screen.size_mm == (527, 296)
+
+
+def test_updates_can_go_to_another_profile(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.create_profile("Alex")
+    settings = store.set_active_calibration("cam1", "model_3.pt", "alex")
+    assert settings.tracking.calibrations == {}  # the active profile's
+    store.activate("alex")
+    assert store.get().tracking.calibrations == {"cam1": "model_3.pt"}
+    with pytest.raises(ProfileNotFound):
+        store.set_active_calibration("cam1", "model_3.pt", "nobody")
+
+
+def test_set_replaces_the_active_profiles_settings(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.create_profile("Alex")
+    store.activate("alex")
+    settings = store.get()
+    settings.tracking.mode = "eyes"
+    settings.extra_cameras = ["Side cam"]
+    store.set(settings)
+    store.activate("default")
+    assert store.get().tracking.mode != "eyes"
+    assert store.get().extra_cameras == ["Side cam"]
+
+
+def test_profile_names_and_ids(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    assert store.create_profile("  Zoë B.  ").id == "zoe-b"
+    assert store.create_profile("Zoe-B").id == "zoe-b-2"
+    assert store.create_profile("Lab", profile_id="lab-1").id == "lab-1"
+    assert store.create_profile("!!!").id == "profile"
+    assert profile_id_from_name("Default") == "default-2"
+    for name in ("", "   ", "zoë b.", "DEFAULT", "x" * 101):
+        with pytest.raises(ProfileError):
+            store.create_profile(name)
+    for profile_id in ("default", "lab-1", "Bad", "a--b", "-a", "a" * 65):
+        with pytest.raises(ProfileError):
+            store.create_profile("New", profile_id=profile_id)
+    with pytest.raises(ProfileNotFound):
+        store.create_profile("New", copy_from="nobody")
+
+    assert store.rename_profile("lab-1", "Lab 2").name == "Lab 2"
+    assert store.profile("lab-1").name == "Lab 2"
+    with pytest.raises(ProfileError):
+        store.rename_profile("lab-1", "zoë b.")  # taken
+    with pytest.raises(ProfileError):
+        store.rename_profile("default", "Mine")
+    with pytest.raises(ProfileNotFound):
+        store.rename_profile("nobody", "Mine")
+    names = [p.name for p in store.profiles()]
+    assert names == ["Default", "!!!", "Lab 2", "Zoe-B", "Zoë B."]
+
+
+def test_new_profiles_copy_another(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.create_profile("Alex")
+    store.activate("alex")
+    store.update(dict(tracking=dict(mode="eyes")))
+    store.create_profile("Sam", copy_from="alex")
+    store.create_profile("Kim")  # from the Default profile
+    store.activate("sam")
+    assert store.get().tracking.mode == "eyes"
+    store.activate("kim")
+    assert store.get().tracking.mode == "head_eyes"
+
+
+def test_deleting_the_active_profile_activates_default(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    store.create_profile("Alex")
+    store.activate("alex")
+    store.delete_profile("alex")
+    assert store.active_profile().id == "default"
+    assert not (tmp_path / "profiles" / "alex.json").exists()
+    assert [p.id for p in store.profiles()] == ["default"]
+    with pytest.raises(ProfileError):
+        store.delete_profile("default")
+    for call in (store.delete_profile, store.activate, store.profile):
+        with pytest.raises(ProfileNotFound):
+            call("alex")
+
+
+def test_invalid_profile_files_are_set_aside(tmp_path):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "broken.json").write_text("{not json")
+    (profiles / "odd.json").write_text(json.dumps(dict(name="Odd", x=1)))
+    (profiles / "ok.json").write_text(json.dumps(dict(name="OK")))
+    (profiles / "Not An Id.json").write_text("{}")  # ignored
+    store = SettingsStore(tmp_path / "settings.json")
+    assert [p.id for p in store.profiles()] == ["default", "ok"]
+    names = {p.name.split(".invalid-")[0] for p in profiles.iterdir()}
+    assert names == {"Not An Id.json", "broken.json", "odd.json", "ok.json"}
+    assert not (profiles / "broken.json").exists()  # set aside
+    assert not (profiles / "odd.json").exists()

@@ -65,8 +65,25 @@ class FakeEngine:
 
     def status(self):
         return EngineStatus(
-            version="test", time_ms=1, public=False, pipeline=PipelineStatus()
+            version="test",
+            time_ms=1,
+            public=False,
+            pipeline=PipelineStatus(),
+            profile=self.settings.active_profile(),
         )
+
+    def create_profile(self, name, profile_id=None, copy_from=None):
+        return self.settings.create_profile(name, profile_id, copy_from)
+
+    def rename_profile(self, profile_id, name):
+        return self.settings.rename_profile(profile_id, name)
+
+    def delete_profile(self, profile_id):
+        self.settings.delete_profile(profile_id)
+
+    def activate_profile(self, profile_id):
+        self.settings.activate(profile_id)
+        return self.status()
 
     def list_cameras(self):
         return [CAMERA]
@@ -236,6 +253,46 @@ def test_settings(client):
     assert r.status_code == 422
     r = client.patch("/api/v1/settings", json=dict(nope=1))
     assert r.status_code == 422
+
+
+def test_profiles(client):
+    url = "/api/v1/profiles"
+    assert client.get(url).json() == [
+        dict(id="default", name="Default", active=True)
+    ]
+    r = client.post(url, json=dict(name="Alex"))
+    assert r.status_code == 200
+    assert r.json() == dict(id="alex", name="Alex", active=False)
+    r = client.post(url, json=dict(name="alex"))
+    assert r.status_code == 400 and "already" in r.json()["detail"]
+    r = client.post(url, json=dict(name="Sam", id="Not valid"))
+    assert r.status_code == 400
+    r = client.post(url, json=dict(name="Sam", copy_from="nobody"))
+    assert r.status_code == 404
+    assert client.post(url, json=dict(nmae="Sam")).status_code == 422
+
+    r = client.patch(f"{url}/alex", json=dict(name="Alex B."))
+    assert r.json()["name"] == "Alex B."
+    assert client.get(f"{url}/alex").json()["name"] == "Alex B."
+    assert client.get(f"{url}/nobody").status_code == 404
+    r = client.patch(f"{url}/default", json=dict(name="Mine"))
+    assert r.status_code == 400
+
+    # Settings changes go to the active profile
+    r = client.post(f"{url}/alex/activate")
+    assert r.status_code == 200 and r.json()["profile"]["id"] == "alex"
+    assert client.get("/api/v1/status").json()["profile"]["id"] == "alex"
+    client.patch("/api/v1/settings", json=dict(tracking=dict(mode="eyes")))
+    client.post(f"{url}/default/activate")
+    assert client.get("/api/v1/settings").json()["tracking"]["mode"] == (
+        "head_eyes"
+    )
+    assert client.post(f"{url}/nobody/activate").status_code == 404
+
+    assert client.delete(f"{url}/alex").status_code == 204
+    assert client.delete(f"{url}/alex").status_code == 404
+    assert client.delete(f"{url}/default").status_code == 400
+    assert [p["id"] for p in client.get(url).json()] == ["default"]
 
 
 def test_openapi_includes_event_schemas(client):

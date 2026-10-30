@@ -99,6 +99,24 @@ class ModelUpdate(StrictModel):
     label: str | None = None
 
 
+class CreateProfile(StrictModel):
+    name: str = Field(description="Shown in the web app; unique.")
+    id: str | None = Field(
+        default=None,
+        description="Lowercase letters and digits, in words joined by "
+        "hyphens. Default: made from the name.",
+    )
+    copy_from: str | None = Field(
+        default=None,
+        description="The profile whose settings the new one starts with. "
+        "Default: the Default profile.",
+    )
+
+
+class ProfileUpdate(StrictModel):
+    name: str
+
+
 # --- Metadata --------------------------------------------------------------
 
 

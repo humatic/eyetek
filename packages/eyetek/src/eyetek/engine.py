@@ -48,7 +48,13 @@ from .recorder import OutputRecorder
 from .registry import ModelInfo, ModelRegistry
 from .relay import PublicEventRelay
 from .server import ServerInstance
-from .settings import SettingsStore, apply_overrides, system_info
+from .settings import (
+    ProfileInfo,
+    ProfileNotFound,
+    SettingsStore,
+    apply_overrides,
+    system_info,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -176,6 +182,9 @@ class EngineStatus(ResponseModel):
     time_ms: int
     public: bool
     pipeline: PipelineStatus
+    profile: ProfileInfo = Field(
+        description="The active profile, whose settings are in use."
+    )
     recording: RecordingInfo | None = None
     session: SessionInfo | None = None
     jobs: list[JobInfo] = Field(
@@ -195,6 +204,7 @@ class Claim:
         self.previous_config = None
         self.previous_overrides = None
         self.previous_client = None
+        self.previous_from_settings = False
 
 
 def _collect_semaphores():
@@ -248,6 +258,9 @@ class Engine(MultiprocMixin):
         # The running pipeline's settings overrides, and who started it
         self._overrides = None
         self._client = None
+        # Whether it runs as the settings describe (start_pipeline), so that
+        # it follows them when they change, e.g. to another profile's
+        self._from_settings = False
 
         self._recording = None
         self._claim = None
@@ -331,6 +344,7 @@ class Engine(MultiprocMixin):
             time_ms=get_now_ms(),
             public=self._public,
             pipeline=pipeline,
+            profile=self.settings.active_profile(),
             recording=recording.info.model_copy() if recording else None,
             session=(
                 SessionInfo(owner=claim.owner, since_ms=claim.since_ms)
@@ -371,6 +385,7 @@ class Engine(MultiprocMixin):
                 claim.previous_config = self._pipeline.config
                 claim.previous_overrides = self._overrides
                 claim.previous_client = self._client
+                claim.previous_from_settings = self._from_settings
             self._claim = claim
             logger.info("Engine claimed by %s", owner)
         self._emit_status()
@@ -395,6 +410,7 @@ class Engine(MultiprocMixin):
                     else:
                         self._overrides = overrides
                         self._client = claim.previous_client
+                        self._from_settings = claim.previous_from_settings
                 else:
                     self._stop_pipeline()
         self._emit_status()
@@ -414,6 +430,7 @@ class Engine(MultiprocMixin):
             self._check_claim(claim)
             self._apply(config, self.settings.get())
             self._overrides = self._client = None
+            self._from_settings = False
         self._emit_status()
         return self.status()
 
@@ -436,6 +453,7 @@ class Engine(MultiprocMixin):
             settings = apply_overrides(self.settings.get(), overrides)
             self._apply(settings.pipeline_config(), settings)
             self._overrides, self._client = overrides, client
+            self._from_settings = True
         self._emit_status()
         return self.status()
 
@@ -450,6 +468,23 @@ class Engine(MultiprocMixin):
         self._stop_instance()
         self._pipeline = PipelineStatus()
         self._overrides = self._client = None
+        self._from_settings = False
+
+    def _follow_settings(self):
+        """
+        After the settings changed as a whole (e.g. another profile became
+        active), run the pipeline as they now describe, if it's running.
+        """
+        if self._pipeline.state not in ("starting", "running"):
+            return
+        try:
+            if self._from_settings:
+                settings = self.effective_settings()
+                self._apply(settings.pipeline_config(), settings)
+            else:
+                self._apply(self._pipeline.config)
+        except Exception as e:
+            self._fail(str(e))
 
     def _apply(self, config, settings=None):
         """
@@ -655,17 +690,77 @@ class Engine(MultiprocMixin):
             shutil.rmtree(info.path)
             logger.info("Discarded recording %s", info.path)
 
+    # --- Profiles -----------------------------------------------------------
+
+    def activate_profile(self, profile_id, claim=None):
+        """
+        Make a profile the active one. A pipeline that runs as the settings
+        describe restarts with the profile's; others re-resolve their
+        defaults (e.g. the camera's active calibration) from it.
+        """
+        with self._lock:
+            self._check_claim(claim)
+            if profile_id != self.settings.active_profile_id:
+                self.settings.activate(profile_id)
+                logger.info("Profile %s is active", profile_id)
+                self._follow_settings()
+            else:
+                self.settings.profile(profile_id)  # raises if there's none
+        self._emit_status()
+        return self.status()
+
+    def create_profile(self, name, profile_id=None, copy_from=None):
+        return self.settings.create_profile(name, profile_id, copy_from)
+
+    def rename_profile(self, profile_id, name):
+        info = self.settings.rename_profile(profile_id, name)
+        if info.active:
+            self._emit_status()
+        return info
+
+    def delete_profile(self, profile_id, claim=None):
+        """Delete a profile. If it's the active one, Default takes over."""
+        with self._lock:
+            self._check_claim(claim)
+            was_active = profile_id == self.settings.active_profile_id
+            self.settings.delete_profile(profile_id)
+            if was_active:
+                self._follow_settings()
+        if was_active:
+            self._emit_status()
+
     # --- Training -----------------------------------------------------------
+
+    def _activate_model(self, kind, camera_uid, info, profile_id):
+        """Make a new model a camera's active one in a profile."""
+        try:
+            if kind == "tracking":
+                self.settings.set_active_calibration(
+                    camera_uid, info.id, profile_id
+                )
+            else:
+                self.settings.set_active_gesture_model(
+                    camera_uid, info.id, profile_id
+                )
+        except ProfileNotFound:
+            logger.warning(
+                "Profile %s was deleted; %s isn't made active",
+                profile_id,
+                info.id,
+            )
+            return
+        self._refresh_pipeline()
 
     def finetune(self, recording_path, camera_uid, dwell_time,
                  settings=None, activate=True, label=None):  # fmt: skip
         """
         Start a job that fine-tunes the base model on a dwell calibration
         recording. On success the calibration is registered (with `label`,
-        and made the camera's active one if `activate`); its info is the
-        job's result.
+        and made the camera's active one if `activate`, in the profile that
+        was active when the job started); its info is the job's result.
         """
         out_dir = self.registry.model_dir("tracking")
+        profile_id = self.settings.active_profile_id
 
         def on_done(model_path):
             info = self.registry.register(
@@ -677,8 +772,7 @@ class Engine(MultiprocMixin):
                 recording=os.path.basename(recording_path),
             )
             if activate:
-                self.settings.set_active_calibration(camera_uid, info.id)
-                self._refresh_pipeline()
+                self._activate_model("tracking", camera_uid, info, profile_id)
             return info.model_dump()
 
         return self.jobs.submit(
@@ -690,7 +784,11 @@ class Engine(MultiprocMixin):
                 camera_uid=camera_uid,
                 dwell_time=dwell_time,
             ),
-            params=dict(camera_uid=camera_uid, recording=recording_path),
+            params=dict(
+                camera_uid=camera_uid,
+                recording=recording_path,
+                profile=profile_id,
+            ),
             on_done=on_done,
         )
 
@@ -701,7 +799,8 @@ class Engine(MultiprocMixin):
         recording of each gesture in the gesture directory, plus the given
         `recordings` ({gesture name: path}). One at a time per camera. On
         success the model is registered (with `label`, and made the
-        camera's active one if `activate`); its info is the job's result.
+        camera's active one if `activate`, in the profile that was active
+        when the job started); its info is the job's result.
         """
         gesture_dir = self.registry.model_dir("gesture")
         for job in self.jobs.running():
@@ -711,13 +810,14 @@ class Engine(MultiprocMixin):
             ):
                 raise EngineBusy("This camera's gestures are being trained")
 
+        profile_id = self.settings.active_profile_id
+
         def on_done(model_path):
             info = self.registry.register(
                 "gesture", model_path, camera_uid=camera_uid, label=label
             )
             if activate:
-                self.settings.set_active_gesture_model(camera_uid, info.id)
-                self._refresh_pipeline()
+                self._activate_model("gesture", camera_uid, info, profile_id)
             return info.model_dump()
 
         return self.jobs.submit(
@@ -729,7 +829,11 @@ class Engine(MultiprocMixin):
                 gesture_dir=gesture_dir,
                 out_dir=gesture_dir,
             ),
-            params=dict(camera_uid=camera_uid, recordings=recordings or {}),
+            params=dict(
+                camera_uid=camera_uid,
+                recordings=recordings or {},
+                profile=profile_id,
+            ),
             on_done=on_done,
         )
 

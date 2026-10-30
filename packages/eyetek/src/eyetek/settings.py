@@ -3,13 +3,23 @@ Persistent user settings: the defaults Eyetek runs with (camera, tracking
 mode, gestures), which calibration or gesture model is active per camera,
 and what's known about the physical setup (the screen's size, each camera's
 field of view). Stored as JSON in the app directory.
+
+Profiles let several people (or setups) share one machine: each profile has
+its own tracking and gesture settings, while the physical setup, extra
+cameras and startup belong to the machine, and all profiles share them.
+Exactly one profile is active, the Default one unless chosen otherwise; the
+settings are the machine's plus the active profile's. The Default profile's
+settings live in the settings file, with the machine's; each other profile
+has a file in the profiles folder.
 """
 
 import json
 import logging
 import os
+import re
 import threading
 import time
+import unicodedata
 
 from typing import Literal
 
@@ -20,6 +30,7 @@ from .config import (
     GestureConfig,
     GestureName,
     PipelineConfig,
+    ResponseModel,
     StrictModel,
     TrackingConfig,
 )
@@ -32,6 +43,20 @@ logger = logging.getLogger(__name__)
 SETTINGS_FILE_NAME = "settings.json"
 
 SETTINGS_VERSION = 2
+
+PROFILES_DIR_NAME = "profiles"
+
+PROFILE_FILE_VERSION = 1
+
+DEFAULT_PROFILE_ID = "default"
+DEFAULT_PROFILE_NAME = "Default"
+
+# The settings each profile has its own of; the rest are the machine's
+PROFILE_SECTIONS = ("tracking", "gestures")
+
+PROFILE_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+PROFILE_ID_MAX_LENGTH = 64
+PROFILE_NAME_MAX_LENGTH = 100
 
 # Angles of view a webcam can plausibly have, in degrees
 FOV_RANGE = (10, 170)
@@ -234,6 +259,80 @@ def _migrate(data):
     return data
 
 
+# --- Profiles ---------------------------------------------------------------
+
+
+class ProfileNotFound(KeyError):
+    def __str__(self):
+        return str(self.args[0]) if self.args else "No such profile"
+
+
+class ProfileError(ValueError):
+    """A profile change that isn't allowed (e.g. a name already in use)."""
+
+
+class ProfileData(StrictModel):
+    """A profile's file: its name, and its own settings."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    version: Literal[1] = PROFILE_FILE_VERSION
+    name: str
+    tracking: TrackingSettings = Field(default_factory=TrackingSettings)
+    gestures: GestureSettings = Field(default_factory=GestureSettings)
+
+
+class ProfileInfo(ResponseModel):
+    id: str = Field(description='The Default profile\'s is "default".')
+    name: str
+    active: bool = Field(
+        default=False, description="Whether it's the active profile."
+    )
+
+
+def profile_id_from_name(name, taken=()):
+    """A free profile id made from a name, e.g. "Alex B." -> "alex-b"."""
+    ascii_name = (
+        unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    )
+    base = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
+    base = base[:PROFILE_ID_MAX_LENGTH].strip("-") or "profile"
+    taken = set(taken) | {DEFAULT_PROFILE_ID}
+    profile_id, n = base, 2
+    while profile_id in taken:
+        suffix = f"-{n}"
+        profile_id = base[: PROFILE_ID_MAX_LENGTH - len(suffix)] + suffix
+        n += 1
+    return profile_id
+
+
+def _check_profile_name(name):
+    name = (name or "").strip()
+    if not name:
+        raise ProfileError("A profile needs a name")
+    if len(name) > PROFILE_NAME_MAX_LENGTH:
+        raise ProfileError(
+            f"Profile names are at most {PROFILE_NAME_MAX_LENGTH} characters"
+        )
+    return name
+
+
+def _save_json(path, model):
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        f.write(model.model_dump_json(indent=2))
+    os.replace(tmp, path)  # atomic
+
+
+def _set_aside(path, error, what):
+    """Keep an unreadable file for the user, out of the way."""
+    backup = f"{path}.invalid-{int(time.time())}"
+    logger.error(
+        "Invalid %s %s (%s); moved it to %s", what, path, error, backup
+    )
+    os.replace(path, backup)
+
+
 def system_info(settings, camera_uids):
     """
     What's known about the physical setup, for a recording: the screen and
@@ -252,16 +351,30 @@ def system_info(settings, camera_uids):
 
 
 class SettingsStore:
-    """Thread-safe access to the settings file."""
+    """
+    Thread-safe access to the settings: the machine's and the active
+    profile's, saved to the settings file and the profile's file.
+    """
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, profiles_dir=None):
         self._path = path or os.path.join(get_app_dir(), SETTINGS_FILE_NAME)
+        self._profiles_dir = profiles_dir or os.path.join(
+            os.path.dirname(os.path.abspath(self._path)), PROFILES_DIR_NAME
+        )
         self._lock = threading.Lock()
-        self._settings = self._load()
+        self._settings = self._load()  # the settings file's
+        self._profiles = self._load_profiles()  # id -> ProfileData
+        self._active = DEFAULT_PROFILE_ID
 
     @property
     def path(self):
         return self._path
+
+    @property
+    def profiles_dir(self):
+        return self._profiles_dir
+
+    # --- Files --------------------------------------------------------------
 
     def _load(self):
         if not os.path.exists(self._path):
@@ -270,49 +383,215 @@ class SettingsStore:
             with open(self._path, "r") as f:
                 return Settings.model_validate(_migrate(json.load(f)))
         except (OSError, ValueError, ValidationError) as e:
-            # Keep the unreadable file for the user, and start from defaults
-            backup = f"{self._path}.invalid-{int(time.time())}"
-            logger.error(
-                "Invalid settings file %s (%s); moved it to %s and using "
-                "defaults",
-                self._path,
-                e,
-                backup,
-            )
-            os.replace(self._path, backup)
+            # Start from defaults
+            _set_aside(self._path, e, "settings file")
             return Settings()
 
-    def _save(self, settings):
-        tmp = f"{self._path}.tmp"
-        with open(tmp, "w") as f:
-            f.write(settings.model_dump_json(indent=2))
-        os.replace(tmp, self._path)  # atomic
+    def _load_profiles(self):
+        profiles = {}
+        if not os.path.isdir(self._profiles_dir):
+            return profiles
+        for file_name in sorted(os.listdir(self._profiles_dir)):
+            profile_id, ext = os.path.splitext(file_name)
+            if ext != ".json" or not PROFILE_ID_RE.match(profile_id):
+                continue
+            if profile_id == DEFAULT_PROFILE_ID:
+                continue  # the Default profile lives in the settings file
+            path = os.path.join(self._profiles_dir, file_name)
+            try:
+                with open(path, "r") as f:
+                    profiles[profile_id] = ProfileData.model_validate(
+                        json.load(f)
+                    )
+            except (OSError, ValueError, ValidationError) as e:
+                _set_aside(path, e, "profile file")
+        return profiles
+
+    def _profile_path(self, profile_id):
+        return os.path.join(self._profiles_dir, f"{profile_id}.json")
+
+    def _save_profile(self, profile_id, data):
+        os.makedirs(self._profiles_dir, exist_ok=True)
+        _save_json(self._profile_path(profile_id), data)
+
+    # --- Settings -----------------------------------------------------------
+
+    def _settings_of(self, profile_id):
+        """The machine's settings with a profile's own."""
+        if profile_id == DEFAULT_PROFILE_ID:
+            return self._settings
+        profile = self._profile(profile_id)
+        return self._settings.model_copy(
+            update={k: getattr(profile, k) for k in PROFILE_SECTIONS}
+        )
+
+    def _store(self, settings, profile_id):
+        """
+        Save settings: the profile sections as `profile_id`'s, the rest as
+        the machine's.
+        """
+        if profile_id == DEFAULT_PROFILE_ID:
+            file_settings = settings
+        else:
+            own = {k: getattr(settings, k) for k in PROFILE_SECTIONS}
+            profile = self._profile(profile_id)
+            updated = profile.model_copy(update=own)
+            if updated != profile:
+                self._save_profile(profile_id, updated)
+                self._profiles[profile_id] = updated
+            default = {k: getattr(self._settings, k) for k in PROFILE_SECTIONS}
+            file_settings = settings.model_copy(update=default)
+        if profile_id == DEFAULT_PROFILE_ID or file_settings != self._settings:
+            _save_json(self._path, file_settings)
+            self._settings = file_settings
 
     def get(self):
+        """The settings: the machine's, with the active profile's."""
         with self._lock:
-            return self._settings.model_copy(deep=True)
+            return self._settings_of(self._active).model_copy(deep=True)
 
     def set(self, settings):
-        if not isinstance(settings, Settings):
+        """Replace the settings (the active profile's, and the machine's)."""
+        if isinstance(settings, Settings):
+            settings = settings.model_copy(deep=True)
+        else:
             settings = Settings.model_validate(settings)
         with self._lock:
-            self._save(settings)
-            self._settings = settings
-        return settings.model_copy(deep=True)
+            self._store(settings, self._active)
+            return self._settings_of(self._active).model_copy(deep=True)
 
-    def update(self, patch):
-        """Merge a (partial) dict into the settings and save them."""
+    def update(self, patch, profile_id=None):
+        """
+        Merge a (partial) dict into the settings and save them. Tracking and
+        gesture settings go to the active profile, or to `profile_id`'s if
+        given. Returns the (active profile's) settings.
+        """
         with self._lock:
-            data = _merge(self._settings.model_dump(mode="json"), patch)
-            settings = Settings.model_validate(data)
-            self._save(settings)
-            self._settings = settings
-            return settings.model_copy(deep=True)
+            profile_id = profile_id or self._active
+            data = self._settings_of(profile_id).model_dump(mode="json")
+            settings = Settings.model_validate(_merge(data, patch))
+            self._store(settings, profile_id)
+            return self._settings_of(self._active).model_copy(deep=True)
 
-    def set_active_calibration(self, camera_uid, model_id):
+    def set_active_calibration(self, camera_uid, model_id, profile_id=None):
         patch = {camera_uid: model_id}
-        return self.update(dict(tracking=dict(calibrations=patch)))
+        return self.update(dict(tracking=dict(calibrations=patch)), profile_id)
 
-    def set_active_gesture_model(self, camera_uid, model_id):
+    def set_active_gesture_model(self, camera_uid, model_id, profile_id=None):
         patch = {camera_uid: model_id}
-        return self.update(dict(gestures=dict(models=patch)))
+        return self.update(dict(gestures=dict(models=patch)), profile_id)
+
+    # --- Profiles -----------------------------------------------------------
+
+    def _profile(self, profile_id):
+        try:
+            return self._profiles[profile_id]
+        except KeyError:
+            raise ProfileNotFound(f"No profile {profile_id!r}") from None
+
+    def _info(self, profile_id):
+        if profile_id == DEFAULT_PROFILE_ID:
+            name = DEFAULT_PROFILE_NAME
+        else:
+            name = self._profile(profile_id).name
+        return ProfileInfo(
+            id=profile_id, name=name, active=profile_id == self._active
+        )
+
+    def _check_name_free(self, name, profile_id=None):
+        names = {DEFAULT_PROFILE_ID: DEFAULT_PROFILE_NAME}
+        names.update((k, v.name) for k, v in self._profiles.items())
+        for other_id, other in names.items():
+            if other_id != profile_id and other.casefold() == name.casefold():
+                raise ProfileError(f"There's already a profile named {other}")
+
+    @property
+    def active_profile_id(self):
+        return self._active
+
+    def active_profile(self):
+        with self._lock:
+            return self._info(self._active)
+
+    def profiles(self):
+        """Every profile: the Default one first, then the others by name."""
+        with self._lock:
+            others = sorted(
+                self._profiles, key=lambda k: self._profiles[k].name.casefold()
+            )
+            return [self._info(k) for k in [DEFAULT_PROFILE_ID, *others]]
+
+    def profile(self, profile_id):
+        with self._lock:
+            return self._info(profile_id)
+
+    def create_profile(self, name, profile_id=None, copy_from=None):
+        """
+        Add a profile, with the settings of `copy_from` (default: the
+        Default profile's). Its id comes from its name unless given.
+        """
+        name = _check_profile_name(name)
+        with self._lock:
+            self._check_name_free(name)
+            taken = set(self._profiles)
+            if profile_id is None:
+                profile_id = profile_id_from_name(name, taken)
+            elif (
+                not PROFILE_ID_RE.match(profile_id)
+                or len(profile_id) > PROFILE_ID_MAX_LENGTH
+            ):
+                raise ProfileError(
+                    "A profile id is lowercase letters and digits in words "
+                    f"joined by hyphens, at most {PROFILE_ID_MAX_LENGTH} "
+                    "characters"
+                )
+            elif profile_id == DEFAULT_PROFILE_ID or profile_id in taken:
+                raise ProfileError(
+                    f"There's already a profile with the id {profile_id!r}"
+                )
+            source = self._settings_of(copy_from or DEFAULT_PROFILE_ID)
+            data = ProfileData(
+                name=name,
+                **{
+                    k: getattr(source, k).model_copy(deep=True)
+                    for k in PROFILE_SECTIONS
+                },
+            )
+            self._save_profile(profile_id, data)
+            self._profiles[profile_id] = data
+            logger.info("Created profile %s (%s)", profile_id, name)
+            return self._info(profile_id)
+
+    def rename_profile(self, profile_id, name):
+        name = _check_profile_name(name)
+        with self._lock:
+            if profile_id == DEFAULT_PROFILE_ID:
+                raise ProfileError("The Default profile can't be renamed")
+            profile = self._profile(profile_id)
+            self._check_name_free(name, profile_id)
+            updated = profile.model_copy(update=dict(name=name))
+            self._save_profile(profile_id, updated)
+            self._profiles[profile_id] = updated
+            return self._info(profile_id)
+
+    def delete_profile(self, profile_id):
+        """Delete a profile; if it's the active one, Default becomes so."""
+        with self._lock:
+            if profile_id == DEFAULT_PROFILE_ID:
+                raise ProfileError("The Default profile can't be deleted")
+            self._profile(profile_id)  # raises if there's none
+            path = self._profile_path(profile_id)
+            if os.path.exists(path):
+                os.remove(path)
+            del self._profiles[profile_id]
+            if self._active == profile_id:
+                self._active = DEFAULT_PROFILE_ID
+            logger.info("Deleted profile %s", profile_id)
+
+    def activate(self, profile_id):
+        """Make a profile the active one."""
+        with self._lock:
+            if profile_id != DEFAULT_PROFILE_ID:
+                self._profile(profile_id)  # raises if there's none
+            self._active = profile_id
+            return self._info(profile_id)

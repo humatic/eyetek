@@ -61,7 +61,9 @@ def run_server(program, args):
     from .api.app import create_app
     from .api.security import SecurityConfig
     from .api.uvicorn import threaded_web_server
+    from .common import BadInput
     from .engine import Engine
+    from .settings import ProfileNotFound
 
     logger = logging.getLogger("eyetek.serve")
 
@@ -77,6 +79,12 @@ def run_server(program, args):
     engine = program.enter_context(
         Engine(public=public, log_queue=program.log_queue)
     )
+    if args.profile:
+        try:
+            engine.activate_profile(args.profile)
+        except ProfileNotFound as e:
+            ids = ", ".join(p.id for p in engine.settings.profiles())
+            raise BadInput(f"{e}; the profiles are: {ids}")
     app = create_app(engine, security=security, dev=args.dev)
     addr = get_web_api_addr(port=args.port, public=public)
     program.enter_context(threaded_web_server(addr, app=app))
@@ -261,6 +269,11 @@ def add_serve_arguments(parser):
     parser.add_argument(
         "--token",
         help=f"access token required by the API (or ${TOKEN_ENV_VAR})",
+    )
+    parser.add_argument(
+        "--profile",
+        metavar="ID",
+        help="use this profile's settings (default: the Default profile)",
     )
     parser.add_argument(
         "--start",

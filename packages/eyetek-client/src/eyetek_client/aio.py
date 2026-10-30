@@ -179,6 +179,25 @@ class AsyncEyetek:
     async def update_settings(self, patch):
         return await self._send(Requests.update_settings(patch))
 
+    # --- Profiles -----------------------------------------------------------
+
+    async def profiles(self):
+        return await self._send(Requests.profiles())
+
+    async def create_profile(self, name, profile_id=None, copy_from=None):
+        return await self._send(
+            Requests.create_profile(name, profile_id, copy_from)
+        )
+
+    async def rename_profile(self, profile_id, name):
+        return await self._send(Requests.rename_profile(profile_id, name))
+
+    async def delete_profile(self, profile_id):
+        return await self._send(Requests.delete_profile(profile_id))
+
+    async def activate_profile(self, profile_id):
+        return await self._send(Requests.activate_profile(profile_id))
+
     # --- Streams ------------------------------------------------------------
 
     async def events(self, types=DEFAULT_EVENT_TYPES):

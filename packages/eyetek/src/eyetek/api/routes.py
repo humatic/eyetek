@@ -19,12 +19,14 @@ from ..engine import (
 from ..jobs import JobInfo
 from ..plugin import validate_plugins
 from ..registry import ModelInfo, ModelKind
-from ..settings import Settings
+from ..settings import ProfileInfo, Settings
 from .schemas import (
+    CreateProfile,
     Health,
     Info,
     Meta,
     ModelUpdate,
+    ProfileUpdate,
     StartPipeline,
     StartRecording,
     TrainGestures,
@@ -237,6 +239,10 @@ def cancel_job(job_id: str, engine: EngineDep) -> JobInfo:
 
 @router.get("/settings")
 def get_settings(engine: EngineDep) -> Settings:
+    """
+    The settings in use: the machine's, with the active profile's tracking
+    and gesture settings.
+    """
     return engine.settings.get()
 
 
@@ -245,8 +251,10 @@ def update_settings(
     engine: EngineDep, patch: Annotated[dict, Body()]
 ) -> Settings:
     """
-    Merge a partial settings object. In the calibrations and models maps,
-    null removes a camera's entry.
+    Merge a partial settings object. Tracking and gesture settings are
+    saved in the active profile; the others are the machine's, which every
+    profile shares. In the calibrations and models maps, null removes a
+    camera's entry.
     """
     try:
         return engine.settings.update(patch)
@@ -254,3 +262,48 @@ def update_settings(
         raise HTTPException(
             422, e.errors(include_url=False, include_context=False)
         )
+
+
+# --- Profiles --------------------------------------------------------------
+
+
+@router.get("/profiles")
+def list_profiles(engine: EngineDep) -> list[ProfileInfo]:
+    """Every profile: the Default one first, then the others by name."""
+    return engine.settings.profiles()
+
+
+@router.post("/profiles")
+def create_profile(req: CreateProfile, engine: EngineDep) -> ProfileInfo:
+    """
+    Add a profile: its own tracking and gesture settings, starting as a
+    copy of another profile's. It isn't made active.
+    """
+    return engine.create_profile(req.name, req.id, req.copy_from)
+
+
+@router.get("/profiles/{profile_id}")
+def get_profile(profile_id: str, engine: EngineDep) -> ProfileInfo:
+    return engine.settings.profile(profile_id)
+
+
+@router.patch("/profiles/{profile_id}")
+def rename_profile(
+    profile_id: str, req: ProfileUpdate, engine: EngineDep
+) -> ProfileInfo:
+    return engine.rename_profile(profile_id, req.name)
+
+
+@router.delete("/profiles/{profile_id}", status_code=204)
+def delete_profile(profile_id: str, engine: EngineDep) -> None:
+    """Delete a profile. If it's the active one, Default becomes active."""
+    engine.delete_profile(profile_id)
+
+
+@router.post("/profiles/{profile_id}/activate")
+def activate_profile(profile_id: str, engine: EngineDep) -> EngineStatus:
+    """
+    Use a profile's settings from now on. Tracking that runs as the
+    settings describe restarts with them.
+    """
+    return engine.activate_profile(profile_id)

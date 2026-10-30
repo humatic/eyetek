@@ -81,6 +81,18 @@ def test_request_bodies_only_send_what_was_set():
         "activate": False,
         "label": None,
     }
+    assert Requests.create_profile("Alex").json() == {"name": "Alex"}
+    request = Requests.create_profile("Alex", "alex-b", copy_from="sam")
+    assert request.json() == {
+        "name": "Alex",
+        "id": "alex-b",
+        "copy_from": "sam",
+    }
+    request = Requests.activate_profile("alex")
+    assert (request.method, request.path) == (
+        "POST",
+        "/profiles/alex/activate",
+    )
     assert Requests.models("gesture", camera_uid="c").params == {
         "camera_uid": "c"
     }

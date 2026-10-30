@@ -328,7 +328,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Settings */
+        /**
+         * Get Settings
+         * @description The settings in use: the machine's, with the active profile's tracking
+         *     and gesture settings.
+         */
         get: operations["get_settings"];
         put?: never;
         post?: never;
@@ -337,10 +341,80 @@ export interface paths {
         head?: never;
         /**
          * Update Settings
-         * @description Merge a partial settings object. In the calibrations and models maps,
-         *     null removes a camera's entry.
+         * @description Merge a partial settings object. Tracking and gesture settings are
+         *     saved in the active profile; the others are the machine's, which every
+         *     profile shares. In the calibrations and models maps, null removes a
+         *     camera's entry.
          */
         patch: operations["update_settings"];
+        trace?: never;
+    };
+    "/api/v1/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Profiles
+         * @description Every profile: the Default one first, then the others by name.
+         */
+        get: operations["list_profiles"];
+        put?: never;
+        /**
+         * Create Profile
+         * @description Add a profile: its own tracking and gesture settings, starting as a
+         *     copy of another profile's. It isn't made active.
+         */
+        post: operations["create_profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile */
+        get: operations["get_profile"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Profile
+         * @description Delete a profile. If it's the active one, Default becomes active.
+         */
+        delete: operations["delete_profile"];
+        options?: never;
+        head?: never;
+        /** Rename Profile */
+        patch: operations["rename_profile"];
+        trace?: never;
+    };
+    "/api/v1/profiles/{profile_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Profile
+         * @description Use a profile's settings from now on. Tracking that runs as the
+         *     settings describe restarts with them.
+         */
+        post: operations["activate_profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -423,6 +497,24 @@ export interface components {
              */
             built_in: boolean | null;
         };
+        /** CreateProfile */
+        CreateProfile: {
+            /**
+             * Name
+             * @description Shown in the web app; unique.
+             */
+            name: string;
+            /**
+             * Id
+             * @description Lowercase letters and digits, in words joined by hyphens. Default: made from the name.
+             */
+            id?: string | null;
+            /**
+             * Copy From
+             * @description The profile whose settings the new one starts with. Default: the Default profile.
+             */
+            copy_from?: string | null;
+        };
         /** DwellPresetMeta */
         DwellPresetMeta: {
             /** Id */
@@ -448,6 +540,8 @@ export interface components {
             /** Public */
             public: boolean;
             pipeline: components["schemas"]["PipelineStatus"];
+            /** @description The active profile, whose settings are in use. */
+            profile: components["schemas"]["ProfileInfo"];
             recording: components["schemas"]["RecordingInfo"] | null;
             session: components["schemas"]["SessionInfo"] | null;
             /**
@@ -812,6 +906,27 @@ export interface components {
             public_events: number;
             /** Video */
             video: number;
+        };
+        /** ProfileInfo */
+        ProfileInfo: {
+            /**
+             * Id
+             * @description The Default profile's is "default".
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Active
+             * @description Whether it's the active profile.
+             * @default false
+             */
+            active: boolean;
+        };
+        /** ProfileUpdate */
+        ProfileUpdate: {
+            /** Name */
+            name: string;
         };
         /** RecordingInfo */
         RecordingInfo: {
@@ -1909,6 +2024,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInfo"][];
+                };
+            };
+        };
+    };
+    create_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineStatus"];
                 };
             };
             /** @description Validation Error */

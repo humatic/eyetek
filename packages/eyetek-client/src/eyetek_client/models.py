@@ -61,6 +61,24 @@ class CameraSettings(BaseModel):
     """
 
 
+class CreateProfile(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(title="Name")]
+    """
+    Shown in the web app; unique.
+    """
+    id: Annotated[str | None, Field(title="Id")] = None
+    """
+    Lowercase letters and digits, in words joined by hyphens. Default: made from the name.
+    """
+    copy_from: Annotated[str | None, Field(title="Copy From")] = None
+    """
+    The profile whose settings the new one starts with. Default: the Default profile.
+    """
+
+
 class DwellPresetMeta(BaseModel):
     id: Annotated[str, Field(title="Id")]
     label: Annotated[str, Field(title="Label")]
@@ -240,6 +258,25 @@ class Ports(BaseModel):
     event_pub: Annotated[int, Field(title="Event Pub")]
     public_events: Annotated[int, Field(title="Public Events")]
     video: Annotated[int, Field(title="Video")]
+
+
+class ProfileInfo(BaseModel):
+    id: Annotated[str, Field(title="Id")]
+    """
+    The Default profile's is "default".
+    """
+    name: Annotated[str, Field(title="Name")]
+    active: Annotated[bool, Field(title="Active")]
+    """
+    Whether it's the active profile.
+    """
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(title="Name")]
 
 
 class RecordingInfo(BaseModel):
@@ -697,6 +734,10 @@ class EngineStatus(BaseModel):
     time_ms: Annotated[int, Field(title="Time Ms")]
     public: Annotated[bool, Field(title="Public")]
     pipeline: PipelineStatus
+    profile: ProfileInfo
+    """
+    The active profile, whose settings are in use.
+    """
     recording: RecordingInfo | None
     session: SessionInfo | None
     jobs: Annotated[list[JobInfo], Field(title="Jobs")]

@@ -268,6 +268,34 @@ class Requests:
     def update_settings(patch):
         return Request("PATCH", "/settings", m.Settings, body=dict(patch))
 
+    @staticmethod
+    def profiles():
+        return Request("GET", "/profiles", list[m.ProfileInfo])
+
+    @staticmethod
+    def create_profile(name, profile_id=None, copy_from=None):
+        options = dict(id=profile_id, copy_from=copy_from)
+        options = {k: v for k, v in options.items() if v is not None}
+        body = m.CreateProfile(name=name, **options)
+        return Request("POST", "/profiles", m.ProfileInfo, body=body)
+
+    @staticmethod
+    def rename_profile(profile_id, name):
+        body = m.ProfileUpdate(name=name)
+        return Request(
+            "PATCH", f"/profiles/{profile_id}", m.ProfileInfo, body=body
+        )
+
+    @staticmethod
+    def delete_profile(profile_id):
+        return Request("DELETE", f"/profiles/{profile_id}")
+
+    @staticmethod
+    def activate_profile(profile_id):
+        return Request(
+            "POST", f"/profiles/{profile_id}/activate", m.EngineStatus
+        )
+
 
 def ingest_message(kind, **fields):
     """A message for the ingest WebSocket (None fields are left out)."""

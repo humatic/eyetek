@@ -81,6 +81,15 @@ def test_sync_client(server, video_camera):
         assert settings.tracking.mode == "eyes"
         assert client.jobs() == []
 
+        alex = client.create_profile("Alex", copy_from="default")
+        assert client.rename_profile(alex.id, "Alex B.").name == "Alex B."
+        assert client.activate_profile(alex.id).profile.name == "Alex B."
+        client.update_settings(dict(tracking=dict(mode="head")))
+        assert [p.active for p in client.profiles()] == [False, True]
+        client.delete_profile(alex.id)
+        assert client.status().profile.id == "default"
+        assert client.settings().tracking.mode == "eyes"
+
         client.stop()
         assert client.pipeline().state == "stopped"
 
@@ -94,6 +103,8 @@ def test_sync_client_errors(server, free_port):
             client.model("tracking", "missing.pt")
         with pytest.raises(BadRequest):
             client.train_gestures("no-recordings")
+        with pytest.raises(NotFound):
+            client.activate_profile("nobody")
     with Eyetek(url, token="wrong") as client:
         with pytest.raises(Unauthorized):
             client.status()
