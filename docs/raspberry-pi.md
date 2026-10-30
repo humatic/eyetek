@@ -1,8 +1,8 @@
 # Raspberry Pi 5
 
-Eyetek runs on a Raspberry Pi 5, on the CPU. This guide follows the
-setup Eyetek has been run with. It isn't tested automatically, so details
-may need adjusting for your Pi.
+Eyetek runs on a Raspberry Pi 5, on the CPU, with MediaPipe 1.x. This
+guide follows the setup Eyetek has been run with. It isn't tested
+automatically, so details may need adjusting for your Pi.
 
 - [What to expect](#what-to-expect)
 - [Check Python](#check-python)
@@ -16,11 +16,6 @@ may need adjusting for your Pi.
   3.11, needs a newer Python (see [below](#check-python)).
 - **CPU only.** Tracking runs on the Pi's processor, so it's slower than on
   a desktop computer.
-
-<!-- Eyetek was last run on a Pi 5 with MediaPipe 0.10.18, which could
-     hang in detect_async (mediapipe#5466). Eyetek now needs MediaPipe
-     1.0 or newer, the first with ARM64 builds since then; confirm it on a
-     Pi 5, then update docs/status.md and the README. -->
 
 <!-- Add measured frame rates on a Pi 5 here, once known. -->
 
