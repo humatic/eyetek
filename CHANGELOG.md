@@ -6,7 +6,7 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
-## Unreleased
+## 0.8.0 (2026-10-30)
 
 ### Added
 
@@ -52,10 +52,11 @@ what's planned.
 
 - The connection status in the web app's header is only a green dot while
   connected; it says "Connecting…" otherwise.
-
 - MediaPipe 1.0 or newer is needed. It's the first since 0.10.18 with
   builds for Linux on ARM64, so a Raspberry Pi 5 no longer needs Python
-  3.12 or an older MediaPipe.
+  3.12 or an older MediaPipe. The Raspberry Pi 5 is now tested: Eyetek
+  runs there on the CPU, and its test suite passes.
+- `eyetek models` marks with `*` the models any profile uses.
 - The settings file is now version 3. Older files are updated
   automatically.
 - Reported gestures (`gestures.gestures`, in the settings and in pipeline
@@ -78,11 +79,14 @@ what's planned.
   recording's `system` block instead.
 - `POST /api/v1/screen`. Apps convert positions to pixels with the screen
   size setting instead (see Positions in pixels).
+- The demo app's unused `--advanced` option.
 
 ### Fixed
 
 - Turning off the last reported gesture in the web app no longer turns
   every gesture back on.
+- A ZMQ socket that fails to bind or connect is closed, instead of being
+  left open.
 
 
 ## 0.7.0 (2026-10-28)

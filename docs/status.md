@@ -45,7 +45,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Recording video, landmarks, positions and external data | Works |
 | Remote access (`eyetek serve --public`) | Works. The access token doesn't cover ZeroMQ |
 | Several cameras at once | Experimental: extra cameras can stream for watching and recording, and a separate gesture camera can be chosen. Largely untested with real webcams |
-| Desktop demo app (Qt) | Transitional: the web app is replacing it |
+| Desktop demo app (Qt) | Transitional: its own package, `eyetek-demo`. The web app calibrates and records, and is replacing it |
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
 | Moving the mouse pointer, clicking, typing | Not included. Apps built on Eyetek do this |
 | Install with `pip install eyetek` | Not yet: Eyetek isn't on PyPI yet |
