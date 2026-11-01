@@ -54,6 +54,7 @@ export function TrackingPage() {
   const mode = meta?.track_modes.find((m) => m.id === settings?.tracking.mode)
   const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
   const joystick = settings?.tracking.joystick
+  const updateJoystick = (patch: Partial<Joystick>) => update({ tracking: { joystick: patch } })
 
   return (
     <>
@@ -197,7 +198,7 @@ export function TrackingPage() {
             <CardDescription>How leaning moves the cursor.</CardDescription>
           </CardHeader>
           <CardContent className="divide-y">
-            <JoystickSettings joystick={joystick} />
+            <JoystickSettings joystick={joystick} onChange={updateJoystick} disabled={!settings || saving} />
           </CardContent>
         </Card>
       )}
@@ -226,7 +227,7 @@ export function TrackingPage() {
           </CardHeader>
           {joystick.assist && (
             <CardContent className="divide-y">
-              <JoystickSettings joystick={joystick} assist />
+              <JoystickSettings joystick={joystick} onChange={updateJoystick} disabled={!settings || saving} assist />
             </CardContent>
           )}
         </Card>
@@ -247,13 +248,21 @@ export function TrackingPage() {
 type Joystick = Schemas["JoystickSettings"]
 
 // Body assist (`assist`) shifts the cursor by the lean, rather than moving it
-function JoystickSettings({ joystick, assist = false }: { joystick: Joystick; assist?: boolean }) {
-  const { settings, update, saving } = useSettings()
+function JoystickSettings({
+  joystick,
+  onChange,
+  disabled,
+  assist = false,
+}: {
+  joystick: Joystick
+  onChange: (patch: Partial<Joystick>) => void
+  disabled: boolean
+  assist?: boolean
+}) {
   const [deadzoneDraft, setDeadzoneDraft] = useState<number | null>(null)
   const [sensitivityDraft, setSensitivityDraft] = useState<number | null>(null)
   const deadzone = deadzoneDraft ?? joystick.deadzone ?? DEFAULT_DEADZONE
   const sensitivity = sensitivityDraft ?? joystick.sensitivity ?? DEFAULT_SENSITIVITY
-  const disabled = !settings || saving
 
   return (
     <>
@@ -273,7 +282,7 @@ function JoystickSettings({ joystick, assist = false }: { joystick: Joystick; as
             onValueChange={([v]) => setDeadzoneDraft(v)}
             onValueCommit={([v]) => {
               setDeadzoneDraft(null)
-              update({ tracking: { joystick: { deadzone: v } } })
+              onChange({ deadzone: v })
             }}
             disabled={disabled}
             aria-label="Dead zone"
@@ -302,7 +311,7 @@ function JoystickSettings({ joystick, assist = false }: { joystick: Joystick; as
             onValueChange={([v]) => setSensitivityDraft(v)}
             onValueCommit={([v]) => {
               setSensitivityDraft(null)
-              update({ tracking: { joystick: { sensitivity: v } } })
+              onChange({ sensitivity: v })
             }}
             disabled={disabled}
             aria-label="Sensitivity"
@@ -319,9 +328,7 @@ function JoystickSettings({ joystick, assist = false }: { joystick: Joystick; as
       >
         <Select
           value={joystick.landmarks}
-          onValueChange={(landmarks) =>
-            update({ tracking: { joystick: { landmarks: landmarks as Joystick["landmarks"] } } })
-          }
+          onValueChange={(landmarks) => onChange({ landmarks: landmarks as Joystick["landmarks"] })}
           disabled={disabled}
         >
           <SelectTrigger id="joystick-landmarks" className="w-full">
