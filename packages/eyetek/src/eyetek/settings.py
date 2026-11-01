@@ -66,7 +66,7 @@ FOV_RANGE = (10, 170)
 class JoystickSettings(JoystickConfig):
     """
     The body joystick, which drives the cursor in the Body tracking mode, and
-    nudges it with Body assist in the others.
+    offsets it with Body assist in the others.
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)

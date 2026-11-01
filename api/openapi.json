@@ -2045,7 +2045,7 @@
               }
             ],
             "title": "Sensitivity",
-            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1."
+            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event); with Body assist, it also sets how far the lean offsets the cursor. Default: 0.1."
           },
           "deadzone": {
             "anyOf": [
@@ -2081,27 +2081,14 @@
           "assist": {
             "type": "boolean",
             "title": "Assist",
-            "description": "Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.",
+            "description": "Body assist: in the tracking modes with positions (head, eyes), leaning offsets the cursor from where they put it, the farther the more, up to a few cm (6 at the default sensitivity, and in proportion to it).",
             "default": false
-          },
-          "assist_speed": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Assist Speed",
-            "description": "Body assist's cursor speed (cm/s) at velocity 1. Default: 10."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "JoystickConfig",
-        "description": "The body joystick, which drives the cursor in the Body tracking mode, and\nnudges it with Body assist in the others."
+        "description": "The body joystick, which drives the cursor in the Body tracking mode, and\noffsets it with Body assist in the others."
       },
       "JoystickSettings": {
         "properties": {
@@ -2116,7 +2103,7 @@
               }
             ],
             "title": "Sensitivity",
-            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1."
+            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event); with Body assist, it also sets how far the lean offsets the cursor. Default: 0.1."
           },
           "deadzone": {
             "anyOf": [
@@ -2152,21 +2139,8 @@
           "assist": {
             "type": "boolean",
             "title": "Assist",
-            "description": "Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.",
+            "description": "Body assist: in the tracking modes with positions (head, eyes), leaning offsets the cursor from where they put it, the farther the more, up to a few cm (6 at the default sensitivity, and in proportion to it).",
             "default": false
-          },
-          "assist_speed": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Assist Speed",
-            "description": "Body assist's cursor speed (cm/s) at velocity 1. Default: 10."
           }
         },
         "additionalProperties": false,
@@ -2176,11 +2150,10 @@
           "deadzone",
           "invert_y",
           "landmarks",
-          "assist",
-          "assist_speed"
+          "assist"
         ],
         "title": "JoystickSettings",
-        "description": "The body joystick, which drives the cursor in the Body tracking mode, and\nnudges it with Body assist in the others."
+        "description": "The body joystick, which drives the cursor in the Body tracking mode, and\noffsets it with Body assist in the others."
       },
       "Meta": {
         "properties": {

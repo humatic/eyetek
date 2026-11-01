@@ -87,8 +87,7 @@ A position event:
 
 - **`mixed_pos` is the position to use**: the left eye, right eye and head
   estimates combined according to the tracking mode, and smoothed. With
-  Body assist on, it includes the nudges from leaning, and comes for the
-  body's frames too while one is moving it.
+  Body assist on, it includes the offset from leaning.
 - Positions are in **centimeters from the screen's top-left corner**, with
   y pointing down. To get pixels, multiply by the screen's pixels per
   centimeter, from the screen's size (see [Positions in
@@ -136,7 +135,7 @@ A joystick event:
 - Joystick events come for each frame while the body is in view, and one
   at rest when it's lost while moving.
 - With Body assist, joystick events come too, but positions already
-  include the nudges: use the positions.
+  include the offset from leaning: use the positions.
 
 A gesture event:
 

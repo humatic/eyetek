@@ -40,7 +40,7 @@ class ResolvedPipeline:
     broadcast_video: bool = False
     plugins: list = field(default_factory=list)
     joystick: dict | None = None  # the body joystick's settings, if used
-    assist: bool = False  # Body assist: the joystick nudges the positions
+    assist: bool = False  # Body assist: leaning offsets the positions
 
     @property
     def cameras(self):
@@ -95,11 +95,10 @@ class ResolvedPipeline:
             joystick = dict(self.joystick)
             lean_landmarks = joystick.pop("landmarks")
             joystick.pop("assist")
-            assist_speed = joystick.pop("assist_speed")
             filter_kwargs["joystick_kwargs"] = joystick
             if self.assist:
                 filter_kwargs["assist_kwargs"] = dict(
-                    speed=assist_speed, deadzone=joystick["deadzone"]
+                    sensitivity=joystick["sensitivity"]
                 )
         return dict(
             cameras=self.cameras,

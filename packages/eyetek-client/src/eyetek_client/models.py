@@ -246,7 +246,7 @@ class JobInfo(BaseModel):
 class Sensitivity(RootModel[float]):
     root: Annotated[float, Field(gt=0.0, title="Sensitivity")]
     """
-    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    Velocity per degree of lean beyond the dead zone (see the joystick event); with Body assist, it also sets how far the lean offsets the cursor. Default: 0.1.
     """
 
 
@@ -257,17 +257,10 @@ class Deadzone(RootModel[float]):
     """
 
 
-class AssistSpeed(RootModel[float]):
-    root: Annotated[float, Field(gt=0.0, title="Assist Speed")]
-    """
-    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
-    """
-
-
 class JoystickConfig(BaseModel):
     """
     The body joystick, which drives the cursor in the Body tracking mode, and
-    nudges it with Body assist in the others.
+    offsets it with Body assist in the others.
     """
 
     model_config = ConfigDict(
@@ -277,7 +270,7 @@ class JoystickConfig(BaseModel):
         None
     )
     """
-    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    Velocity per degree of lean beyond the dead zone (see the joystick event); with Body assist, it also sets how far the lean offsets the cursor. Default: 0.1.
     """
     deadzone: Annotated[Deadzone | None, Field(title="Deadzone")] = None
     """
@@ -296,20 +289,14 @@ class JoystickConfig(BaseModel):
     """
     assist: Annotated[bool, Field(title="Assist")] = False
     """
-    Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
-    """
-    assist_speed: Annotated[
-        AssistSpeed | None, Field(title="Assist Speed")
-    ] = None
-    """
-    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+    Body assist: in the tracking modes with positions (head, eyes), leaning offsets the cursor from where they put it, the farther the more, up to a few cm (6 at the default sensitivity, and in proportion to it).
     """
 
 
 class JoystickSettings(BaseModel):
     """
     The body joystick, which drives the cursor in the Body tracking mode, and
-    nudges it with Body assist in the others.
+    offsets it with Body assist in the others.
     """
 
     model_config = ConfigDict(
@@ -317,7 +304,7 @@ class JoystickSettings(BaseModel):
     )
     sensitivity: Annotated[Sensitivity | None, Field(title="Sensitivity")]
     """
-    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    Velocity per degree of lean beyond the dead zone (see the joystick event); with Body assist, it also sets how far the lean offsets the cursor. Default: 0.1.
     """
     deadzone: Annotated[Deadzone | None, Field(title="Deadzone")]
     """
@@ -336,11 +323,7 @@ class JoystickSettings(BaseModel):
     """
     assist: Annotated[bool, Field(title="Assist")]
     """
-    Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
-    """
-    assist_speed: Annotated[AssistSpeed | None, Field(title="Assist Speed")]
-    """
-    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+    Body assist: in the tracking modes with positions (head, eyes), leaning offsets the cursor from where they put it, the farther the more, up to a few cm (6 at the default sensitivity, and in proportion to it).
     """
 
 

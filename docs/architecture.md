@@ -140,16 +140,11 @@ They listen on `127.0.0.1`, or on every interface with `--public`.
    of it becomes the new rest), smooths the lean with a One Euro filter,
    and turns it into a velocity beyond a dead zone. The result is the
    `joystick` event; apps move the cursor with it.
-6. **Body assist** (`assist.py`): in the other modes, the joystick nudges
-   the positions. Leaning moves the head, and with it the positions, so
-   while the lean is beyond the dead zone the positions are ignored and
-   only the joystick moves the cursor, starting from where it was before
-   the lean began. Back at rest, after a moment for the positions to
-   settle, the cursor follows them again, keeping its distance from them
-   as a correction. A correction is at most 6 cm, fades over half a
-   minute, and is dropped when the positions move 10 cm from where it was
-   made. Positions moving 20 cm during a lean mean the user looks
-   elsewhere: the cursor follows them.
+6. **Body assist** (`assist.py`): in the other modes, the joystick offsets
+   the positions, like a joystick that sets a position rather than a
+   speed: 10 cm per unit of its velocity, up to the offset at 6 degrees
+   past the dead zone (6 cm at the default sensitivity). At rest there's
+   no offset, so the positions are as without it.
 
 The generic model (`assets/base.pt`) works with any camera. A calibration
 is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).

@@ -107,17 +107,17 @@ def test_body_mode_runs_the_joystick_alone(registry):
     )
 
 
-def test_body_assist_nudges_the_positions(registry):
-    joystick = dict(assist=True, assist_speed=5)
+def test_body_assist_offsets_the_positions(registry):
+    joystick = dict(assist=True, sensitivity=0.2)
     p = resolve(registry, tracking=dict(mode="head", joystick=joystick))
     assert p.weights == [0, 0, 1] and p.assist
     kwargs = p.instance_kwargs()["inference_kwargs"]
     assert kwargs["positions"] and kwargs["lean_landmarks"] == "face"
     filter_kwargs = kwargs["filter_kwargs"]
     assert filter_kwargs["joystick_kwargs"] == dict(
-        sensitivity=None, deadzone=None, invert_y=False
+        sensitivity=0.2, deadzone=None, invert_y=False
     )
-    assert filter_kwargs["assist_kwargs"] == dict(speed=5, deadzone=None)
+    assert filter_kwargs["assist_kwargs"] == dict(sensitivity=0.2)
 
     # Not in the Body mode, which has no positions, nor with custom weights
     p = resolve(registry, tracking=dict(mode="body", joystick=joystick))

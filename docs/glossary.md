@@ -67,7 +67,7 @@ folder as `.instance-id`. It's part of every camera UID.
 **Joystick**: a signal that sets how fast the cursor moves, rather than
 where it is. The body joystick is driven by leaning, in the *Body*
 tracking mode; apps move the cursor with its `joystick` events. With
-*Body assist*, it nudges the position from the head and eyes instead.
+*Body assist*, it offsets the position from the head and eyes instead.
 
 **Mode** (tracking mode): what steers the position: *Head + Eyes*,
 *Head*, *Eyes*, or *Body* (leaning, as a joystick).

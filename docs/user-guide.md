@@ -101,19 +101,19 @@ app calls it the *cursor*. Apps often draw it as one.)
       degrees, don't move it. It needs no calibration, and it learns your
       resting posture as you go: a lean held for about half a minute
       becomes the new rest.
-- **Body assist** (in the Head + Eyes, Head and Eyes modes): lean to nudge
+- **Body assist** (in the Head + Eyes, Head and Eyes modes): lean to move
   the cursor onto the exact spot when the head and eyes put it a little
-  off. While you lean beyond the dead zone, the cursor ignores your head
-  and eyes, which leaning moves too, and only the lean moves it. Sit back
-  up and the nudge sticks while you keep looking there, fades over half a
-  minute, and goes when you look elsewhere. It keeps the cursor at most
-  6 cm from where the head and eyes put it. Other movements, such as
-  shrugging, can read as leans too: if the cursor stops following your
-  eyes too often, widen the dead zone.
+  off. Your head and eyes move the cursor as before; leaning past the dead
+  zone shifts it from where they put it, the farther you lean the more,
+  up to 6 cm at the default sensitivity (and in proportion to it). Sit
+  back up and it's where your head and eyes put it again, so hold the
+  lean while you click. Leaning moves your head too, which moves the
+  cursor as well: lean until it's on the spot.
 - **Dead zone**, **Sensitivity**, **Lean measured from** (in the Body
   mode, or with Body assist): how far you can lean before the cursor
-  moves, in degrees; how much faster it moves for each degree past that;
-  and what measures the lean. *Head pose* (recommended) measures where
+  moves, in degrees; how much faster it moves for each degree past that
+  (with Body assist, how much farther it shifts); and what measures the
+  lean. *Head pose* (recommended) measures where
   your head pivots on your neck, so turning or nodding your head hardly
   counts; the others follow body landmarks. **Your lean** shows, while
   tracking runs, how far you lean from rest against the dead zone.

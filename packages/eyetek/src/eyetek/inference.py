@@ -365,37 +365,23 @@ class JoystickAggregator:
 
 class AssistAggregator:
     """
-    Body assist: leaning nudges the positions from the head and eyes (see
+    Body assist: leaning offsets the positions from the head and eyes (see
     assist.py). Its positions keep the face's components and variance.
     """
 
     def __init__(self, **assist_kwargs):
         self._filter = AssistFilter(**assist_kwargs)
-        self._face = None  # latest FilteredPosition from the face
-        self._sent = None  # latest cursor sent
 
     def proc_position(self, filtered_pos):
         """The assisted FilteredPosition for one from the face."""
-        self._face = filtered_pos
         xy = self._filter.position(
             filtered_pos.timestamp, filtered_pos.mixed_pos
         )
-        return self._position(filtered_pos.timestamp, xy)
+        return dataclasses.replace(filtered_pos, mixed_pos=tuple(xy))
 
     def proc_joystick(self, joystick):
-        """A FilteredPosition if the joystick moves the cursor; else none."""
-        xy = self._filter.joystick(
-            joystick.timestamp, joystick.angle, joystick.velocity
-        )
-        if xy is None or np.array_equal(xy, self._sent):
-            return []
-        return [self._position(joystick.timestamp, xy)]
-
-    def _position(self, timestamp, xy):
-        self._sent = xy
-        return dataclasses.replace(
-            self._face, timestamp=timestamp, mixed_pos=tuple(xy)
-        )
+        """Update the offset; the next position has it."""
+        self._filter.joystick(joystick.timestamp, joystick.velocity)
 
 
 class FilterWorker(ZmqProcMethod):
@@ -420,7 +406,7 @@ class FilterWorker(ZmqProcMethod):
         if joystick_kwargs is not None:
             self._joystick_agg = JoystickAggregator(**joystick_kwargs)
 
-        # Body assist: the joystick nudges the positions, if on
+        # Body assist: leaning offsets the positions, if on
         self._assist_agg = None
         if assist_kwargs is not None:
             self._assist_agg = AssistAggregator(**assist_kwargs)
@@ -439,8 +425,7 @@ class FilterWorker(ZmqProcMethod):
     def _send_joystick(self, joystick, out_socket):
         send_event(out_socket, joystick)
         if self._assist_agg:
-            for out_msg in self._assist_agg.proc_joystick(joystick):
-                send_event(out_socket, out_msg)
+            self._assist_agg.proc_joystick(joystick)
 
     def _handle_raw_gest(self, raw_gest, out_socket):
         out_msg = self._raw_gest_agg(raw_gest)
