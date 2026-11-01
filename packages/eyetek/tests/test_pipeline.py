@@ -90,6 +90,37 @@ def test_weights(registry):
     assert p.weights == [1, 2, 3]
 
 
+def test_body_mode_runs_the_joystick_alone(registry):
+    p = resolve(registry)
+    assert p.joystick is None
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert kwargs["positions"] and kwargs["lean_landmarks"] is None
+
+    joystick = dict(sensitivity=0.2, invert_y=True, landmarks="shoulders")
+    p = resolve(registry, tracking=dict(mode="body", joystick=joystick))
+    assert p.weights is None
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert not kwargs["positions"]  # the joystick alone
+    assert kwargs["lean_landmarks"] == "shoulders"
+    assert kwargs["filter_kwargs"]["joystick_kwargs"] == dict(
+        sensitivity=0.2, deadzone=None, invert_y=True
+    )
+
+
+def test_body_mode_needs_pose_landmarks(registry):
+    with pytest.raises(PipelineError):
+        resolve(registry, tracking=dict(mode="body"), pose=False)
+
+
+def test_weights_override_the_body_mode(registry):
+    # As calibration does: positions are mixed, without the joystick
+    p = resolve(registry, tracking=dict(mode="body", weights=(1, 1, 0)))
+    assert p.weights == [1, 1, 0] and p.joystick is None
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert kwargs["positions"] and kwargs["lean_landmarks"] is None
+    assert "joystick_kwargs" not in kwargs["filter_kwargs"]
+
+
 def test_gestures_on_another_camera(registry):
     p = resolve(registry, gestures=dict(enabled=True, camera="2"))
     assert p.gesture_camera == CAM2

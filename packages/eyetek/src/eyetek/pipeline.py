@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from .assets import get_base_model_path
 from .camera import CameraInfo, find_camera, list_opencv_cameras
 from .registry import BASE_MODEL_ID
-from .tracking import mixer_weights
+from .tracking import track_mode
 
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class ResolvedPipeline:
     tracking: bool
     model_id: str  # tracking calibration id, or "base"
     model_path: str
-    weights: list
+    weights: list | None  # None: no positions, only the body joystick
     smoothing: float | None
     extra_cameras: list = field(default_factory=list)  # CameraInfo
     gestures: list = field(default_factory=list)  # names; empty means all
@@ -39,6 +39,7 @@ class ResolvedPipeline:
     pose: bool = True
     broadcast_video: bool = False
     plugins: list = field(default_factory=list)
+    joystick: dict | None = None  # the body joystick's settings, if used
 
     @property
     def cameras(self):
@@ -82,6 +83,17 @@ class ResolvedPipeline:
             )
         else:
             gesture_kwargs = False
+        filter_kwargs = dict(
+            mixer_kwargs=dict(
+                weights=None if self.weights is None else list(self.weights),
+                adaptive_thresh=adaptive_thresh,
+            ),
+        )
+        lean_landmarks = None
+        if self.joystick is not None:
+            joystick = dict(self.joystick)
+            lean_landmarks = joystick.pop("landmarks")
+            filter_kwargs["joystick_kwargs"] = joystick
         return dict(
             cameras=self.cameras,
             public=public,
@@ -89,12 +101,9 @@ class ResolvedPipeline:
             inference_kwargs=dict(
                 model_path=self.model_path,
                 cameras=[c.camera_uid for c in self.tracking_cameras],
-                filter_kwargs=dict(
-                    mixer_kwargs=dict(
-                        weights=list(self.weights),
-                        adaptive_thresh=adaptive_thresh,
-                    ),
-                ),
+                filter_kwargs=filter_kwargs,
+                positions=self.weights is not None,
+                lean_landmarks=lean_landmarks,
                 gesture_kwargs=gesture_kwargs,
             ),
             broadcast_video=self.broadcast_video,
@@ -151,7 +160,18 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         except KeyError as e:
             raise PipelineError(str(e))
 
-    weights = list(tracking.weights or mixer_weights(tracking.mode))
+    # Custom weights override the mode, so they always mix positions without
+    # the joystick (as calibration needs)
+    mode = track_mode(tracking.mode)
+    weights = tracking.weights or mode.weights
+    weights = None if weights is None else list(weights)
+    joystick = None
+    if tracking.weights is None and mode.joystick:
+        if not config.pose:
+            raise PipelineError(
+                f"The {mode.label} tracking mode needs pose landmarking"
+            )
+        joystick = tracking.joystick.model_dump()
 
     # Gestures
     gesture_camera = None
@@ -198,6 +218,7 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         model_path=model_path,
         weights=weights,
         smoothing=tracking.smoothing,
+        joystick=joystick,
         gestures=[str(g) for g in reported or []],
         gesture_model_ids=gesture_ids,
         gesture_model_paths=gesture_paths,

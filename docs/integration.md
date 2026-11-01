@@ -61,7 +61,8 @@ today are:
 
 | Type | Sent | Contents |
 |---|---|---|
-| `position` | For every frame, while tracking | Where on the screen the user points |
+| `position` | For every frame, while tracking (not in the Body mode) | Where on the screen the user points |
+| `joystick` | For every frame, in the Body mode | How far and how fast a joystick is pushed, for moving the cursor |
 | `gesture` | When a gesture starts or ends | The gesture's name, and `ACTIVE` or `INACTIVE` |
 | `raw_gesture` | For every frame, per trained gesture | How likely the gesture is right now, from 0 to 1 |
 | `raw_position` | For every frame, per camera | One camera's estimates, before combining cameras |
@@ -104,6 +105,35 @@ no `position` events at all; no event says the face was lost. To show a
 "tracking lost" state, treat a gap without positions as lost. Eyetek's own
 calibration screens use one second.
 
+A joystick event:
+
+```json
+{
+  "type": "joystick",
+  "timestamp": 1792966847587,
+  "joystick": "body",
+  "angle": [5.2, -1.0],
+  "velocity": [0.22, 0.0],
+  "active": true
+}
+```
+
+- **In the Body tracking mode there are no positions**: leaning drives a
+  joystick, and your app moves its cursor with it. Each frame, move it by
+  `velocity` times your app's speed times the time since the last frame,
+  for example half the screen's shorter side per second at velocity 1, as
+  the web app does, and keep it on the screen. A mode with `weights` of
+  `null` in `GET /api/v1/meta` is one of these; the running mode is in
+  `GET /api/v1/status`, as `pipeline.config.tracking`.
+- `velocity` is along the screen's axes (x right, y down), and has no
+  units. It's zero within the dead zone, while `active` is false.
+- `angle` is how far the joystick is pushed from rest, in degrees, before
+  the dead zone. What it measures depends on the joystick: for `body`, the
+  lean from the resting posture.
+- `joystick` says what drives it: `body` (leaning) is the only one so far.
+- Joystick events come for each frame while the body is in view, and one
+  at rest when it's lost while moving.
+
 A gesture event:
 
 ```json
@@ -116,8 +146,8 @@ A gesture becomes `ACTIVE` once it has been likely for a short moment, and
 [below](#gesture-names), and by `GET /api/v1/meta`.
 
 The full schemas of all events are in the API schema
-([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent` and
-`GestureEvent`.
+([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent`,
+`JoystickEvent` and `GestureEvent`.
 
 
 ## Positions in pixels

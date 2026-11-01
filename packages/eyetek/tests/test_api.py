@@ -155,11 +155,10 @@ def test_meta(client):
         "BLINK_LEFT",
         "BLINK_RIGHT",
     ]
-    assert [m["id"] for m in meta["track_modes"]] == [
-        "head_eyes",
-        "head",
-        "eyes",
-    ]
+    modes = {m["id"]: m for m in meta["track_modes"]}
+    assert list(modes) == ["head_eyes", "head", "eyes", "body"]
+    assert modes["body"]["weights"] is None and modes["body"]["joystick"]
+    assert modes["head"]["weights"] == [0, 0, 1]
     presets = {p["id"]: p for p in meta["dwell_presets"]}
     assert presets["default"]["default"] is True
     assert "dwell_time" in presets["very_strict"]["settings"]

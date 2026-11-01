@@ -181,7 +181,8 @@ ends.
 **The web app works, but your app gets no events**: check that:
 
 - Tracking runs. Start it (e.g. with `eyetek.start()`), and check that the
-  camera sees a face: without one, there are no position events.
+  camera sees a face: without one, there are no position events. In the
+  Body tracking mode there are none either: listen for `joystick` events.
 - Your app asks for the right event types. For example,
   `events(["gesture"])` only gets gesture events.
 - Your app isn't a web page served from elsewhere: those can't connect

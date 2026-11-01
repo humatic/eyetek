@@ -13,6 +13,7 @@ from pydantic.json_schema import models_json_schema
 from ..engine import EngineBusy, EngineError
 from ..events import (
     GestureEvent,
+    JoystickEvent,
     PositionEvent,
     RawGestureEvent,
     RawPositionEvent,
@@ -52,6 +53,7 @@ EVENT_MODELS = [
     RawGestureEvent,
     TargetEventModel,
     StreamSampleEvent,
+    JoystickEvent,
     StatusEvent,
     JobEvent,
 ]

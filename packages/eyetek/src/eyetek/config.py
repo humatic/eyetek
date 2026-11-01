@@ -11,6 +11,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import body
 from .gestures import Gesture
 from .tracking import DEFAULT_TRACK_MODE, TrackModeId
 
@@ -35,6 +36,33 @@ class ResponseModel(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
+class JoystickConfig(StrictModel):
+    """The body joystick, which drives the cursor in the Body tracking mode."""
+
+    sensitivity: float | None = Field(
+        default=None,
+        gt=0,
+        description="Velocity per degree of lean beyond the dead zone (see "
+        "the joystick event). Default: "
+        f"{body.DEFAULT_SENSITIVITY:g}.",
+    )
+    deadzone: float | None = Field(
+        default=None,
+        ge=0,
+        description="Degrees of lean from the resting posture that don't "
+        f"move the cursor. Default: {body.DEFAULT_DEADZONE:g}.",
+    )
+    invert_y: bool = Field(
+        default=False,
+        description="Leaning forward moves the cursor down instead of up.",
+    )
+    landmarks: body.LandmarkSetId = Field(
+        default=body.DEFAULT_LANDMARKS,
+        description="The landmarks that measure the lean: the head's, the "
+        "head's and shoulders', or the shoulders'.",
+    )
+
+
 class TrackingConfig(StrictModel):
     """Head and eye tracking, which produces the cursor position."""
 
@@ -46,12 +74,13 @@ class TrackingConfig(StrictModel):
     )
     mode: TrackModeId = Field(
         default=DEFAULT_TRACK_MODE,
-        description="What moves the cursor: head, eyes, or both.",
+        description="What moves the cursor: head, eyes, both, or leaning "
+        "the body.",
     )
     weights: tuple[float, float, float] | None = Field(
         default=None,
         description="Custom mixer weights (left eye, right eye, head); "
-        "overrides mode.",
+        "overrides mode, so the body joystick isn't used.",
     )
     smoothing: float | None = Field(
         default=None,
@@ -59,6 +88,7 @@ class TrackingConfig(StrictModel):
         description="Jitter filter threshold in cm (0 disables). "
         "Default: 2.5.",
     )
+    joystick: JoystickConfig = Field(default_factory=JoystickConfig)
 
     @field_validator("weights")
     @classmethod

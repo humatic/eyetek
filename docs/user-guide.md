@@ -95,6 +95,13 @@ app calls it the *cursor*. Apps often draw it as one.)
       refines. Steady and precise.
     - **Head**: only head movement steers.
     - **Eyes**: only eye movement steers. Fast, but less accurate.
+    - **Body**: leaning pushes the cursor, like a joystick: lean left,
+      right, forward (up) or back (down), and the farther you lean from how
+      you usually sit, the faster it moves. Small leans, within a few
+      degrees, don't move it. It needs no calibration, and it learns your
+      resting posture as you go: a lean held for about half a minute
+      becomes the new rest. Its settings (`tracking.joystick`) are only
+      in the API so far.
 - **Steadiness**: damps cursor movements smaller than this many
   centimeters on the screen, such as jitter; larger ones pass through
   unchanged. Higher holds the cursor stiller, but makes small, deliberate

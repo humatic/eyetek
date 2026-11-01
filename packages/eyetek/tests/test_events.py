@@ -7,6 +7,7 @@ from eyetek import messages as m
 from eyetek.events import (
     EVENT_TYPES,
     GestureEvent,
+    JoystickEvent,
     PositionEvent,
     RawGestureEvent,
     RawPositionEvent,
@@ -45,6 +46,11 @@ CASES = [
         m.StreamSample("imu", 5, [1.0, 2.0]),
         StreamSampleEvent,
     ),
+    (
+        ep.JOYSTICK_EVENT,
+        m.Joystick(5, m.JoystickType.BODY, (4.0, -1.0), (0.1, 0.0), True),
+        JoystickEvent,
+    ),
 ]
 
 
@@ -66,6 +72,8 @@ def test_gesture_event_uses_names():
 def test_internal_messages_are_not_public():
     header = m.CameraFrameHeader("ab" * 8, 1, "shm", 0, 480, 640, 3)
     assert bus_to_event(ep.CAMERA_FRAME_EVENT, header.pack()) is None
+    lean = m.RawLean("ab" * 8, 1, 1.0, 2.0)
+    assert bus_to_event(ep.RAW_LEAN_EVENT, lean.pack()) is None
 
 
 def test_engine_events_pass_through():

@@ -4,6 +4,7 @@ import re
 import struct
 
 from dataclasses import dataclass
+from enum import IntEnum
 
 from eyetek.common.shared_mem import SHM_NAME_MAX_LEN
 
@@ -307,6 +308,76 @@ class DiscreteGesture(BaseMessage):
     state: int  # gesture state (see GestureState enum)
 
     PACK_FORMAT = ">QBB"
+
+
+@dataclass
+class RawLean(BaseMessage):
+    """
+    A camera's lean features for one frame, from its pose landmarks, in
+    degrees (see body.py): only their change from the resting posture is
+    the lean.
+    """
+
+    camera: str  # hex string
+    timestamp: int
+    right: float
+    forward: float
+
+    # camera (8)
+    # timestamp (8)
+    # right (4)
+    # forward (4)
+    PACK_FORMAT = ">%sQff" % CAMERA_FMT
+
+    def get_pack_args(self):
+        return (
+            bytes.fromhex(self.camera),
+            self.timestamp,
+            self.right,
+            self.forward,
+        )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        return cls(args[0].hex(), *args[1:])
+
+
+class JoystickType(IntEnum):
+    """What drives a joystick."""
+
+    BODY = 0  # leaning (body.py)
+
+
+@dataclass
+class Joystick(BaseMessage):
+    """
+    A joystick along the screen's axes (x right, y down): its raw angle from
+    rest, and its velocity, with its dead zone and sensitivity applied.
+    Unitless: clients pick the cursor's speed.
+    """
+
+    timestamp: int  # of the frame it was last updated from
+    type: int  # what drives it (see JoystickType)
+    angle: tuple[float, float]  # degrees from rest
+    velocity: tuple[float, float]
+    active: bool  # outside the dead zone
+
+    PACK_FORMAT = ">QBffff?"
+
+    def get_pack_args(self):
+        return (
+            self.timestamp,
+            self.type,
+            *self.angle,
+            *self.velocity,
+            self.active,
+        )
+
+    @classmethod
+    def unpack(cls, buf):
+        args = cls._unpack(buf)
+        return cls(args[0], args[1], args[2:4], args[4:6], args[6])
 
 
 @dataclass

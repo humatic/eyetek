@@ -29,6 +29,7 @@ from .common import get_app_dir
 from .config import (
     GestureConfig,
     GestureName,
+    JoystickConfig,
     PipelineConfig,
     ResponseModel,
     StrictModel,
@@ -42,11 +43,11 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 
-SETTINGS_VERSION = 3
+SETTINGS_VERSION = 4
 
 PROFILES_DIR_NAME = "profiles"
 
-PROFILE_FILE_VERSION = 2
+PROFILE_FILE_VERSION = 3
 
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
@@ -62,6 +63,12 @@ PROFILE_NAME_MAX_LENGTH = 100
 FOV_RANGE = (10, 170)
 
 
+class JoystickSettings(JoystickConfig):
+    """The body joystick, which drives the cursor in the Body tracking mode."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 class TrackingSettings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
@@ -71,6 +78,7 @@ class TrackingSettings(StrictModel):
     )
     mode: TrackModeId = DEFAULT_TRACK_MODE
     smoothing: float | None = Field(default=None, ge=0)
+    joystick: JoystickSettings = Field(default_factory=JoystickSettings)
     calibrations: dict[str, str] = Field(
         default_factory=dict,
         description="Active tracking calibration id per camera UID.",
@@ -171,7 +179,7 @@ class CameraSettings(StrictModel):
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[3] = SETTINGS_VERSION
+    version: Literal[4] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
@@ -197,6 +205,9 @@ class Settings(StrictModel):
             tracking=TrackingConfig(
                 mode=self.tracking.mode,
                 smoothing=self.tracking.smoothing,
+                joystick=JoystickConfig.model_validate(
+                    self.tracking.joystick.model_dump()
+                ),
             ),
             gestures=GestureConfig(
                 enabled=self.gestures.enabled,
@@ -277,6 +288,9 @@ def _migrate(data):
         data = dict(data, gestures=_report_all_as_null(data["gestures"]))
     if data.get("version") == 2:
         data = dict(data, version=3)
+    if data.get("version") == 3:
+        # Version 4 added the Body tracking mode and the joystick settings
+        data = dict(data, version=4)
     return data
 
 
@@ -286,6 +300,9 @@ def _migrate_profile(data):
         data = dict(data, version=2)
         if "gestures" in data:
             data["gestures"] = _report_all_as_null(data["gestures"])
+    if isinstance(data, dict) and data.get("version") == 2:
+        # Version 3 added the Body tracking mode and the joystick settings
+        data = dict(data, version=3)
     return data
 
 
@@ -306,7 +323,7 @@ class ProfileData(StrictModel):
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[2] = PROFILE_FILE_VERSION
+    version: Literal[3] = PROFILE_FILE_VERSION
     name: str
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)

@@ -21,6 +21,7 @@ export const TRACK_MODE_DESCRIPTIONS: Record<string, string> = {
   head_eyes: "Head movement steers, eye movement refines. Steady and precise.",
   head: "Only head movement steers the cursor.",
   eyes: "Only eye movement steers the cursor. Fast, but less accurate.",
+  body: "Lean your body to push the cursor, like a joystick. No calibration needed.",
 }
 
 export function formatDate(ms?: number | null) {

@@ -43,6 +43,14 @@ def test_validation():
         TrackingConfig(weights=(1, -1, 0))
     with pytest.raises(ValidationError):
         TrackingConfig(smoothing=-1)
+    for joystick in (
+        dict(sensitivity=0),
+        dict(deadzone=-1),
+        dict(landmarks="feet"),
+        dict(sensitivty=1),
+    ):
+        with pytest.raises(ValidationError):
+            TrackingConfig(joystick=joystick)
     with pytest.raises(ValidationError):
         GestureConfig(gestures=["WAVE"])
 
@@ -69,6 +77,7 @@ def test_settings_describe_a_pipeline():
     assert config.camera == "Cam"
     assert config.tracking.mode == "eyes"
     assert config.tracking.smoothing == 0
+    assert config.tracking.joystick == TrackingConfig().joystick
     assert config.gestures.enabled and config.gestures.gestures == ["SMILE"]
     assert config.extra_cameras == ["Side cam"]
 
@@ -167,7 +176,7 @@ def test_version_1_settings_are_migrated(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(dict(version=1, tracking=dict(mode="head"))))
     settings = SettingsStore(path).get()
-    assert settings.version == 3
+    assert settings.version == 4
     assert settings.tracking.mode == "head"
     assert settings.screen.size_mm is None and settings.cameras == {}
 
@@ -177,7 +186,7 @@ def test_version_2_settings_report_every_gesture_with_null(tmp_path):
     gestures = dict(enabled=True, gestures=[])  # then: every trained one
     path.write_text(json.dumps(dict(version=2, gestures=gestures)))
     settings = SettingsStore(path).get()
-    assert settings.version == 3 and settings.gestures.gestures is None
+    assert settings.version == 4 and settings.gestures.gestures is None
     assert settings.pipeline_config().gestures.gestures is None
 
     path.write_text(
@@ -190,6 +199,35 @@ def test_version_2_settings_report_every_gesture_with_null(tmp_path):
     store.update(dict(gestures=dict(gestures=[])))
     assert SettingsStore(path).get().gestures.gestures == []
     assert store.get().pipeline_config().gestures.gestures == []
+
+
+def test_version_3_settings_gain_joystick_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(dict(version=3, tracking=dict(mode="eyes"))))
+    store = SettingsStore(path)
+    settings = store.get()
+    assert settings.version == 4 and settings.tracking.mode == "eyes"
+    assert settings.tracking.joystick.sensitivity is None
+
+    store.update(dict(tracking=dict(mode="body", joystick=dict(deadzone=4))))
+    store.update(dict(tracking=dict(joystick=dict(invert_y=True))))
+    joystick = SettingsStore(path).get().tracking.joystick
+    assert joystick.deadzone == 4 and joystick.invert_y
+    config = store.get().pipeline_config().tracking
+    assert config.mode == "body" and config.joystick.deadzone == 4
+
+
+def test_version_2_profiles_gain_joystick_settings(tmp_path):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    data = dict(version=2, name="Alex", tracking=dict(mode="head"))
+    (profiles / "alex.json").write_text(json.dumps(data))
+    store = SettingsStore(tmp_path / "settings.json")
+    store.activate("alex")
+    assert store.get().tracking.mode == "head"
+    store.update(dict(tracking=dict(mode="body")))
+    saved = json.loads((profiles / "alex.json").read_text())
+    assert saved["version"] == 3 and saved["tracking"]["mode"] == "body"
 
 
 def test_version_1_profiles_report_every_gesture_with_null(tmp_path):

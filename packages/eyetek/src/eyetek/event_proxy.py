@@ -14,6 +14,8 @@ GESTURE_EVENT = b"\x07"
 TARGET_EVENT = b"\x08"
 STREAM_SAMPLE_EVENT = b"\x09"
 ENGINE_EVENT = b"\x0a"
+RAW_LEAN_EVENT = b"\x0b"
+JOYSTICK_EVENT = b"\x0c"
 
 
 _MSG_TYPE_TO_MSG_CLS = {
@@ -27,6 +29,8 @@ _MSG_TYPE_TO_MSG_CLS = {
     TARGET_EVENT: messages.TargetEvent,
     STREAM_SAMPLE_EVENT: messages.StreamSample,
     ENGINE_EVENT: messages.EngineEvent,
+    RAW_LEAN_EVENT: messages.RawLean,
+    JOYSTICK_EVENT: messages.Joystick,
 }
 
 _MSG_CLS_TO_MSG_TYPE = {v: k for k, v in _MSG_TYPE_TO_MSG_CLS.items()}
@@ -49,6 +53,8 @@ def subscribe_events(
     gesture=False,
     target=False,
     stream_sample=False,
+    raw_lean=False,
+    joystick=False,
 ):
     if not isinstance(zmq_mgr, ZmqManager):
         raise TypeError("ZmqManager expected")
@@ -78,6 +84,10 @@ def subscribe_events(
         filters.add(TARGET_EVENT)
     if stream_sample:
         filters.add(STREAM_SAMPLE_EVENT)
+    if raw_lean:
+        filters.add(RAW_LEAN_EVENT)
+    if joystick:
+        filters.add(JOYSTICK_EVENT)
 
     filters = list(filters) or b""  # subscribe all by default
     socket_addr = socket_addr or get_event_pub_addr()

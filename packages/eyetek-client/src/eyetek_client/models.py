@@ -243,6 +243,80 @@ class JobInfo(BaseModel):
     params: Annotated[dict[str, Any], Field(title="Params")]
 
 
+class Sensitivity(RootModel[float]):
+    root: Annotated[float, Field(gt=0.0, title="Sensitivity")]
+    """
+    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    """
+
+
+class Deadzone(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, title="Deadzone")]
+    """
+    Degrees of lean from the resting posture that don't move the cursor. Default: 3.
+    """
+
+
+class JoystickConfig(BaseModel):
+    """
+    The body joystick, which drives the cursor in the Body tracking mode.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sensitivity: Annotated[Sensitivity | None, Field(title="Sensitivity")] = (
+        None
+    )
+    """
+    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    """
+    deadzone: Annotated[Deadzone | None, Field(title="Deadzone")] = None
+    """
+    Degrees of lean from the resting posture that don't move the cursor. Default: 3.
+    """
+    invert_y: Annotated[bool, Field(title="Invert Y")] = False
+    """
+    Leaning forward moves the cursor down instead of up.
+    """
+    landmarks: Annotated[
+        Literal["head", "head_shoulders", "shoulders"],
+        Field(title="Landmarks"),
+    ] = "head"
+    """
+    The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+    """
+
+
+class JoystickSettings(BaseModel):
+    """
+    The body joystick, which drives the cursor in the Body tracking mode.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sensitivity: Annotated[Sensitivity | None, Field(title="Sensitivity")]
+    """
+    Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+    """
+    deadzone: Annotated[Deadzone | None, Field(title="Deadzone")]
+    """
+    Degrees of lean from the resting posture that don't move the cursor. Default: 3.
+    """
+    invert_y: Annotated[bool, Field(title="Invert Y")]
+    """
+    Leaning forward moves the cursor down instead of up.
+    """
+    landmarks: Annotated[
+        Literal["head", "head_shoulders", "shoulders"],
+        Field(title="Landmarks"),
+    ]
+    """
+    The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+    """
+
+
 class ModelInfo(BaseModel):
     id: Annotated[str, Field(title="Id")]
     kind: Annotated[Literal["tracking", "gesture"], Field(title="Kind")]
@@ -399,10 +473,27 @@ class StartRecording(BaseModel):
     """
 
 
+class Weights(RootModel[tuple[float, float, float]]):
+    root: Annotated[
+        tuple[float, float, float],
+        Field(max_length=3, min_length=3, title="Weights"),
+    ]
+    """
+    Mixer weights (left eye, right eye, head); null if the mode has no positions: joystick events alone move the cursor.
+    """
+
+
 class TrackModeMeta(BaseModel):
     id: Annotated[str, Field(title="Id")]
     label: Annotated[str, Field(title="Label")]
-    weights: Annotated[tuple[float, float, float], Field(title="Weights")]
+    weights: Annotated[Weights | None, Field(title="Weights")]
+    """
+    Mixer weights (left eye, right eye, head); null if the mode has no positions: joystick events alone move the cursor.
+    """
+    joystick: Annotated[bool, Field(title="Joystick")]
+    """
+    Whether the mode uses the body joystick.
+    """
     default: Annotated[bool, Field(title="Default")]
 
 
@@ -427,13 +518,13 @@ class TrackingCalibrationMeta(BaseModel):
     """
 
 
-class Weights(RootModel[tuple[float, float, float]]):
+class Weights1(RootModel[tuple[float, float, float]]):
     root: Annotated[
         tuple[float, float, float],
         Field(max_length=3, min_length=3, title="Weights"),
     ]
     """
-    Custom mixer weights (left eye, right eye, head); overrides mode.
+    Custom mixer weights (left eye, right eye, head); overrides mode, so the body joystick isn't used.
     """
 
 
@@ -458,19 +549,20 @@ class TrackingConfig(BaseModel):
     Tracking calibration id, or "base" for the uncalibrated base model. Default: the camera's active calibration.
     """
     mode: Annotated[
-        Literal["head_eyes", "head", "eyes"], Field(title="Mode")
+        Literal["head_eyes", "head", "eyes", "body"], Field(title="Mode")
     ] = "head_eyes"
     """
-    What moves the cursor: head, eyes, or both.
+    What moves the cursor: head, eyes, both, or leaning the body.
     """
-    weights: Annotated[Weights | None, Field(title="Weights")] = None
+    weights: Annotated[Weights1 | None, Field(title="Weights")] = None
     """
-    Custom mixer weights (left eye, right eye, head); overrides mode.
+    Custom mixer weights (left eye, right eye, head); overrides mode, so the body joystick isn't used.
     """
     smoothing: Annotated[Smoothing | None, Field(title="Smoothing")] = None
     """
     Jitter filter threshold in cm (0 disables). Default: 2.5.
     """
+    joystick: JoystickConfig | None = None
 
 
 class Smoothing1(RootModel[float]):
@@ -485,8 +577,11 @@ class TrackingSettings(BaseModel):
     """
     Default camera: UID, name, device path, or index.
     """
-    mode: Annotated[Literal["head_eyes", "head", "eyes"], Field(title="Mode")]
+    mode: Annotated[
+        Literal["head_eyes", "head", "eyes", "body"], Field(title="Mode")
+    ]
     smoothing: Annotated[Smoothing1 | None, Field(title="Smoothing")]
+    joystick: JoystickSettings
     calibrations: Annotated[dict[str, str], Field(title="Calibrations")]
     """
     Active tracking calibration id per camera UID.
@@ -535,11 +630,44 @@ class JobEvent(BaseModel):
     job: JobInfo
 
 
+class JoystickEvent(BaseModel):
+    """
+    A joystick along the screen's axes (x right, y down). `velocity` has its
+    dead zone and sensitivity applied: zero within the dead zone. It has no
+    units: each app picks how fast velocity 1 moves its cursor (the web app:
+    half its window's shorter side per second), and integrates it into a
+    position itself. Sent for each camera frame while the joystick is
+    tracked (`body`: leaning, in the Body tracking mode or with Body
+    assist), and once at rest when it's lost while moving.
+    """
+
+    type: Annotated[Literal["joystick"], Field(title="Type")]
+    timestamp: Annotated[int, Field(title="Timestamp")]
+    """
+    Capture time of the frame (ms).
+    """
+    joystick: Annotated[Literal["body"], Field(title="Joystick")]
+    """
+    What drives it.
+    """
+    angle: Annotated[tuple[float, float], Field(title="Angle")]
+    """
+    How far it's pushed from rest, in degrees, before the dead zone; what an angle is depends on the joystick (`body`: the lean from the resting posture).
+    """
+    velocity: Annotated[tuple[float, float], Field(title="Velocity")]
+    active: Annotated[bool, Field(title="Active")]
+    """
+    Whether it's outside the dead zone.
+    """
+
+
 class PositionEvent(BaseModel):
     """
     The fused screen position, in cm from the screen's top-left corner, with
     its estimated variance. `mixed_pos` is what moves the cursor; the
-    per-component estimates are included for reference.
+    per-component estimates are included for reference. Not sent in
+    tracking modes without positions (Body), where joystick events move the
+    cursor instead.
     """
 
     type: Annotated[Literal["position"], Field(title="Type")]
@@ -767,7 +895,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[3], Field(title="Version")]
+    version: Annotated[Literal[4], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.

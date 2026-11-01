@@ -6,6 +6,29 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
+## Unreleased
+
+### Added
+
+- A Body tracking mode: leaning moves the cursor like a joystick, faster
+  the farther you lean from your resting posture, with no calibration. A
+  lean held for about half a minute becomes the new resting posture. Its
+  settings, `tracking.joystick`, are only in the API so far:
+  `sensitivity`, `deadzone` (degrees), `invert_y`, and `landmarks` (the
+  head's, the head's and shoulders', or the shoulders').
+- `joystick` events: a joystick's angle from rest and its velocity, which
+  apps move the cursor with in the Body mode, since it sends no positions.
+  The web app's tracking test follows them. Python client:
+  `JoystickEvent`.
+
+### Changed
+
+- `GET /api/v1/meta`: a tracking mode's `weights` are `null` when it has
+  no positions, and `joystick` says whether it uses the body joystick.
+- The settings file is version 4, and profiles version 3. Older ones are
+  updated.
+
+
 ## 0.8.0 (2026-10-30)
 
 ### Added

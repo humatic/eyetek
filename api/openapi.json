@@ -2032,6 +2032,114 @@
         ],
         "title": "JobInfo"
       },
+      "JoystickConfig": {
+        "properties": {
+          "sensitivity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sensitivity",
+            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1."
+          },
+          "deadzone": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadzone",
+            "description": "Degrees of lean from the resting posture that don't move the cursor. Default: 3."
+          },
+          "invert_y": {
+            "type": "boolean",
+            "title": "Invert Y",
+            "description": "Leaning forward moves the cursor down instead of up.",
+            "default": false
+          },
+          "landmarks": {
+            "type": "string",
+            "enum": [
+              "head",
+              "head_shoulders",
+              "shoulders"
+            ],
+            "title": "Landmarks",
+            "description": "The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.",
+            "default": "head"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "JoystickConfig",
+        "description": "The body joystick, which drives the cursor in the Body tracking mode."
+      },
+      "JoystickSettings": {
+        "properties": {
+          "sensitivity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sensitivity",
+            "description": "Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1."
+          },
+          "deadzone": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadzone",
+            "description": "Degrees of lean from the resting posture that don't move the cursor. Default: 3."
+          },
+          "invert_y": {
+            "type": "boolean",
+            "title": "Invert Y",
+            "description": "Leaning forward moves the cursor down instead of up.",
+            "default": false
+          },
+          "landmarks": {
+            "type": "string",
+            "enum": [
+              "head",
+              "head_shoulders",
+              "shoulders"
+            ],
+            "title": "Landmarks",
+            "description": "The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.",
+            "default": "head"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sensitivity",
+          "deadzone",
+          "invert_y",
+          "landmarks"
+        ],
+        "title": "JoystickSettings",
+        "description": "The body joystick, which drives the cursor in the Body tracking mode."
+      },
       "Meta": {
         "properties": {
           "gestures": {
@@ -2641,9 +2749,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 3,
+            "const": 4,
             "title": "Version",
-            "default": 3
+            "default": 4
           },
           "autostart": {
             "type": "boolean",
@@ -2779,21 +2887,35 @@
             "title": "Label"
           },
           "weights": {
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 3
               },
               {
-                "type": "number"
-              },
-              {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "type": "array",
-            "maxItems": 3,
-            "minItems": 3,
-            "title": "Weights"
+            "title": "Weights",
+            "description": "Mixer weights (left eye, right eye, head); null if the mode has no positions: joystick events alone move the cursor."
+          },
+          "joystick": {
+            "type": "boolean",
+            "title": "Joystick",
+            "description": "Whether the mode uses the body joystick.",
+            "default": false
           },
           "default": {
             "type": "boolean",
@@ -2806,6 +2928,7 @@
           "id",
           "label",
           "weights",
+          "joystick",
           "default"
         ],
         "title": "TrackModeMeta"
@@ -2880,10 +3003,11 @@
             "enum": [
               "head_eyes",
               "head",
-              "eyes"
+              "eyes",
+              "body"
             ],
             "title": "Mode",
-            "description": "What moves the cursor: head, eyes, or both.",
+            "description": "What moves the cursor: head, eyes, both, or leaning the body.",
             "default": "head_eyes"
           },
           "weights": {
@@ -2909,7 +3033,7 @@
               }
             ],
             "title": "Weights",
-            "description": "Custom mixer weights (left eye, right eye, head); overrides mode."
+            "description": "Custom mixer weights (left eye, right eye, head); overrides mode, so the body joystick isn't used."
           },
           "smoothing": {
             "anyOf": [
@@ -2923,6 +3047,9 @@
             ],
             "title": "Smoothing",
             "description": "Jitter filter threshold in cm (0 disables). Default: 2.5."
+          },
+          "joystick": {
+            "$ref": "#/components/schemas/JoystickConfig"
           }
         },
         "additionalProperties": false,
@@ -2949,7 +3076,8 @@
             "enum": [
               "head_eyes",
               "head",
-              "eyes"
+              "eyes",
+              "body"
             ],
             "title": "Mode",
             "default": "head_eyes"
@@ -2966,6 +3094,9 @@
             ],
             "title": "Smoothing"
           },
+          "joystick": {
+            "$ref": "#/components/schemas/JoystickSettings"
+          },
           "calibrations": {
             "additionalProperties": {
               "type": "string"
@@ -2981,6 +3112,7 @@
           "camera",
           "mode",
           "smoothing",
+          "joystick",
           "calibrations"
         ],
         "title": "TrackingSettings"
@@ -3105,8 +3237,74 @@
         "title": "JobEvent",
         "type": "object"
       },
+      "JoystickEvent": {
+        "description": "A joystick along the screen's axes (x right, y down). `velocity` has its\ndead zone and sensitivity applied: zero within the dead zone. It has no\nunits: each app picks how fast velocity 1 moves its cursor (the web app:\nhalf its window's shorter side per second), and integrates it into a\nposition itself. Sent for each camera frame while the joystick is\ntracked (`body`: leaning, in the Body tracking mode or with Body\nassist), and once at rest when it's lost while moving.",
+        "properties": {
+          "type": {
+            "const": "joystick",
+            "default": "joystick",
+            "title": "Type",
+            "type": "string"
+          },
+          "timestamp": {
+            "description": "Capture time of the frame (ms).",
+            "title": "Timestamp",
+            "type": "integer"
+          },
+          "joystick": {
+            "const": "body",
+            "description": "What drives it.",
+            "title": "Joystick",
+            "type": "string"
+          },
+          "angle": {
+            "description": "How far it's pushed from rest, in degrees, before the dead zone; what an angle is depends on the joystick (`body`: the lean from the resting posture).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Angle",
+            "type": "array"
+          },
+          "velocity": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Velocity",
+            "type": "array"
+          },
+          "active": {
+            "description": "Whether it's outside the dead zone.",
+            "title": "Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "joystick",
+          "angle",
+          "velocity",
+          "active"
+        ],
+        "title": "JoystickEvent",
+        "type": "object"
+      },
       "PositionEvent": {
-        "description": "The fused screen position, in cm from the screen's top-left corner, with\nits estimated variance. `mixed_pos` is what moves the cursor; the\nper-component estimates are included for reference.",
+        "description": "The fused screen position, in cm from the screen's top-left corner, with\nits estimated variance. `mixed_pos` is what moves the cursor; the\nper-component estimates are included for reference. Not sent in\ntracking modes without positions (Body), where joystick events move the\ncursor instead.",
         "properties": {
           "type": {
             "const": "position",

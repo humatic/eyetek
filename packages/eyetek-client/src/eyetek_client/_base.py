@@ -74,6 +74,7 @@ EVENT_MODELS = {
     "raw_gesture": m.RawGestureEvent,
     "target": m.TargetEventModel,
     "stream": m.StreamSampleEvent,
+    "joystick": m.JoystickEvent,
     "status": m.StatusEvent,
     "job": m.JobEvent,
 }

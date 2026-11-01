@@ -45,6 +45,8 @@ MESSAGES = [
     st.builds(m.RawGesture, camera, u64, u8, f32, f32),
     st.builds(m.DiscreteGesture, u64, u8, u8),
     st.builds(m.TargetEvent, u64, xy, xy, xy),
+    st.builds(m.RawLean, camera, u64, f32, f32),
+    st.builds(m.Joystick, u64, u8, xy, xy, st.booleans()),
 ]
 
 
@@ -68,6 +70,8 @@ def test_pack_sizes_are_stable():
         m.RawGesture: 25,
         m.DiscreteGesture: 10,
         m.TargetEvent: 32,
+        m.RawLean: 24,
+        m.Joystick: 26,
     }
     for cls, size in sizes.items():
         assert struct.calcsize(cls.PACK_FORMAT) == size, cls.__name__
@@ -98,6 +102,11 @@ class FakeSocket:
         (
             m.RawGesture("00" * 8, 5, 3, 0.5, 0.0),
             event_proxy.RAW_GESTURE_EVENT,
+        ),
+        (m.RawLean("00" * 8, 5, 1.0, -2.0), event_proxy.RAW_LEAN_EVENT),
+        (
+            m.Joystick(5, m.JoystickType.BODY, (4.0, 1.0), (0.5, 0.0), True),
+            event_proxy.JOYSTICK_EVENT,
         ),
     ],
 )

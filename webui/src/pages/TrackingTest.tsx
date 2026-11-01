@@ -1,5 +1,7 @@
 // Testing tracking: a bubble follows the cursor; steer it onto each target
 // and hold it there until the target pops. Endless; Exit (or Escape) leaves.
+// In modes without positions (Body), the joystick's velocity moves the bubble
+// instead, from the stage's center.
 // Tracking runs with the saved settings (started here if it isn't running,
 // and stopped again on the way out).
 
@@ -25,6 +27,8 @@ const INNER_RATIO = 0.28
 const POP_MS = 500
 const CURSOR_SMOOTHING_S = 0.06 // eases the ~30 Hz positions into motion
 const TRACKING_TIMEOUT_MS = 1000 // no positions this long: face lost
+const JOYSTICK_SPEED = 0.5 // stage's shorter side per second at velocity 1
+const JOYSTICK_STALE_MS = 500 // an older velocity no longer moves the bubble
 const EDGE_GAP = 24
 const TOP_GAP = 96 // keeps targets below the Exit button
 const GRID = 3 // targets go to random spots in a 3x3 grid, shuffled
@@ -45,15 +49,20 @@ function buildTargets(): [number, number][] {
 
 export function TrackingTestPage() {
   const navigate = useNavigate()
-  const { status } = useServer()
+  const { status, meta } = useServer()
   const running = status?.pipeline.state === "running"
   const failed = status?.pipeline.state === "error"
+  const config = status?.pipeline.config?.tracking
+  const mode = meta?.track_modes.find((m) => m.id === config?.mode)
+  const joystickOnly = !config?.weights && mode?.weights === null
 
   const stageRef = useRef<HTMLDivElement>(null)
   const bubbleRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
   const discRef = useRef<HTMLDivElement>(null)
   const cursorRef = useRef<{ xy: [number, number]; at: number } | null>(null)
+  const joystickRef = useRef<{ velocity: [number, number]; at: number } | null>(null)
+  const bubbleXyRef = useRef<[number, number] | null>(null) // page pixels
   const pxPerCmRef = useRef<number | null>(null)
   const hoverRef = useRef(0)
   const phaseRef = useRef<"target" | "pop">("target")
@@ -96,16 +105,19 @@ export function TrackingTestPage() {
     }
   }, [navigate])
 
-  useEvents(["position"], (event) => {
-    if (event.type === "position") cursorRef.current = { xy: event.mixed_pos, at: performance.now() }
+  useEvents(["position", "joystick"], (event) => {
+    const at = performance.now()
+    if (event.type === "position") cursorRef.current = { xy: event.mixed_pos, at }
+    else if (event.type === "joystick") joystickRef.current = { velocity: event.velocity, at }
   })
 
   useStageExit(() => navigate(-1))
 
-  // Whether the camera sees a face (positions keep arriving)
+  // Whether the camera sees a face (positions or joystick updates keep
+  // arriving)
   useEffect(() => {
     const timer = setInterval(() => {
-      const last = cursorRef.current?.at ?? 0
+      const last = Math.max(cursorRef.current?.at ?? 0, joystickRef.current?.at ?? 0)
       setTracking(performance.now() - last < TRACKING_TIMEOUT_MS)
     }, 250)
     return () => clearInterval(timer)
@@ -137,7 +149,7 @@ export function TrackingTestPage() {
     if (!ready) return
     let raf = 0
     let last: number | null = null
-    let bubble: [number, number] | null = null
+    let bubble = bubbleXyRef.current // kept from target to target
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick)
@@ -152,7 +164,19 @@ export function TrackingTestPage() {
       const cursor = cursorRef.current
       const ppcm = pxPerCmRef.current
       let onScreen = false
-      if (cursor && ppcm) {
+      if (joystickOnly) {
+        // The joystick moves the bubble at its velocity, within the stage
+        bubble ??= [W / 2, H / 2]
+        const joystick = joystickRef.current
+        if (joystick && now - joystick.at < JOYSTICK_STALE_MS) {
+          const step = JOYSTICK_SPEED * Math.min(W, H) * dt
+          bubble = [
+            Math.min(Math.max(bubble[0] + joystick.velocity[0] * step, 0), W),
+            Math.min(Math.max(bubble[1] + joystick.velocity[1] * step, 0), H),
+          ]
+        }
+        onScreen = true
+      } else if (cursor && ppcm) {
         const [ox, oy] = getStageOrigin()
         const raw: [number, number] = [cursor.xy[0] * ppcm - ox, cursor.xy[1] * ppcm - oy]
         const margin = Math.max(W, H) / 2
@@ -166,6 +190,7 @@ export function TrackingTestPage() {
         bubble = [bubble[0] + (clamped[0] - bubble[0]) * k, bubble[1] + (clamped[1] - bubble[1]) * k]
       }
 
+      bubbleXyRef.current = bubble
       const el = bubbleRef.current
       if (el && bubble) {
         el.style.transform = `translate3d(${bubble[0] - BUBBLE_RADIUS}px, ${bubble[1] - BUBBLE_RADIUS}px, 0)`
@@ -191,7 +216,7 @@ export function TrackingTestPage() {
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, count])
+  }, [ready, count, joystickOnly])
 
   // The pop, then a new target
   useEffect(() => {

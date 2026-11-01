@@ -12,6 +12,7 @@ export type EventType =
   | "raw_gesture"
   | "target"
   | "stream"
+  | "joystick"
   | "status"
   | "job"
 
@@ -22,6 +23,7 @@ export type ServerEvent =
   | Schemas["RawGestureEvent"]
   | Schemas["TargetEventModel"]
   | Schemas["StreamSampleEvent"]
+  | Schemas["JoystickEvent"]
   | Schemas["StatusEvent"]
   | Schemas["JobEvent"]
 

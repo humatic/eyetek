@@ -154,7 +154,14 @@ class GestureGroupMeta(ResponseModel):
 class TrackModeMeta(ResponseModel):
     id: str
     label: str
-    weights: tuple[float, float, float]
+    weights: tuple[float, float, float] | None = Field(
+        description="Mixer weights (left eye, right eye, head); null if the "
+        "mode has no positions: joystick events alone move the cursor.",
+    )
+    joystick: bool = Field(
+        default=False,
+        description="Whether the mode uses the body joystick.",
+    )
     default: bool = False
 
 
@@ -277,6 +284,7 @@ def get_meta():
                 id=mode_id,
                 label=mode.label,
                 weights=mode.weights,
+                joystick=mode.joystick,
                 default=mode_id == DEFAULT_TRACK_MODE,
             )
             for mode_id, mode in TRACK_MODES.items()

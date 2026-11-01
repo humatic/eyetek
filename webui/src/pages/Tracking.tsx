@@ -102,7 +102,7 @@ export function TrackingPage() {
               value={settings?.tracking.mode}
               onValueChange={(mode) => update({ tracking: { mode } })}
               disabled={!settings || saving}
-              className="grid gap-3 sm:grid-cols-3"
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
             >
               {meta?.track_modes.map((mode) => (
                 <Label

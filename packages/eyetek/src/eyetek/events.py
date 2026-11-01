@@ -17,6 +17,8 @@ from .messages import (
     DiscreteGesture,
     EngineEvent,
     FilteredPosition,
+    Joystick,
+    JoystickType,
     RawGesture,
     RawPosition,
     StreamSample,
@@ -27,12 +29,18 @@ from .messages import (
 XY = tuple[float, float]
 XYZ = tuple[float, float, float]
 
+# What drives a joystick (JoystickType's names)
+JoystickName = Literal["body"]
+assert set(JoystickName.__args__) == {t.name.lower() for t in JoystickType}
+
 
 class PositionEvent(ResponseModel):
     """
     The fused screen position, in cm from the screen's top-left corner, with
     its estimated variance. `mixed_pos` is what moves the cursor; the
-    per-component estimates are included for reference.
+    per-component estimates are included for reference. Not sent in
+    tracking modes without positions (Body), where joystick events move the
+    cursor instead.
     """
 
     type: Literal["position"] = "position"
@@ -45,6 +53,29 @@ class PositionEvent(ResponseModel):
     eye_r_var: XY
     head_pos: XY
     head_var: XY
+
+
+class JoystickEvent(ResponseModel):
+    """
+    A joystick along the screen's axes (x right, y down). `velocity` has its
+    dead zone and sensitivity applied: zero within the dead zone. It has no
+    units: each app picks how fast velocity 1 moves its cursor (the web app:
+    half its window's shorter side per second), and integrates it into a
+    position itself. Sent for each camera frame while the joystick is
+    tracked (`body`: leaning, in the Body tracking mode or with Body
+    assist), and once at rest when it's lost while moving.
+    """
+
+    type: Literal["joystick"] = "joystick"
+    timestamp: int = Field(description="Capture time of the frame (ms).")
+    joystick: JoystickName = Field(description="What drives it.")
+    angle: XY = Field(
+        description="How far it's pushed from rest, in degrees, before the "
+        "dead zone; what an angle is depends on the joystick (`body`: the "
+        "lean from the resting posture)."
+    )
+    velocity: XY
+    active: bool = Field(description="Whether it's outside the dead zone.")
 
 
 class GestureEvent(ResponseModel):
@@ -115,6 +146,7 @@ EVENT_TYPES = {
     "raw_gesture": ep.RAW_GESTURE_EVENT,
     "target": ep.TARGET_EVENT,
     "stream": ep.STREAM_SAMPLE_EVENT,
+    "joystick": ep.JOYSTICK_EVENT,
     "status": ep.ENGINE_EVENT,
     "job": ep.ENGINE_EVENT,
 }
@@ -126,6 +158,7 @@ EventTypeName = Literal[
     "raw_gesture",
     "target",
     "stream",
+    "joystick",
     "status",
     "job",
 ]
@@ -195,6 +228,15 @@ def message_to_event(msg):
             origin=tuple(msg.origin),
             coord=tuple(msg.coord),
             vel=tuple(msg.vel),
+        )
+    if isinstance(msg, Joystick):
+        return dict(
+            type="joystick",
+            timestamp=msg.timestamp,
+            joystick=JoystickType(msg.type).name.lower(),
+            angle=tuple(msg.angle),
+            velocity=tuple(msg.velocity),
+            active=bool(msg.active),
         )
     if isinstance(msg, EngineEvent):
         return dict(msg.data)

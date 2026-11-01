@@ -35,7 +35,9 @@ TRACK_MODES = [
 DEFAULT_TRACK_MODE = _TRACK_MODES[_DEFAULT_TRACK_MODE].label
 
 DEFAULT_TRACK_MODE_WEIGHTS = {
-    mode.label: list(mode.weights) for mode in _TRACK_MODES.values()
+    mode.label: list(mode.weights)
+    for mode in _TRACK_MODES.values()
+    if mode.weights is not None
 }
 
 DEFAULT_SENS_SCALES = {

@@ -822,6 +822,64 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * JoystickConfig
+         * @description The body joystick, which drives the cursor in the Body tracking mode.
+         */
+        JoystickConfig: {
+            /**
+             * Sensitivity
+             * @description Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+             */
+            sensitivity?: number | null;
+            /**
+             * Deadzone
+             * @description Degrees of lean from the resting posture that don't move the cursor. Default: 3.
+             */
+            deadzone?: number | null;
+            /**
+             * Invert Y
+             * @description Leaning forward moves the cursor down instead of up.
+             * @default false
+             */
+            invert_y?: boolean;
+            /**
+             * Landmarks
+             * @description The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+             * @default head
+             * @enum {string}
+             */
+            landmarks?: "head" | "head_shoulders" | "shoulders";
+        };
+        /**
+         * JoystickSettings
+         * @description The body joystick, which drives the cursor in the Body tracking mode.
+         */
+        JoystickSettings: {
+            /**
+             * Sensitivity
+             * @description Velocity per degree of lean beyond the dead zone (see the joystick event). Default: 0.1.
+             */
+            sensitivity: number | null;
+            /**
+             * Deadzone
+             * @description Degrees of lean from the resting posture that don't move the cursor. Default: 3.
+             */
+            deadzone: number | null;
+            /**
+             * Invert Y
+             * @description Leaning forward moves the cursor down instead of up.
+             * @default false
+             */
+            invert_y: boolean;
+            /**
+             * Landmarks
+             * @description The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+             * @default head
+             * @enum {string}
+             */
+            landmarks: "head" | "head_shoulders" | "shoulders";
+        };
         /** Meta */
         Meta: {
             /** Gestures */
@@ -1071,10 +1129,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 3
+             * @default 4
              * @constant
              */
-            version: 3;
+            version: 4;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
@@ -1143,12 +1201,21 @@ export interface components {
             id: string;
             /** Label */
             label: string;
-            /** Weights */
+            /**
+             * Weights
+             * @description Mixer weights (left eye, right eye, head); null if the mode has no positions: joystick events alone move the cursor.
+             */
             weights: [
                 number,
                 number,
                 number
-            ];
+            ] | null;
+            /**
+             * Joystick
+             * @description Whether the mode uses the body joystick.
+             * @default false
+             */
+            joystick: boolean;
             /**
              * Default
              * @default false
@@ -1198,14 +1265,14 @@ export interface components {
             model?: string | null;
             /**
              * Mode
-             * @description What moves the cursor: head, eyes, or both.
+             * @description What moves the cursor: head, eyes, both, or leaning the body.
              * @default head_eyes
              * @enum {string}
              */
-            mode?: "head_eyes" | "head" | "eyes";
+            mode?: "head_eyes" | "head" | "eyes" | "body";
             /**
              * Weights
-             * @description Custom mixer weights (left eye, right eye, head); overrides mode.
+             * @description Custom mixer weights (left eye, right eye, head); overrides mode, so the body joystick isn't used.
              */
             weights?: [
                 number,
@@ -1217,6 +1284,7 @@ export interface components {
              * @description Jitter filter threshold in cm (0 disables). Default: 2.5.
              */
             smoothing?: number | null;
+            joystick?: components["schemas"]["JoystickConfig"];
         };
         /** TrackingSettings */
         TrackingSettings: {
@@ -1230,9 +1298,10 @@ export interface components {
              * @default head_eyes
              * @enum {string}
              */
-            mode: "head_eyes" | "head" | "eyes";
+            mode: "head_eyes" | "head" | "eyes" | "body";
             /** Smoothing */
             smoothing: number | null;
+            joystick: components["schemas"]["JoystickSettings"];
             /**
              * Calibrations
              * @description Active tracking calibration id per camera UID.
@@ -1303,10 +1372,59 @@ export interface components {
             job: components["schemas"]["JobInfo"];
         };
         /**
+         * JoystickEvent
+         * @description A joystick along the screen's axes (x right, y down). `velocity` has its
+         *     dead zone and sensitivity applied: zero within the dead zone. It has no
+         *     units: each app picks how fast velocity 1 moves its cursor (the web app:
+         *     half its window's shorter side per second), and integrates it into a
+         *     position itself. Sent for each camera frame while the joystick is
+         *     tracked (`body`: leaning, in the Body tracking mode or with Body
+         *     assist), and once at rest when it's lost while moving.
+         */
+        JoystickEvent: {
+            /**
+             * Type
+             * @default joystick
+             * @constant
+             */
+            type: "joystick";
+            /**
+             * Timestamp
+             * @description Capture time of the frame (ms).
+             */
+            timestamp: number;
+            /**
+             * Joystick
+             * @description What drives it.
+             * @constant
+             */
+            joystick: "body";
+            /**
+             * Angle
+             * @description How far it's pushed from rest, in degrees, before the dead zone; what an angle is depends on the joystick (`body`: the lean from the resting posture).
+             */
+            angle: [
+                number,
+                number
+            ];
+            /** Velocity */
+            velocity: [
+                number,
+                number
+            ];
+            /**
+             * Active
+             * @description Whether it's outside the dead zone.
+             */
+            active: boolean;
+        };
+        /**
          * PositionEvent
          * @description The fused screen position, in cm from the screen's top-left corner, with
          *     its estimated variance. `mixed_pos` is what moves the cursor; the
-         *     per-component estimates are included for reference.
+         *     per-component estimates are included for reference. Not sent in
+         *     tracking modes without positions (Body), where joystick events move the
+         *     cursor instead.
          */
         PositionEvent: {
             /**

@@ -8,10 +8,11 @@ import torch
 
 from collections import deque
 
-from eyetek.common import ZmqProcMethod
+from eyetek.common import ZmqProcMethod, get_now_ms
 
 from .addresses import get_event_sink_addr
 from .assets import get_base_model_path
+from .body import STALE_AFTER, BodyJoystick, lean_features
 from .event_proxy import (
     send_event,
     subscribe_events,
@@ -22,8 +23,11 @@ from .landmarker import LandmarkDataServer
 from .messages import (
     # FilteredGesture,
     FilteredPosition,
+    Joystick,
+    JoystickType,
     LandmarkResultHeader,
     RawGesture,
+    RawLean,
     RawPosition,
     RawPositionPart,
 )
@@ -309,8 +313,58 @@ class RawPositionAggregator:
         )
 
 
+class JoystickAggregator:
+    """The body joystick, from the cameras' lean features (see body.py)."""
+
+    def __init__(self, **joystick_kwargs):
+        self._joystick = BodyJoystick(**joystick_kwargs)
+        self._last = None  # latest Joystick message
+
+    def __call__(self, raw_lean):
+        return self.proc_raw_lean(raw_lean)
+
+    def proc_raw_lean(self, raw_lean):
+        """The Joystick message for a RawLean, if it's valid."""
+        state = self._joystick.update(
+            raw_lean.camera,
+            raw_lean.timestamp,
+            (raw_lean.right, raw_lean.forward),
+        )
+        if state is None:
+            return []
+        self._last = Joystick(
+            timestamp=raw_lean.timestamp,
+            type=JoystickType.BODY,
+            angle=tuple(state.lean),
+            velocity=tuple(state.velocity),
+            active=state.active,
+        )
+        return [self._last]
+
+    def idle(self, now):
+        """
+        A Joystick message at rest if it was moving but has had no frames
+        for a while (e.g. no body in view), once; else None.
+        """
+        last = self._last
+        if last is None or not last.active:
+            return None
+        if now - last.timestamp <= STALE_AFTER * 1000:
+            return None
+        zero = (0.0, 0.0)
+        self._last = Joystick(now, last.type, zero, zero, False)
+        return self._last
+
+
 class FilterWorker(ZmqProcMethod):
-    def __init__(self, *args, fuse_kwargs=None, mixer_kwargs=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        fuse_kwargs=None,
+        mixer_kwargs=None,
+        joystick_kwargs=None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self._raw_pos_agg = RawPositionAggregator(
             fuse_kwargs=fuse_kwargs,
@@ -318,9 +372,19 @@ class FilterWorker(ZmqProcMethod):
         )
         self._raw_gest_agg = RawGestureAggregator()
 
+        # The body joystick, if used
+        self._joystick_agg = None
+        if joystick_kwargs is not None:
+            self._joystick_agg = JoystickAggregator(**joystick_kwargs)
+
     def _handle_raw_pos(self, raw_pos, out_socket):
         out_msg = self._raw_pos_agg(raw_pos)
         send_event(out_socket, out_msg)
+
+    def _handle_raw_lean(self, raw_lean, out_socket):
+        if self._joystick_agg:
+            for out_msg in self._joystick_agg(raw_lean):
+                send_event(out_socket, out_msg)
 
     def _handle_raw_gest(self, raw_gest, out_socket):
         out_msg = self._raw_gest_agg(raw_gest)
@@ -330,7 +394,10 @@ class FilterWorker(ZmqProcMethod):
     def run(self, zmq_mgr):
 
         inference_in = subscribe_events(
-            zmq_mgr, raw_position=True, raw_gesture=True
+            zmq_mgr,
+            raw_position=True,
+            raw_gesture=True,
+            raw_lean=self._joystick_agg is not None,
         )
 
         sink_addr = get_event_sink_addr()
@@ -347,6 +414,14 @@ class FilterWorker(ZmqProcMethod):
 
                     elif isinstance(msg, RawGesture):
                         self._handle_raw_gest(msg, inference_out)
+
+                    elif isinstance(msg, RawLean):
+                        self._handle_raw_lean(msg, inference_out)
+
+                if self._joystick_agg:
+                    idle = self._joystick_agg.idle(get_now_ms())
+                    if idle:
+                        send_event(inference_out, idle)
 
 
 class InferenceProcessor:
@@ -565,6 +640,8 @@ class InferenceWorker(ZmqProcMethod):
         cameras=None,
         filter_kwargs=None,
         gesture_kwargs=None,
+        positions=True,
+        lean_landmarks=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -586,6 +663,13 @@ class InferenceWorker(ZmqProcMethod):
 
         self._enable_filter = filter_kwargs is not False
         self._filter_kwargs = filter_kwargs or dict()
+
+        # Whether to estimate screen positions from the face (not when the
+        # body joystick alone drives the cursor)
+        self._positions = positions
+
+        # Landmarks that measure the body joystick's lean (None: no joystick)
+        self._lean_landmarks = lean_landmarks
 
     def _tracked(self, input_arr):
         return _tracked_inputs(input_arr, self._cameras)
@@ -617,8 +701,9 @@ class InferenceWorker(ZmqProcMethod):
                 self.start_thread(FilterWorker, **self._filter_kwargs)
 
             # Load pytorch models
-            logger.debug("Initializing inference processor")
-            self._inf_proc.initialize()
+            if self._positions:
+                logger.debug("Initializing inference processor")
+                self._inf_proc.initialize()
             if self._enable_gestures:
                 logger.debug("Initializing gesture processor")
                 self._gest_proc.initialize()
@@ -639,7 +724,13 @@ class InferenceWorker(ZmqProcMethod):
                     input_arr += get_input()
 
                     # Process all results (batched where possible)
-                    output_arr = self._inf_proc(self._tracked(input_arr))
+                    tracked = self._tracked(input_arr)
+                    output_arr = []
+                    if self._positions:
+                        output_arr += self._inf_proc(tracked)
+                    if self._lean_landmarks:
+                        landmark_set = self._lean_landmarks
+                        output_arr += _lean_messages(tracked, landmark_set)
                     if self._enable_gestures:
                         output_arr += self._gest_proc(input_arr)
 
@@ -673,6 +764,19 @@ def _tracked_inputs(input_arr, cameras):
     if cameras is None:
         return input_arr
     return [item for item in input_arr if item[0].camera in cameras]
+
+
+def _lean_messages(input_arr, landmark_set):
+    """RawLean messages for the pose results among landmark results."""
+    msg_arr = []
+    for header, result in input_arr:
+        if header.is_pose_result:
+            landmarks, _ = result
+            features = lean_features(landmarks, landmark_set)
+            if features is not None:
+                msg = RawLean(header.camera, header.timestamp, *features)
+                msg_arr.append(msg)
+    return msg_arr
 
 
 def _test():

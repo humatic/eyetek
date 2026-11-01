@@ -64,8 +64,12 @@ a moving target, which the gesture model is trained on.
 **Instance ID**: an ID of your Eyetek installation, kept in the data
 folder as `.instance-id`. It's part of every camera UID.
 
+**Joystick**: a signal that sets how fast the cursor moves, rather than
+where it is. The body joystick is driven by leaning, in the *Body*
+tracking mode; apps move the cursor with its `joystick` events.
+
 **Mode** (tracking mode): what steers the position: *Head + Eyes*,
-*Head*, or *Eyes*.
+*Head*, *Eyes*, or *Body* (leaning, as a joystick).
 
 **Pipeline**: what runs while tracking: the camera, face and body
 landmarking, the models, and filtering. Starting and stopping tracking

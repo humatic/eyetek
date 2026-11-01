@@ -129,6 +129,14 @@ They listen on `127.0.0.1`, or on every interface with `--public`.
    left eye, right eye and head). An adaptive filter smooths the result,
    with the Steadiness setting as its threshold. The result is the
    `position` event.
+5. **Body joystick** (`body.py`): in the Body tracking mode, the gaze
+   model doesn't run. Instead, each frame's pose landmarks (the head's, by
+   default) give how far left or right they are and how big they look,
+   which grows when leaning towards the camera. The filter subtracts the
+   resting posture (the median of the last minute, so a lean held for half
+   of it becomes the new rest), smooths the lean with a One Euro filter,
+   and turns it into a velocity beyond a dead zone. The result is the
+   `joystick` event; apps move the cursor with it.
 
 The generic model (`assets/base.pt`) works with any camera. A calibration
 is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).
