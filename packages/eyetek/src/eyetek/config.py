@@ -62,8 +62,9 @@ class JoystickConfig(StrictModel):
     )
     landmarks: body.LandmarkSetId = Field(
         default=body.DEFAULT_LANDMARKS,
-        description="The landmarks that measure the lean: the head's, the "
-        "head's and shoulders', or the shoulders'.",
+        description="What measures the lean: the head's pose, from face "
+        "landmarking (face), or pose landmarks: the head's, the head's and "
+        "shoulders', or the shoulders'.",
     )
     assist: bool = Field(
         default=False,

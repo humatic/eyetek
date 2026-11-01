@@ -14,7 +14,12 @@ from eyetek.common import ZmqProcMethod, get_now_ms
 from .addresses import get_event_sink_addr
 from .assets import get_base_model_path
 from .assist import AssistFilter
-from .body import STALE_AFTER, BodyJoystick, lean_features
+from .body import (
+    STALE_AFTER,
+    BodyJoystick,
+    face_lean_features,
+    lean_features,
+)
 from .event_proxy import (
     send_event,
     subscribe_events,
@@ -360,14 +365,14 @@ class JoystickAggregator:
 
 class AssistAggregator:
     """
-    Body assist: the joystick nudges the positions from the head and eyes
-    (see assist.py). Its positions keep the face's components and variance.
+    Body assist: leaning nudges the positions from the head and eyes (see
+    assist.py). Its positions keep the face's components and variance.
     """
 
     def __init__(self, **assist_kwargs):
         self._filter = AssistFilter(**assist_kwargs)
         self._face = None  # latest FilteredPosition from the face
-        self._active = False  # the joystick was pushed at its last update
+        self._sent = None  # latest cursor sent
 
     def proc_position(self, filtered_pos):
         """The assisted FilteredPosition for one from the face."""
@@ -380,15 +385,14 @@ class AssistAggregator:
     def proc_joystick(self, joystick):
         """A FilteredPosition if the joystick moves the cursor; else none."""
         xy = self._filter.joystick(
-            joystick.timestamp, joystick.velocity, joystick.active
+            joystick.timestamp, joystick.angle, joystick.velocity
         )
-        moving = self._active or joystick.active
-        self._active = joystick.active
-        if xy is None or not moving:
+        if xy is None or np.array_equal(xy, self._sent):
             return []
         return [self._position(joystick.timestamp, xy)]
 
     def _position(self, timestamp, xy):
+        self._sent = xy
         return dataclasses.replace(
             self._face, timestamp=timestamp, mixed_pos=tuple(xy)
         )
@@ -819,15 +823,23 @@ def _tracked_inputs(input_arr, cameras):
 
 
 def _lean_messages(input_arr, landmark_set):
-    """RawLean messages for the pose results among landmark results."""
+    """
+    RawLean messages among landmark results: from the face results' head
+    pose for the "face" landmark set, else from the pose results.
+    """
     msg_arr = []
     for header, result in input_arr:
-        if header.is_pose_result:
+        if landmark_set == "face" and header.is_face_result:
+            _, _, transform = result
+            features = face_lean_features(transform)
+        elif landmark_set != "face" and header.is_pose_result:
             landmarks, _ = result
             features = lean_features(landmarks, landmark_set)
-            if features is not None:
-                msg = RawLean(header.camera, header.timestamp, *features)
-                msg_arr.append(msg)
+        else:
+            continue
+        if features is not None:
+            msg = RawLean(header.camera, header.timestamp, *features)
+            msg_arr.append(msg)
     return msg_arr
 
 

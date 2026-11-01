@@ -4,11 +4,15 @@ import pytest
 from eyetek.body import (
     DEFAULT_DEADZONE,
     DEFAULT_SENSITIVITY,
+    FACE_FORWARD_DEG,
+    FACE_LATERAL_DEG,
+    HEAD_PIVOT,
     LANDMARK_SETS,
     MAX_VELOCITY,
     BodyJoystick,
     LeanTracker,
     OneEuroFilter,
+    face_lean_features,
     lean_features,
 )
 from eyetek.inference import JoystickAggregator, _lean_messages
@@ -60,6 +64,46 @@ def test_lean_features_of_degenerate_points():
     landmarks = np.full((33, 3), 0.5, dtype=np.float32)
     assert lean_features(landmarks) is None
     assert lean_features(pose()) == lean_features(pose(), "head")
+
+
+def rotation(axis, degrees):
+    """A rotation about axis 0 (x), 1 (y) or 2 (z)."""
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    i, j = [k for k in range(3) if k != axis]
+    r = np.eye(3)
+    r[i, i] = r[j, j] = c
+    r[i, j], r[j, i] = -s, s
+    return r
+
+
+def head_pose(x=0.0, z=-50.0, yaw=0.0, pitch=0.0, roll=0.0):
+    """
+    A facial transformation matrix: the head's pivot at (x, 0, z) cm in the
+    camera's coordinates, turned, nodded and tilted about it (degrees).
+    """
+    transform = np.eye(4)
+    transform[:3, :3] = (
+        rotation(1, yaw) @ rotation(0, pitch) @ rotation(2, roll)
+    )
+    transform[:3, 3] = (x, 0, z) - transform[:3, :3] @ HEAD_PIVOT[:3]
+    return transform.astype(np.float32)
+
+
+def test_face_lean_features():
+    right, forward = face_lean_features(head_pose())
+
+    # Turning, nodding or tilting the head isn't leaning
+    turned = face_lean_features(head_pose(yaw=20, pitch=-15, roll=10))
+    assert turned == pytest.approx((right, forward), abs=1e-4)
+
+    # Moving towards the image's left is the user leaning to their right;
+    # coming closer is leaning forward
+    moved_right, _ = face_lean_features(head_pose(x=-2))
+    assert moved_right - right == pytest.approx(2 * FACE_LATERAL_DEG)
+    _, closer = face_lean_features(head_pose(z=-48))
+    assert closer - forward == pytest.approx(2 * FACE_FORWARD_DEG)
+
+    assert face_lean_features(np.zeros((4, 4))) is None
 
 
 def test_one_euro_filter():
@@ -201,14 +245,19 @@ def test_cameras_are_averaged_while_recent():
     assert state.lean[0] == pytest.approx(10.0, abs=0.05)
 
 
-def test_lean_messages_come_from_pose_results():
+def test_lean_messages_come_from_face_or_pose_results():
     face = LandmarkResultHeader(CAM, 1, "shm", 0, 10, 1)
     body = LandmarkResultHeader(CAM, 2, "shm", 0, 10, 2)
-    inputs = [(face, None), (body, (pose(), None))]
+    inputs = [(face, (None, None, head_pose())), (body, (pose(), None))]
     [msg] = _lean_messages(inputs, "head")
     assert isinstance(msg, RawLean)
     assert (msg.camera, msg.timestamp) == (CAM, 2)
     assert (msg.right, msg.forward) == pytest.approx(lean_features(pose()))
+
+    [msg] = _lean_messages(inputs, "face")
+    assert (msg.camera, msg.timestamp) == (CAM, 1)
+    expected = face_lean_features(head_pose())
+    assert (msg.right, msg.forward) == pytest.approx(expected)
 
 
 def test_joystick_aggregator():

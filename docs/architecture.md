@@ -130,21 +130,26 @@ They listen on `127.0.0.1`, or on every interface with `--public`.
    with the Steadiness setting as its threshold. The result is the
    `position` event.
 5. **Body joystick** (`body.py`): in the Body tracking mode, the gaze
-   model doesn't run. Instead, each frame's pose landmarks (the head's, by
-   default) give how far left or right they are and how big they look,
-   which grows when leaning towards the camera. The filter subtracts the
+   model doesn't run. Instead, each frame gives how far the user leans
+   right and forward: by default from the face landmarker's head pose, as
+   where the head pivots on the neck (a point fitted to recordings of head
+   turns, nods and tilts, which hardly move it); or from pose landmarks,
+   as how far left or right they are and how big they look, which grows
+   when leaning towards the camera. The filter subtracts the
    resting posture (the median of the last minute, so a lean held for half
    of it becomes the new rest), smooths the lean with a One Euro filter,
    and turns it into a velocity beyond a dead zone. The result is the
    `joystick` event; apps move the cursor with it.
-6. **Body assist** (`assist.py`): in the other modes, a small Kalman
-   filter combines the joystick with the positions. It tracks the cursor
-   and the tracker's error there: while the joystick is pushed, the
-   cursor moves with it and differences from the tracker count as its
-   error, so the nudge sticks; at rest, the cursor follows the tracker,
-   keeping the correction. A correction is at most 6 cm, fades over half
-   a minute, and is dropped when the tracker moves 10 cm from where it
-   began; while the tracker moves fast, the cursor follows it.
+6. **Body assist** (`assist.py`): in the other modes, the joystick nudges
+   the positions. Leaning moves the head, and with it the positions, so
+   while the lean is beyond the dead zone the positions are ignored and
+   only the joystick moves the cursor, starting from where it was before
+   the lean began. Back at rest, after a moment for the positions to
+   settle, the cursor follows them again, keeping its distance from them
+   as a correction. A correction is at most 6 cm, fades over half a
+   minute, and is dropped when the positions move 10 cm from where it was
+   made. Positions moving 20 cm during a lean mean the user looks
+   elsewhere: the cursor follows them.
 
 The generic model (`assets/base.pt`) works with any camera. A calibration
 is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).

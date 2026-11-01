@@ -1,15 +1,18 @@
 """
 Body joystick: a continuous velocity (x right, y down) from how the user
-leans, measured from the pose landmarks. It needs no calibration: the
-camera's view already says which way is which.
+leans. It needs no calibration: the camera's view already says which way is
+which.
 
-Per frame (`lean_features`, in the inference worker), a set of landmarks
-(the head's by default) gives two features: where they are left to right,
-and how big they look. Size is the log of their spread about their centroid
-(their RMS distance from it), which grows as the user leans towards the
-camera. Position is the centroid's offset from the image's center in units
-of that spread, so that it doesn't change with distance. Both are scaled to
-roughly degrees of lean, from nominal body proportions (see LANDMARK_SETS).
+Per frame (in the inference worker), two features: how far the user leans
+right, and forward, in roughly degrees. By default they come from the head's
+pose that the face landmarker estimates (`face_lean_features`): where the
+head pivots on the neck, which a lean moves but turning, nodding or tilting
+the head hardly does. Or from a set of pose landmarks (`lean_features`): where
+they are left to right, and how big they look. Size is the log of their
+spread about their centroid (their RMS distance from it), which grows as the
+user leans towards the camera. Position is the centroid's offset from the
+image's center in units of that spread, so that it doesn't change with
+distance. Either way, they're scaled to degrees from nominal body proportions.
 
 The rest happens in the filter (BodyJoystick). The center is the user's
 resting posture: the median of a long window of features, so that it
@@ -39,8 +42,9 @@ DEFAULT_SENSITIVITY = 0.1
 # Degrees of lean from the resting posture that don't move the joystick
 DEFAULT_DEADZONE = 3.0
 
-# The landmarks that measure the lean (see LANDMARK_SETS)
-DEFAULT_LANDMARKS = "head"
+# What measures the lean: the head's pose from the face landmarker ("face"),
+# or a set of pose landmarks (see LANDMARK_SETS)
+DEFAULT_LANDMARKS = "face"
 
 # The center is the median of the last CENTER_WINDOW seconds of features,
 # taken at CENTER_RATE (Hz)
@@ -101,11 +105,37 @@ LANDMARK_SETS = {
     "shoulders": _landmark_set(SHOULDER_POINTS, 18, 50, distance_cm=70),
 }
 
-LandmarkSetId = Literal["head", "head_shoulders", "shoulders"]
-assert set(LandmarkSetId.__args__) == set(LANDMARK_SETS)
+LandmarkSetId = Literal["face", "head", "head_shoulders", "shoulders"]
+assert set(LandmarkSetId.__args__) == {"face", *LANDMARK_SETS}
+
+# The point the head pivots about on the neck, in the face landmarker's
+# canonical face coordinates (cm; the eyes are at y 2.6, z 3.8): the point
+# that moved least in recordings of head turns, nods and tilts
+HEAD_PIVOT = np.array([0.0, -9.0, -5.5, 1.0])
+
+# Degrees of lean per cm the pivot moves: sideways, for a pivot about 70 cm
+# above the hips (which a seated lean pivots about); forward, more, since the
+# face landmarker's depth changes less than its sideways moves for the same
+# lean (matched to the head's pose landmarks on the same recordings)
+FACE_LATERAL_DEG = math.degrees(1 / 70)
+FACE_FORWARD_DEG = 1.5 * FACE_LATERAL_DEG
 
 
-def lean_features(landmarks, landmark_set=DEFAULT_LANDMARKS):
+def face_lean_features(transform):
+    """
+    One frame's lean features from the face landmarker's facial
+    transformation matrix (4 x 4: from canonical face coordinates to the
+    camera's, in cm, with x right in the image and the camera looking down
+    -z), in degrees: right (the user's right) and forward. Only their changes
+    mean anything. None if the matrix is degenerate.
+    """
+    x, _, z, w = np.asarray(transform, dtype=float) @ HEAD_PIVOT
+    if not (math.isfinite(x) and math.isfinite(z) and w == 1):
+        return None
+    return -x * FACE_LATERAL_DEG, z * FACE_FORWARD_DEG
+
+
+def lean_features(landmarks, landmark_set="head"):
     """
     One frame's lean features from its pose landmarks (33 x 3, in image
     units), in degrees: right (the user's right, so the image's left; the

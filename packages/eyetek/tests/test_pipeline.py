@@ -112,12 +112,12 @@ def test_body_assist_nudges_the_positions(registry):
     p = resolve(registry, tracking=dict(mode="head", joystick=joystick))
     assert p.weights == [0, 0, 1] and p.assist
     kwargs = p.instance_kwargs()["inference_kwargs"]
-    assert kwargs["positions"] and kwargs["lean_landmarks"] == "head"
+    assert kwargs["positions"] and kwargs["lean_landmarks"] == "face"
     filter_kwargs = kwargs["filter_kwargs"]
     assert filter_kwargs["joystick_kwargs"] == dict(
         sensitivity=None, deadzone=None, invert_y=False
     )
-    assert filter_kwargs["assist_kwargs"] == dict(speed=5)
+    assert filter_kwargs["assist_kwargs"] == dict(speed=5, deadzone=None)
 
     # Not in the Body mode, which has no positions, nor with custom weights
     p = resolve(registry, tracking=dict(mode="body", joystick=joystick))
@@ -127,13 +127,20 @@ def test_body_assist_nudges_the_positions(registry):
     p = resolve(registry, tracking=dict(weights=(1, 1, 0), joystick=joystick))
     assert p.joystick is None and not p.assist
 
-    with pytest.raises(PipelineError, match="Body assist"):
-        resolve(registry, tracking=dict(joystick=joystick), pose=False)
+    with pytest.raises(PipelineError, match="Body assist needs face"):
+        resolve(registry, tracking=dict(joystick=joystick), face=False)
 
 
-def test_body_mode_needs_pose_landmarks(registry):
-    with pytest.raises(PipelineError):
-        resolve(registry, tracking=dict(mode="body"), pose=False)
+def test_the_joystick_needs_its_landmarks(registry):
+    # The head's pose comes from face landmarking, and the other landmark
+    # sets from pose landmarking
+    resolve(registry, tracking=dict(mode="body"), pose=False)
+    with pytest.raises(PipelineError, match="needs face landmarking"):
+        resolve(registry, tracking=dict(mode="body"), face=False)
+    tracking = dict(mode="body", joystick=dict(landmarks="head"))
+    resolve(registry, tracking=tracking, face=False)
+    with pytest.raises(PipelineError, match="needs pose landmarking"):
+        resolve(registry, tracking=tracking, pose=False)
 
 
 def test_weights_override_the_body_mode(registry):

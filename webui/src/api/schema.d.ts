@@ -846,11 +846,11 @@ export interface components {
             invert_y?: boolean;
             /**
              * Landmarks
-             * @description The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
-             * @default head
+             * @description What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.
+             * @default face
              * @enum {string}
              */
-            landmarks?: "head" | "head_shoulders" | "shoulders";
+            landmarks?: "face" | "head" | "head_shoulders" | "shoulders";
             /**
              * Assist
              * @description Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
@@ -887,11 +887,11 @@ export interface components {
             invert_y: boolean;
             /**
              * Landmarks
-             * @description The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
-             * @default head
+             * @description What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.
+             * @default face
              * @enum {string}
              */
-            landmarks: "head" | "head_shoulders" | "shoulders";
+            landmarks: "face" | "head" | "head_shoulders" | "shoulders";
             /**
              * Assist
              * @description Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.

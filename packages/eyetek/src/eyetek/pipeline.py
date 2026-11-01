@@ -98,7 +98,9 @@ class ResolvedPipeline:
             assist_speed = joystick.pop("assist_speed")
             filter_kwargs["joystick_kwargs"] = joystick
             if self.assist:
-                filter_kwargs["assist_kwargs"] = dict(speed=assist_speed)
+                filter_kwargs["assist_kwargs"] = dict(
+                    speed=assist_speed, deadzone=joystick["deadzone"]
+                )
         return dict(
             cameras=self.cameras,
             public=public,
@@ -176,10 +178,13 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
     if tracking.weights is None:
         assist = tracking.joystick.assist and weights is not None
         if mode.joystick or assist:
-            if not config.pose:
-                what = "Body assist" if assist else f"The {mode.label} mode"
-                raise PipelineError(f"{what} needs pose landmarking")
+            what = "Body assist" if assist else f"The {mode.label} mode"
             joystick = tracking.joystick.model_dump()
+            if joystick["landmarks"] == "face":
+                if not config.face:
+                    raise PipelineError(f"{what} needs face landmarking")
+            elif not config.pose:
+                raise PipelineError(f"{what} needs pose landmarking")
 
     # Gestures
     gesture_camera = None

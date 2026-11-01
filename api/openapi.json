@@ -2069,13 +2069,14 @@
           "landmarks": {
             "type": "string",
             "enum": [
+              "face",
               "head",
               "head_shoulders",
               "shoulders"
             ],
             "title": "Landmarks",
-            "description": "The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.",
-            "default": "head"
+            "description": "What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.",
+            "default": "face"
           },
           "assist": {
             "type": "boolean",
@@ -2139,13 +2140,14 @@
           "landmarks": {
             "type": "string",
             "enum": [
+              "face",
               "head",
               "head_shoulders",
               "shoulders"
             ],
             "title": "Landmarks",
-            "description": "The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.",
-            "default": "head"
+            "description": "What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.",
+            "default": "face"
           },
           "assist": {
             "type": "boolean",

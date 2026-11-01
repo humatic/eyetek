@@ -288,11 +288,11 @@ class JoystickConfig(BaseModel):
     Leaning forward moves the cursor down instead of up.
     """
     landmarks: Annotated[
-        Literal["head", "head_shoulders", "shoulders"],
+        Literal["face", "head", "head_shoulders", "shoulders"],
         Field(title="Landmarks"),
-    ] = "head"
+    ] = "face"
     """
-    The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+    What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.
     """
     assist: Annotated[bool, Field(title="Assist")] = False
     """
@@ -328,11 +328,11 @@ class JoystickSettings(BaseModel):
     Leaning forward moves the cursor down instead of up.
     """
     landmarks: Annotated[
-        Literal["head", "head_shoulders", "shoulders"],
+        Literal["face", "head", "head_shoulders", "shoulders"],
         Field(title="Landmarks"),
     ]
     """
-    The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+    What measures the lean: the head's pose, from face landmarking (face), or pose landmarks: the head's, the head's and shoulders', or the shoulders'.
     """
     assist: Annotated[bool, Field(title="Assist")]
     """

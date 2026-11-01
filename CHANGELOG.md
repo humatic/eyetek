@@ -14,16 +14,21 @@ what's planned.
   the farther you lean from your resting posture, with no calibration. A
   lean held for about half a minute becomes the new resting posture. Its
   settings, `tracking.joystick`, are only in the API so far:
-  `sensitivity`, `deadzone` (degrees), `invert_y`, and `landmarks` (the
-  head's, the head's and shoulders', or the shoulders').
+  `sensitivity`, `deadzone` (degrees), `invert_y`, and `landmarks`: what
+  measures the lean, by default the head's pose from face landmarking
+  (where the head pivots on the neck, which turning or nodding the head
+  hardly moves), or pose landmarks (the head's, the head's and
+  shoulders', or the shoulders').
 - `joystick` events: a joystick's angle from rest and its velocity, which
   apps move the cursor with in the Body mode, since it sends no positions.
   The web app's tracking test follows them. Python client:
   `JoystickEvent`.
 - Body assist, in the Head + Eyes, Head and Eyes modes: leaning nudges the
-  cursor from where the head and eyes put it, and the nudge sticks until
-  you look elsewhere. Turn it on in the web app's tracking settings, or
-  with `tracking.joystick.assist` (and its speed, `assist_speed`).
+  cursor from where the head and eyes put it. While you lean beyond the
+  dead zone, only the lean moves the cursor, since leaning moves the head
+  too; back at rest, the nudge sticks until you look elsewhere. Turn it on
+  in the web app's tracking settings, or with `tracking.joystick.assist`
+  (and its speed, `assist_speed`).
 
 ### Changed
 
