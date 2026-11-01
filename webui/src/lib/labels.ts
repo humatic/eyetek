@@ -1,5 +1,7 @@
 // Human-readable names for what the API reports by id.
 
+import type { Schemas } from "@/api/client"
+
 // "HEAD_TILT_LEFT" -> "Head tilt left"
 export function gestureLabel(name: string) {
   const words = name.toLowerCase().split("_")
@@ -22,6 +24,14 @@ export const TRACK_MODE_DESCRIPTIONS: Record<string, string> = {
   head: "Only head movement steers the cursor.",
   eyes: "Only eye movement steers the cursor. Fast, but less accurate.",
   body: "Lean your body to push the cursor, like a joystick. No calibration needed.",
+}
+
+// What measures the body joystick's lean (tracking.joystick.landmarks)
+export const LEAN_SOURCES: Record<Schemas["JoystickSettings"]["landmarks"], string> = {
+  face: "Head pose (recommended)",
+  head: "Head landmarks",
+  head_shoulders: "Head and shoulder landmarks",
+  shoulders: "Shoulder landmarks",
 }
 
 export function formatDate(ms?: number | null) {

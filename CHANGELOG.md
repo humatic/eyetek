@@ -13,8 +13,9 @@ what's planned.
 - A Body tracking mode: leaning moves the cursor like a joystick, faster
   the farther you lean from your resting posture, with no calibration. A
   lean held for about half a minute becomes the new resting posture. Its
-  settings, `tracking.joystick`, are only in the API so far:
-  `sensitivity`, `deadzone` (degrees), `invert_y`, and `landmarks`: what
+  settings, `tracking.joystick`, are in the web app's tracking settings,
+  with a live view of your lean against the dead zone: `sensitivity`,
+  `deadzone` (degrees), `invert_y` (API only), and `landmarks`: what
   measures the lean, by default the head's pose from face landmarking
   (where the head pivots on the neck, which turning or nodding the head
   hardly moves), or pose landmarks (the head's, the head's and

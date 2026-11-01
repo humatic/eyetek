@@ -100,9 +100,7 @@ app calls it the *cursor*. Apps often draw it as one.)
       you usually sit, the faster it moves. Small leans, within a few
       degrees, don't move it. It needs no calibration, and it learns your
       resting posture as you go: a lean held for about half a minute
-      becomes the new rest. It measures the lean from where your head
-      pivots on your neck, so turning or nodding your head hardly counts. Its settings (`tracking.joystick`) are only
-      in the API so far.
+      becomes the new rest.
 - **Body assist** (in the Head + Eyes, Head and Eyes modes): lean to nudge
   the cursor onto the exact spot when the head and eyes put it a little
   off. While you lean beyond the dead zone, the cursor ignores your head
@@ -112,6 +110,15 @@ app calls it the *cursor*. Apps often draw it as one.)
   6 cm from where the head and eyes put it. Other movements, such as
   shrugging, can read as leans too: if the cursor stops following your
   eyes too often, widen the dead zone.
+- **Dead zone**, **Sensitivity**, **Lean measured from** (in the Body
+  mode, or with Body assist): how far you can lean before the cursor
+  moves, in degrees; how much faster it moves for each degree past that;
+  and what measures the lean. *Head pose* (recommended) measures where
+  your head pivots on your neck, so turning or nodding your head hardly
+  counts; the others follow body landmarks. **Your lean** shows, while
+  tracking runs, how far you lean from rest against the dead zone.
+  Changing them restarts tracking, which learns your resting posture
+  again.
 - **Steadiness**: damps cursor movements smaller than this many
   centimeters on the screen, such as jitter; larger ones pass through
   unchanged. Higher holds the cursor stiller, but makes small, deliberate

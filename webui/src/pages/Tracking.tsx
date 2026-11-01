@@ -3,9 +3,10 @@ import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
 
-import { api, type ModelInfo } from "@/api/client"
+import { api, type ModelInfo, type Schemas } from "@/api/client"
 import { CameraSelect } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
+import { JoystickView } from "@/components/JoystickView"
 import { OverriddenBadge, useOverrides } from "@/components/Overrides"
 import { SharedBadge } from "@/components/Profiles"
 import {
@@ -25,10 +26,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { findCamera } from "@/lib/cameras"
-import { TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
+import { LEAN_SOURCES, TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
 import { clientName, overriddenValue } from "@/lib/overrides"
 import { formatScreenSize } from "@/lib/screen"
 import { useServer } from "@/state/server"
@@ -36,6 +38,8 @@ import { useData } from "@/state/useData"
 import { useSettings } from "@/state/useSettings"
 
 const DEFAULT_SMOOTHING = 2.5 // cm, the server's default
+const DEFAULT_DEADZONE = 3 // degrees, the server's default
+const DEFAULT_SENSITIVITY = 0.1 // the server's default
 
 export function TrackingPage() {
   const { meta } = useServer()
@@ -45,6 +49,10 @@ export function TrackingPage() {
   const smoothing = settings?.tracking.smoothing ?? DEFAULT_SMOOTHING
   const mode = meta?.track_modes.find((m) => m.id === settings?.tracking.mode)
   const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
+  const joystick = settings?.tracking.joystick
+  // The body joystick drives the cursor in the Body mode, and nudges it with
+  // Body assist in the others
+  const usesJoystick = mode && (mode.joystick || (mode.weights !== null && joystick?.assist))
 
   return (
     <>
@@ -148,6 +156,8 @@ export function TrackingPage() {
             </SettingRow>
           )}
 
+          {usesJoystick && joystick && <JoystickSettings joystick={joystick} />}
+
           <SettingRow
             label="Steadiness"
             htmlFor="smoothing"
@@ -203,6 +213,104 @@ export function TrackingPage() {
           onUse={(id) => update({ tracking: { calibrations: { [camera.camera_uid]: id } } })}
         />
       )}
+    </>
+  )
+}
+
+type Joystick = Schemas["JoystickSettings"]
+
+function JoystickSettings({ joystick }: { joystick: Joystick }) {
+  const { settings, update, saving } = useSettings()
+  const [deadzoneDraft, setDeadzoneDraft] = useState<number | null>(null)
+  const [sensitivityDraft, setSensitivityDraft] = useState<number | null>(null)
+  const deadzone = deadzoneDraft ?? joystick.deadzone ?? DEFAULT_DEADZONE
+  const sensitivity = sensitivityDraft ?? joystick.sensitivity ?? DEFAULT_SENSITIVITY
+  const disabled = !settings || saving
+
+  return (
+    <>
+      <SettingRow
+        label="Dead zone"
+        htmlFor="joystick-deadzone"
+        description="How far you can lean from how you usually sit before the cursor moves. Wider ignores more of your everyday movement. With Body assist, the cursor stops following your head and eyes beyond it."
+        badge={<OverriddenBadge path={["tracking", "joystick", "deadzone"]} />}
+      >
+        <div className="flex items-center gap-4">
+          <Slider
+            id="joystick-deadzone"
+            min={0}
+            max={10}
+            step={0.5}
+            value={[deadzone]}
+            onValueChange={([v]) => setDeadzoneDraft(v)}
+            onValueCommit={([v]) => {
+              setDeadzoneDraft(null)
+              update({ tracking: { joystick: { deadzone: v } } })
+            }}
+            disabled={disabled}
+            aria-label="Dead zone"
+          />
+          <span className="w-16 shrink-0 text-right tabular-nums text-muted-foreground">{deadzone.toFixed(1)}°</span>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        label="Sensitivity"
+        htmlFor="joystick-sensitivity"
+        description="How much faster the cursor moves for each degree you lean past the dead zone."
+        badge={<OverriddenBadge path={["tracking", "joystick", "sensitivity"]} />}
+      >
+        <div className="flex items-center gap-4">
+          <Slider
+            id="joystick-sensitivity"
+            min={0.02}
+            max={0.4}
+            step={0.01}
+            value={[sensitivity]}
+            onValueChange={([v]) => setSensitivityDraft(v)}
+            onValueCommit={([v]) => {
+              setSensitivityDraft(null)
+              update({ tracking: { joystick: { sensitivity: v } } })
+            }}
+            disabled={disabled}
+            aria-label="Sensitivity"
+          />
+          <span className="w-16 shrink-0 text-right tabular-nums text-muted-foreground">{sensitivity.toFixed(2)}</span>
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        label="Lean measured from"
+        htmlFor="joystick-landmarks"
+        description="Head pose: where your head pivots on your neck, so turning or nodding your head hardly counts. The others follow body landmarks."
+        badge={<OverriddenBadge path={["tracking", "joystick", "landmarks"]} />}
+      >
+        <Select
+          value={joystick.landmarks}
+          onValueChange={(landmarks) =>
+            update({ tracking: { joystick: { landmarks: landmarks as Joystick["landmarks"] } } })
+          }
+          disabled={disabled}
+        >
+          <SelectTrigger id="joystick-landmarks" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(LEAN_SOURCES).map(([id, label]) => (
+              <SelectItem key={id} value={id}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </SettingRow>
+
+      <SettingRow
+        label="Your lean"
+        description="Inside the circle, the dead zone, leaning doesn't move the cursor. Changing these settings restarts tracking for a moment, and it learns your resting posture again."
+      >
+        <JoystickView deadzone={deadzone} />
+      </SettingRow>
     </>
   )
 }
