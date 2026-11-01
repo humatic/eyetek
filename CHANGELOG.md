@@ -27,8 +27,9 @@ what's planned.
 - Body assist, in the Head + Eyes, Head and Eyes modes: leaning offsets
   the cursor from where the head and eyes put it, the farther the more,
   up to a few cm (6 at the default sensitivity, and in proportion to it);
-  at rest, they move it as before. Turn it on in the web app's tracking
-  settings, or with `tracking.joystick.assist`.
+  at rest, they move it as before. Turn it on in its section of the web
+  app's tracking settings, where it's marked experimental, or with
+  `tracking.joystick.assist`.
 
 ### Changed
 

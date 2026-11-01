@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -40,6 +40,10 @@ import { useSettings } from "@/state/useSettings"
 const DEFAULT_SMOOTHING = 2.5 // cm, the server's default
 const DEFAULT_DEADZONE = 3 // degrees, the server's default
 const DEFAULT_SENSITIVITY = 0.1 // the server's default
+// Body assist's offset: cm per unit of the joystick's velocity, growing until
+// this many degrees past the dead zone (the server's assist.py)
+const ASSIST_REACH = 10
+const ASSIST_FULL_LEAN = 6
 
 export function TrackingPage() {
   const { meta } = useServer()
@@ -50,9 +54,6 @@ export function TrackingPage() {
   const mode = meta?.track_modes.find((m) => m.id === settings?.tracking.mode)
   const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
   const joystick = settings?.tracking.joystick
-  // The body joystick drives the cursor in the Body mode, and nudges it with
-  // Body assist in the others
-  const usesJoystick = mode && (mode.joystick || (mode.weights !== null && joystick?.assist))
 
   return (
     <>
@@ -140,24 +141,6 @@ export function TrackingPage() {
             </RadioGroup>
           </div>
 
-          {mode && mode.weights !== null && (
-            <SettingRow
-              label="Body assist"
-              htmlFor="body-assist"
-              description="Lean to nudge the cursor onto the exact spot. The nudge sticks until you look elsewhere."
-              badge={<OverriddenBadge path={["tracking", "joystick", "assist"]} />}
-            >
-              <Switch
-                id="body-assist"
-                checked={settings?.tracking.joystick.assist ?? false}
-                onCheckedChange={(assist) => update({ tracking: { joystick: { assist } } })}
-                disabled={!settings || saving}
-              />
-            </SettingRow>
-          )}
-
-          {usesJoystick && joystick && <JoystickSettings joystick={joystick} />}
-
           <SettingRow
             label="Steadiness"
             htmlFor="smoothing"
@@ -205,6 +188,50 @@ export function TrackingPage() {
         </CardContent>
       </Card>
 
+      {/* The body joystick drives the cursor in the Body mode, and offsets
+          it with Body assist in the others */}
+      {mode && joystick && mode.joystick && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl">Body joystick</CardTitle>
+            <CardDescription>How leaning moves the cursor.</CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y">
+            <JoystickSettings joystick={joystick} />
+          </CardContent>
+        </Card>
+      )}
+      {mode && joystick && mode.weights !== null && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+              <label htmlFor="body-assist">Body assist</label>
+              <Badge variant="outline" className="font-normal">
+                Experimental
+              </Badge>
+              <OverriddenBadge path={["tracking", "joystick", "assist"]} />
+            </CardTitle>
+            <CardDescription>
+              Lean to shift the cursor from where your head and eyes put it, onto the exact spot. Sit back up, and
+              it's where they put it again.
+            </CardDescription>
+            <CardAction>
+              <Switch
+                id="body-assist"
+                checked={joystick.assist}
+                onCheckedChange={(assist) => update({ tracking: { joystick: { assist } } })}
+                disabled={!settings || saving}
+              />
+            </CardAction>
+          </CardHeader>
+          {joystick.assist && (
+            <CardContent className="divide-y">
+              <JoystickSettings joystick={joystick} assist />
+            </CardContent>
+          )}
+        </Card>
+      )}
+
       {camera && settings && (
         <Calibrations
           cameraUid={camera.camera_uid}
@@ -219,7 +246,8 @@ export function TrackingPage() {
 
 type Joystick = Schemas["JoystickSettings"]
 
-function JoystickSettings({ joystick }: { joystick: Joystick }) {
+// Body assist (`assist`) shifts the cursor by the lean, rather than moving it
+function JoystickSettings({ joystick, assist = false }: { joystick: Joystick; assist?: boolean }) {
   const { settings, update, saving } = useSettings()
   const [deadzoneDraft, setDeadzoneDraft] = useState<number | null>(null)
   const [sensitivityDraft, setSensitivityDraft] = useState<number | null>(null)
@@ -232,7 +260,7 @@ function JoystickSettings({ joystick }: { joystick: Joystick }) {
       <SettingRow
         label="Dead zone"
         htmlFor="joystick-deadzone"
-        description="How far you can lean from how you usually sit before the cursor moves. Wider ignores more of your everyday movement. With Body assist, the cursor stops following your head and eyes beyond it."
+        description={`How far you can lean from how you usually sit before the cursor ${assist ? "shifts" : "moves"}. Wider ignores more of your everyday movement.`}
         badge={<OverriddenBadge path={["tracking", "joystick", "deadzone"]} />}
       >
         <div className="flex items-center gap-4">
@@ -257,7 +285,11 @@ function JoystickSettings({ joystick }: { joystick: Joystick }) {
       <SettingRow
         label="Sensitivity"
         htmlFor="joystick-sensitivity"
-        description="How much faster the cursor moves for each degree you lean past the dead zone."
+        description={
+          assist
+            ? `How far the cursor shifts for each degree you lean past the dead zone: ${(ASSIST_REACH * sensitivity).toFixed(1)} cm, up to ${(ASSIST_REACH * sensitivity * ASSIST_FULL_LEAN).toFixed(1)} cm.`
+            : "How much faster the cursor moves for each degree you lean past the dead zone."
+        }
         badge={<OverriddenBadge path={["tracking", "joystick", "sensitivity"]} />}
       >
         <div className="flex items-center gap-4">
@@ -307,7 +339,7 @@ function JoystickSettings({ joystick }: { joystick: Joystick }) {
 
       <SettingRow
         label="Your lean"
-        description="Inside the circle, the dead zone, leaning doesn't move the cursor. Changing these settings restarts tracking for a moment, and it learns your resting posture again."
+        description={`Inside the circle, the dead zone, leaning doesn't ${assist ? "shift" : "move"} the cursor. Changing these settings restarts tracking for a moment, and it learns your resting posture again.`}
       >
         <JoystickView deadzone={deadzone} />
       </SettingRow>

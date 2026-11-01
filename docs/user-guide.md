@@ -101,24 +101,6 @@ app calls it the *cursor*. Apps often draw it as one.)
       degrees, don't move it. It needs no calibration, and it learns your
       resting posture as you go: a lean held for about half a minute
       becomes the new rest.
-- **Body assist** (in the Head + Eyes, Head and Eyes modes): lean to move
-  the cursor onto the exact spot when the head and eyes put it a little
-  off. Your head and eyes move the cursor as before; leaning past the dead
-  zone shifts it from where they put it, the farther you lean the more,
-  up to 6 cm at the default sensitivity (and in proportion to it). Sit
-  back up and it's where your head and eyes put it again, so hold the
-  lean while you click. Leaning moves your head too, which moves the
-  cursor as well: lean until it's on the spot.
-- **Dead zone**, **Sensitivity**, **Lean measured from** (in the Body
-  mode, or with Body assist): how far you can lean before the cursor
-  moves, in degrees; how much faster it moves for each degree past that
-  (with Body assist, how much farther it shifts); and what measures the
-  lean. *Head pose* (recommended) measures where
-  your head pivots on your neck, so turning or nodding your head hardly
-  counts; the others follow body landmarks. **Your lean** shows, while
-  tracking runs, how far you lean from rest against the dead zone.
-  Changing them restarts tracking, which learns your resting posture
-  again.
 - **Steadiness**: damps cursor movements smaller than this many
   centimeters on the screen, such as jitter; larger ones pass through
   unchanged. Higher holds the cursor stiller, but makes small, deliberate
@@ -129,6 +111,28 @@ app calls it the *cursor*. Apps often draw it as one.)
   and height. Until it's set, Eyetek assumes 96 pixels per inch: tracking
   still works once calibrated, but centimeters are only nominal. After
   changing it, calibrate again.
+- **Body assist** (experimental; in the Head + Eyes, Head and Eyes modes,
+  in its own section): lean to move the cursor onto the exact spot when
+  the head and eyes put it a little off. Your head and eyes move the
+  cursor as before; leaning past the dead zone shifts it from where they
+  put it, the farther you lean the more, up to 6 cm at the default
+  sensitivity (and in proportion to it). Sit back up and it's where your
+  head and eyes put it again, so hold the lean while you click. Leaning
+  moves your head too, which moves the cursor as well: lean until it's on
+  the spot.
+- **Body joystick** (in the Body mode), or Body assist's section once it's
+  on, sets how leaning works. Changing these restarts tracking, which
+  learns your resting posture again.
+    - **Dead zone**: how far you can lean, in degrees, before the cursor
+      moves.
+    - **Sensitivity**: how much faster it moves for each degree past the
+      dead zone; with Body assist, how much farther it shifts, which the
+      section spells out in centimeters.
+    - **Lean measured from**: *Head pose* (recommended) measures where
+      your head pivots on your neck, so turning or nodding your head
+      hardly counts; the others follow body landmarks.
+    - **Your lean**: while tracking runs, how far you lean from rest,
+      against the dead zone.
 - **Calibrations**: the calibrations made for this camera.
     - The *Active* one is used whenever tracking runs with this camera.
       **Use** makes another one active.
