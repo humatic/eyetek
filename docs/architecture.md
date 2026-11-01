@@ -137,6 +137,14 @@ They listen on `127.0.0.1`, or on every interface with `--public`.
    of it becomes the new rest), smooths the lean with a One Euro filter,
    and turns it into a velocity beyond a dead zone. The result is the
    `joystick` event; apps move the cursor with it.
+6. **Body assist** (`assist.py`): in the other modes, a small Kalman
+   filter combines the joystick with the positions. It tracks the cursor
+   and the tracker's error there: while the joystick is pushed, the
+   cursor moves with it and differences from the tracker count as its
+   error, so the nudge sticks; at rest, the cursor follows the tracker,
+   keeping the correction. A correction is at most 6 cm, fades over half
+   a minute, and is dropped when the tracker moves 10 cm from where it
+   began; while the tracker moves fast, the cursor follows it.
 
 The generic model (`assets/base.pt`) works with any camera. A calibration
 is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).

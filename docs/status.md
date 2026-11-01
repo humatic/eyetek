@@ -36,7 +36,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 |---|---|
 | Gaze and head tracking, with one camera | Works |
 | Tracking calibration | Works |
-| Body joystick: leaning moves the cursor (Body tracking mode) | Experimental. Its settings are only in the API so far |
+| Body joystick: leaning moves the cursor (Body tracking mode), or nudges it (Body assist) | Experimental. Its settings, but for Body assist, are only in the API so far |
 | Gesture recognition: 18 gestures, trained per user | Works |
 | Web app for setup and testing | Works. English only; tested in Chrome |
 | HTTP API, and events over WebSocket and ZeroMQ | Works; may change before 1.0 (see [Stability](#stability)) |

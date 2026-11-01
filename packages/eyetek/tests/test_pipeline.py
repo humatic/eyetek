@@ -107,6 +107,30 @@ def test_body_mode_runs_the_joystick_alone(registry):
     )
 
 
+def test_body_assist_nudges_the_positions(registry):
+    joystick = dict(assist=True, assist_speed=5)
+    p = resolve(registry, tracking=dict(mode="head", joystick=joystick))
+    assert p.weights == [0, 0, 1] and p.assist
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert kwargs["positions"] and kwargs["lean_landmarks"] == "head"
+    filter_kwargs = kwargs["filter_kwargs"]
+    assert filter_kwargs["joystick_kwargs"] == dict(
+        sensitivity=None, deadzone=None, invert_y=False
+    )
+    assert filter_kwargs["assist_kwargs"] == dict(speed=5)
+
+    # Not in the Body mode, which has no positions, nor with custom weights
+    p = resolve(registry, tracking=dict(mode="body", joystick=joystick))
+    assert p.joystick is not None and not p.assist
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert "assist_kwargs" not in kwargs["filter_kwargs"]
+    p = resolve(registry, tracking=dict(weights=(1, 1, 0), joystick=joystick))
+    assert p.joystick is None and not p.assist
+
+    with pytest.raises(PipelineError, match="Body assist"):
+        resolve(registry, tracking=dict(joystick=joystick), pose=False)
+
+
 def test_body_mode_needs_pose_landmarks(registry):
     with pytest.raises(PipelineError):
         resolve(registry, tracking=dict(mode="body"), pose=False)

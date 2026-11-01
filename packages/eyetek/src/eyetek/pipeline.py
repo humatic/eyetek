@@ -40,6 +40,7 @@ class ResolvedPipeline:
     broadcast_video: bool = False
     plugins: list = field(default_factory=list)
     joystick: dict | None = None  # the body joystick's settings, if used
+    assist: bool = False  # Body assist: the joystick nudges the positions
 
     @property
     def cameras(self):
@@ -93,7 +94,11 @@ class ResolvedPipeline:
         if self.joystick is not None:
             joystick = dict(self.joystick)
             lean_landmarks = joystick.pop("landmarks")
+            joystick.pop("assist")
+            assist_speed = joystick.pop("assist_speed")
             filter_kwargs["joystick_kwargs"] = joystick
+            if self.assist:
+                filter_kwargs["assist_kwargs"] = dict(speed=assist_speed)
         return dict(
             cameras=self.cameras,
             public=public,
@@ -161,17 +166,20 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
             raise PipelineError(str(e))
 
     # Custom weights override the mode, so they always mix positions without
-    # the joystick (as calibration needs)
+    # the joystick (as calibration needs). Body assist only applies to modes
+    # with positions.
     mode = track_mode(tracking.mode)
     weights = tracking.weights or mode.weights
     weights = None if weights is None else list(weights)
     joystick = None
-    if tracking.weights is None and mode.joystick:
-        if not config.pose:
-            raise PipelineError(
-                f"The {mode.label} tracking mode needs pose landmarking"
-            )
-        joystick = tracking.joystick.model_dump()
+    assist = False
+    if tracking.weights is None:
+        assist = tracking.joystick.assist and weights is not None
+        if mode.joystick or assist:
+            if not config.pose:
+                what = "Body assist" if assist else f"The {mode.label} mode"
+                raise PipelineError(f"{what} needs pose landmarking")
+            joystick = tracking.joystick.model_dump()
 
     # Gestures
     gesture_camera = None
@@ -219,6 +227,7 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         weights=weights,
         smoothing=tracking.smoothing,
         joystick=joystick,
+        assist=assist,
         gestures=[str(g) for g in reported or []],
         gesture_model_ids=gesture_ids,
         gesture_model_paths=gesture_paths,

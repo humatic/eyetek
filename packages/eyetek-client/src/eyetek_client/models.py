@@ -257,9 +257,17 @@ class Deadzone(RootModel[float]):
     """
 
 
+class AssistSpeed(RootModel[float]):
+    root: Annotated[float, Field(gt=0.0, title="Assist Speed")]
+    """
+    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+    """
+
+
 class JoystickConfig(BaseModel):
     """
-    The body joystick, which drives the cursor in the Body tracking mode.
+    The body joystick, which drives the cursor in the Body tracking mode, and
+    nudges it with Body assist in the others.
     """
 
     model_config = ConfigDict(
@@ -286,11 +294,22 @@ class JoystickConfig(BaseModel):
     """
     The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
     """
+    assist: Annotated[bool, Field(title="Assist")] = False
+    """
+    Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
+    """
+    assist_speed: Annotated[
+        AssistSpeed | None, Field(title="Assist Speed")
+    ] = None
+    """
+    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+    """
 
 
 class JoystickSettings(BaseModel):
     """
-    The body joystick, which drives the cursor in the Body tracking mode.
+    The body joystick, which drives the cursor in the Body tracking mode, and
+    nudges it with Body assist in the others.
     """
 
     model_config = ConfigDict(
@@ -314,6 +333,14 @@ class JoystickSettings(BaseModel):
     ]
     """
     The landmarks that measure the lean: the head's, the head's and shoulders', or the shoulders'.
+    """
+    assist: Annotated[bool, Field(title="Assist")]
+    """
+    Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
+    """
+    assist_speed: Annotated[AssistSpeed | None, Field(title="Assist Speed")]
+    """
+    Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
     """
 
 

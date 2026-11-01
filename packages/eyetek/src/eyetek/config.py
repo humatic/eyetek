@@ -12,6 +12,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import body
+from .assist import DEFAULT_SPEED as DEFAULT_ASSIST_SPEED
 from .gestures import Gesture
 from .tracking import DEFAULT_TRACK_MODE, TrackModeId
 
@@ -37,7 +38,10 @@ class ResponseModel(BaseModel):
 
 
 class JoystickConfig(StrictModel):
-    """The body joystick, which drives the cursor in the Body tracking mode."""
+    """
+    The body joystick, which drives the cursor in the Body tracking mode, and
+    nudges it with Body assist in the others.
+    """
 
     sensitivity: float | None = Field(
         default=None,
@@ -60,6 +64,18 @@ class JoystickConfig(StrictModel):
         default=body.DEFAULT_LANDMARKS,
         description="The landmarks that measure the lean: the head's, the "
         "head's and shoulders', or the shoulders'.",
+    )
+    assist: bool = Field(
+        default=False,
+        description="Body assist: in the tracking modes with positions "
+        "(head, eyes), leaning nudges the cursor from where they put it, and "
+        "the nudge sticks until you look elsewhere.",
+    )
+    assist_speed: float | None = Field(
+        default=None,
+        gt=0,
+        description="Body assist's cursor speed (cm/s) at velocity 1. "
+        f"Default: {DEFAULT_ASSIST_SPEED:g}.",
     )
 
 

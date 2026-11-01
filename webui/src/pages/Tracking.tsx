@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Slider } from "@/components/ui/slider"
+import { Switch } from "@/components/ui/switch"
 import { findCamera } from "@/lib/cameras"
 import { TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
 import { clientName, overriddenValue } from "@/lib/overrides"
@@ -42,6 +43,7 @@ export function TrackingPage() {
   const { data: cameras } = useData(api.cameras, [])
   const camera = settings && cameras ? findCamera(settings.tracking.camera, cameras) : undefined
   const smoothing = settings?.tracking.smoothing ?? DEFAULT_SMOOTHING
+  const mode = meta?.track_modes.find((m) => m.id === settings?.tracking.mode)
   const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
 
   return (
@@ -129,6 +131,22 @@ export function TrackingPage() {
               ))}
             </RadioGroup>
           </div>
+
+          {mode && mode.weights !== null && (
+            <SettingRow
+              label="Body assist"
+              htmlFor="body-assist"
+              description="Lean to nudge the cursor onto the exact spot. The nudge sticks until you look elsewhere."
+              badge={<OverriddenBadge path={["tracking", "joystick", "assist"]} />}
+            >
+              <Switch
+                id="body-assist"
+                checked={settings?.tracking.joystick.assist ?? false}
+                onCheckedChange={(assist) => update({ tracking: { joystick: { assist } } })}
+                disabled={!settings || saving}
+              />
+            </SettingRow>
+          )}
 
           <SettingRow
             label="Steadiness"

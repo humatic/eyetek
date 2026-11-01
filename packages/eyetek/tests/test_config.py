@@ -47,6 +47,7 @@ def test_validation():
         dict(sensitivity=0),
         dict(deadzone=-1),
         dict(landmarks="feet"),
+        dict(assist_speed=0),
         dict(sensitivty=1),
     ):
         with pytest.raises(ValidationError):

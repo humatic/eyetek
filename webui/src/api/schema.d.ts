@@ -824,7 +824,8 @@ export interface components {
         };
         /**
          * JoystickConfig
-         * @description The body joystick, which drives the cursor in the Body tracking mode.
+         * @description The body joystick, which drives the cursor in the Body tracking mode, and
+         *     nudges it with Body assist in the others.
          */
         JoystickConfig: {
             /**
@@ -850,10 +851,22 @@ export interface components {
              * @enum {string}
              */
             landmarks?: "head" | "head_shoulders" | "shoulders";
+            /**
+             * Assist
+             * @description Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
+             * @default false
+             */
+            assist?: boolean;
+            /**
+             * Assist Speed
+             * @description Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+             */
+            assist_speed?: number | null;
         };
         /**
          * JoystickSettings
-         * @description The body joystick, which drives the cursor in the Body tracking mode.
+         * @description The body joystick, which drives the cursor in the Body tracking mode, and
+         *     nudges it with Body assist in the others.
          */
         JoystickSettings: {
             /**
@@ -879,6 +892,17 @@ export interface components {
              * @enum {string}
              */
             landmarks: "head" | "head_shoulders" | "shoulders";
+            /**
+             * Assist
+             * @description Body assist: in the tracking modes with positions (head, eyes), leaning nudges the cursor from where they put it, and the nudge sticks until you look elsewhere.
+             * @default false
+             */
+            assist: boolean;
+            /**
+             * Assist Speed
+             * @description Body assist's cursor speed (cm/s) at velocity 1. Default: 10.
+             */
+            assist_speed: number | null;
         };
         /** Meta */
         Meta: {

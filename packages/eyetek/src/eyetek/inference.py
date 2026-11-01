@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 import numpy as np
 import rich
@@ -12,6 +13,7 @@ from eyetek.common import ZmqProcMethod, get_now_ms
 
 from .addresses import get_event_sink_addr
 from .assets import get_base_model_path
+from .assist import AssistFilter
 from .body import STALE_AFTER, BodyJoystick, lean_features
 from .event_proxy import (
     send_event,
@@ -356,6 +358,42 @@ class JoystickAggregator:
         return self._last
 
 
+class AssistAggregator:
+    """
+    Body assist: the joystick nudges the positions from the head and eyes
+    (see assist.py). Its positions keep the face's components and variance.
+    """
+
+    def __init__(self, **assist_kwargs):
+        self._filter = AssistFilter(**assist_kwargs)
+        self._face = None  # latest FilteredPosition from the face
+        self._active = False  # the joystick was pushed at its last update
+
+    def proc_position(self, filtered_pos):
+        """The assisted FilteredPosition for one from the face."""
+        self._face = filtered_pos
+        xy = self._filter.position(
+            filtered_pos.timestamp, filtered_pos.mixed_pos
+        )
+        return self._position(filtered_pos.timestamp, xy)
+
+    def proc_joystick(self, joystick):
+        """A FilteredPosition if the joystick moves the cursor; else none."""
+        xy = self._filter.joystick(
+            joystick.timestamp, joystick.velocity, joystick.active
+        )
+        moving = self._active or joystick.active
+        self._active = joystick.active
+        if xy is None or not moving:
+            return []
+        return [self._position(joystick.timestamp, xy)]
+
+    def _position(self, timestamp, xy):
+        return dataclasses.replace(
+            self._face, timestamp=timestamp, mixed_pos=tuple(xy)
+        )
+
+
 class FilterWorker(ZmqProcMethod):
     def __init__(
         self,
@@ -363,6 +401,7 @@ class FilterWorker(ZmqProcMethod):
         fuse_kwargs=None,
         mixer_kwargs=None,
         joystick_kwargs=None,
+        assist_kwargs=None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -377,13 +416,26 @@ class FilterWorker(ZmqProcMethod):
         if joystick_kwargs is not None:
             self._joystick_agg = JoystickAggregator(**joystick_kwargs)
 
+        # Body assist: the joystick nudges the positions, if on
+        self._assist_agg = None
+        if assist_kwargs is not None:
+            self._assist_agg = AssistAggregator(**assist_kwargs)
+
     def _handle_raw_pos(self, raw_pos, out_socket):
         out_msg = self._raw_pos_agg(raw_pos)
+        if self._assist_agg:
+            out_msg = self._assist_agg.proc_position(out_msg)
         send_event(out_socket, out_msg)
 
     def _handle_raw_lean(self, raw_lean, out_socket):
         if self._joystick_agg:
             for out_msg in self._joystick_agg(raw_lean):
+                self._send_joystick(out_msg, out_socket)
+
+    def _send_joystick(self, joystick, out_socket):
+        send_event(out_socket, joystick)
+        if self._assist_agg:
+            for out_msg in self._assist_agg.proc_joystick(joystick):
                 send_event(out_socket, out_msg)
 
     def _handle_raw_gest(self, raw_gest, out_socket):
@@ -421,7 +473,7 @@ class FilterWorker(ZmqProcMethod):
                 if self._joystick_agg:
                     idle = self._joystick_agg.idle(get_now_ms())
                     if idle:
-                        send_event(inference_out, idle)
+                        self._send_joystick(idle, inference_out)
 
 
 class InferenceProcessor:

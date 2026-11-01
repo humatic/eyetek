@@ -62,7 +62,7 @@ today are:
 | Type | Sent | Contents |
 |---|---|---|
 | `position` | For every frame, while tracking (not in the Body mode) | Where on the screen the user points |
-| `joystick` | For every frame, in the Body mode | How far and how fast a joystick is pushed, for moving the cursor |
+| `joystick` | For every frame, in the Body mode or with Body assist | How far and how fast a joystick is pushed, for moving the cursor |
 | `gesture` | When a gesture starts or ends | The gesture's name, and `ACTIVE` or `INACTIVE` |
 | `raw_gesture` | For every frame, per trained gesture | How likely the gesture is right now, from 0 to 1 |
 | `raw_position` | For every frame, per camera | One camera's estimates, before combining cameras |
@@ -86,7 +86,9 @@ A position event:
 ```
 
 - **`mixed_pos` is the position to use**: the left eye, right eye and head
-  estimates combined according to the tracking mode, and smoothed.
+  estimates combined according to the tracking mode, and smoothed. With
+  Body assist on, it includes the nudges from leaning, and comes for the
+  body's frames too while one is moving it.
 - Positions are in **centimeters from the screen's top-left corner**, with
   y pointing down. To get pixels, multiply by the screen's pixels per
   centimeter, from the screen's size (see [Positions in
@@ -133,6 +135,8 @@ A joystick event:
 - `joystick` says what drives it: `body` (leaning) is the only one so far.
 - Joystick events come for each frame while the body is in view, and one
   at rest when it's lost while moving.
+- With Body assist, joystick events come too, but positions already
+  include the nudges: use the positions.
 
 A gesture event:
 

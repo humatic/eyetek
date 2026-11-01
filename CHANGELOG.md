@@ -20,6 +20,10 @@ what's planned.
   apps move the cursor with in the Body mode, since it sends no positions.
   The web app's tracking test follows them. Python client:
   `JoystickEvent`.
+- Body assist, in the Head + Eyes, Head and Eyes modes: leaning nudges the
+  cursor from where the head and eyes put it, and the nudge sticks until
+  you look elsewhere. Turn it on in the web app's tracking settings, or
+  with `tracking.joystick.assist` (and its speed, `assist_speed`).
 
 ### Changed
 
