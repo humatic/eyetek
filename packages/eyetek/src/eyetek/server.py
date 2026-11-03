@@ -386,23 +386,6 @@ class ServerManager:
             self._finetuner = None
 
 
-def add_public_argument(parser):
-    parser.add_argument(
-        "--public",
-        action="store_true",
-        help="listen on all network interfaces instead of localhost only "
-        "(no authentication yet; use on trusted networks only)",
-    )
-
-
-def warn_if_public(public):
-    if public:
-        logger.warning(
-            "Listening on all network interfaces without authentication. "
-            "Anyone on this network can control Eyetek and send it events."
-        )
-
-
 class ServerMixin:
     def init_server_manager(self, **defaults):
         """
@@ -414,13 +397,13 @@ class ServerMixin:
         self.add_finalizer(manager.cleanup)
         return manager
 
-    def start_web_server(self, server_manager, port=None, public=False):
+    def start_web_server(self, server_manager, port=None):
         """
-        Start the API web server. It will automatically exit upon program
-        shutdown.
+        Start the legacy API web server, on localhost only: it has no
+        authentication. It will automatically exit upon program shutdown.
         """
         assert isinstance(server_manager, ServerManager)
-        addr = get_web_api_addr(port=port, public=public)
+        addr = get_web_api_addr(port=port)
         init_state = dict(server_manager=server_manager)
         self.enter_context(threaded_web_server(addr, init_state=init_state))
 
@@ -437,7 +420,6 @@ class ServerProgram(ServerMixin, MainProgram):
         #     '--broadcast',
         #     action='store_true',
         #     help='enable video broadcasting')
-        add_public_argument(parser)
         parser.add_argument(
             "-v",
             "--verbose",
@@ -454,10 +436,8 @@ class ServerProgram(ServerMixin, MainProgram):
         self.single_instance()
 
         # Start API web server
-        public = getattr(args, "public", False)
-        warn_if_public(public)
-        manager = self.init_server_manager(public=public)
-        self.start_web_server(manager, public=public)
+        manager = self.init_server_manager()
+        self.start_web_server(manager)
 
         # Run until SIGINT
         while not self.stop_event.is_set():

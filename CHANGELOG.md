@@ -38,6 +38,13 @@ what's planned.
 - The settings file is version 4, and profiles version 3. Older ones are
   updated.
 
+### Removed
+
+- The demo app's `--public` option, which only opened the internal ZeroMQ
+  ports to the network.
+- The legacy server's `--public` option (`python -m eyetek.server`): its
+  older HTTP API has no access token. Use `eyetek serve --public`.
+
 
 ## 0.8.0 (2026-10-30)
 
