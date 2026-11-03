@@ -155,6 +155,20 @@ def test_aggregator_keeps_gestures_another_camera_reports():
     assert _states(agg.idle(t + 401)) == [GestureState.INACTIVE]
 
 
+def test_aggregator_ends_all_active_gestures():
+    agg = RawGestureAggregator()
+    t = 10_000
+    for _ in range(15):
+        t += 33
+        agg(_raw(t, 1.0))  # active
+        agg(_raw(t, 0.0, gesture=Gesture.PUCKER))  # never active
+    [event] = agg.end_all(t + 10)
+    assert event == DiscreteGesture(
+        t + 10, Gesture.SMILE.value, GestureState.INACTIVE.value
+    )
+    assert agg.end_all(t + 20) == []
+
+
 # --- Gesture model files ---------------------------------------------------
 
 

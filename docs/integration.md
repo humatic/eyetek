@@ -157,6 +157,12 @@ when Eyetek ended the gesture, rather than a frame's. When the face is
 back, a gesture the user is still making becomes `ACTIVE` again after the
 same short moment as at first.
 
+**When tracking stops** or restarts (for example when another profile
+becomes active), active gestures end (`INACTIVE`) as it stops. Only a crash
+of Eyetek's inference process can skip that, so an app that must never
+leave a key held can also let go when the status's `pipeline.state` stops
+being `running`.
+
 The full schemas of all events are in the API schema
 ([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent`,
 `JoystickEvent` and `GestureEvent`.

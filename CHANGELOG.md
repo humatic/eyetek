@@ -45,6 +45,9 @@ what's planned.
   an app holding a key or mouse button down for it kept holding it. Now
   the gesture ends 0.4 s after the face leaves the view of every camera
   watching for it.
+- Stopping or restarting tracking (e.g. when another profile becomes
+  active) while a gesture was active never ended it: apps got no
+  `INACTIVE`. Now active gestures end as tracking stops.
 
 
 ## 0.8.0 (2026-10-30)

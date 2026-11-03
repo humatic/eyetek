@@ -445,31 +445,39 @@ class FilterWorker(ZmqProcMethod):
             raw_lean=self._joystick_agg is not None,
         )
 
+        # It lingers on closing, to send the last messages (the gestures
+        # ended on stopping) rather than drop them
         sink_addr = get_event_sink_addr()
-        inference_out = zmq_mgr.connect("PUB", sink_addr)
+        inference_out = zmq_mgr.connect("PUB", sink_addr, linger=1000)
 
         with self.new_exit_stack():
-            while self.keep_running():
-                if inference_in.poll(200):
-                    msg_type, msg = inference_in.recv_multipart()
-                    msg = unpack_event_message(msg_type, msg)
+            try:
+                while self.keep_running():
+                    if inference_in.poll(200):
+                        msg_type, msg = inference_in.recv_multipart()
+                        msg = unpack_event_message(msg_type, msg)
 
-                    if isinstance(msg, RawPosition):
-                        self._handle_raw_pos(msg, inference_out)
+                        if isinstance(msg, RawPosition):
+                            self._handle_raw_pos(msg, inference_out)
 
-                    elif isinstance(msg, RawGesture):
-                        self._handle_raw_gest(msg, inference_out)
+                        elif isinstance(msg, RawGesture):
+                            self._handle_raw_gest(msg, inference_out)
 
-                    elif isinstance(msg, RawLean):
-                        self._handle_raw_lean(msg, inference_out)
+                        elif isinstance(msg, RawLean):
+                            self._handle_raw_lean(msg, inference_out)
 
-                if self._joystick_agg:
-                    idle = self._joystick_agg.idle(get_now_ms())
-                    if idle:
-                        self._send_joystick(idle, inference_out)
+                    if self._joystick_agg:
+                        idle = self._joystick_agg.idle(get_now_ms())
+                        if idle:
+                            self._send_joystick(idle, inference_out)
 
-                # Gestures end when their signals stop (e.g. no face in view)
-                self._handle_idle_gest(inference_out)
+                    # Gestures end when their signals stop (no face in view)
+                    self._handle_idle_gest(inference_out)
+            finally:
+                # Tracking stops (or failed): end the active gestures too,
+                # so that apps don't keep holding them
+                for out_msg in self._raw_gest_agg.end_all(get_now_ms()):
+                    send_event(inference_out, out_msg)
 
 
 class InferenceProcessor:

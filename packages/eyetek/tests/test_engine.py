@@ -6,6 +6,7 @@ a private block of ports.
 import json
 import os
 import shutil
+import threading
 import time
 
 import pytest
@@ -13,12 +14,20 @@ import pytest
 from pydantic import ValidationError
 
 from eyetek import engine as engine_module
+from eyetek.addresses import get_event_sink_addr
 from eyetek.assets import get_base_model_path
-from eyetek.common import ZmqManager
+from eyetek.common import ZmqManager, get_now_ms
 from eyetek.config import PipelineConfig
 from eyetek.engine import EngineBusy, EngineError
-from eyetek.event_proxy import ENGINE_EVENT, subscribe_events
+from eyetek.event_proxy import (
+    ENGINE_EVENT,
+    send_event,
+    subscribe_events,
+    unpack_event_message,
+)
 from eyetek.events import bus_to_event
+from eyetek.gestures import Gesture, GestureState
+from eyetek.messages import DiscreteGesture, RawGesture
 from eyetek.pipeline import PipelineError
 from eyetek.settings import ProfileNotFound
 
@@ -281,6 +290,65 @@ def test_status_events_reach_the_bus(make_engine, video_camera):
     assert {e["type"] for e in events} == {"status"}
     states = [e["status"]["pipeline"]["state"] for e in events]
     assert states[0] == "starting" and states[-1] == "running"
+
+
+def test_stopping_ends_active_gestures(make_engine, video_camera):
+    """
+    A gesture active when tracking stops ends (INACTIVE), so that apps
+    don't keep holding it: the inference worker ends it on its way out.
+    """
+    engine = make_engine([video_camera])
+    engine.apply(PipelineConfig())
+    wait_for(lambda: state(engine) == "running")
+    received = []
+
+    with ZmqManager() as zmq_mgr:
+        bus = subscribe_events(zmq_mgr, raw_gesture=True, gesture=True)
+        sink = zmq_mgr.connect("PUB", get_event_sink_addr())
+
+        def receive(timeout_ms):
+            if bus.poll(timeout_ms):
+                for parts in zmq_mgr.recv_all(bus):
+                    received.append(unpack_event_message(*parts))
+
+        def frame(signal):
+            # A frame's smile signal, as the camera's gesture model sends it
+            msg = RawGesture(
+                video_camera.camera_uid,
+                get_now_ms(),
+                Gesture.SMILE.value,
+                signal,
+                0.0,
+            )
+            send_event(sink, msg)
+            receive(33)
+
+        def states():
+            return [
+                GestureState(m.state)
+                for m in received
+                if isinstance(m, DiscreteGesture)
+            ]
+
+        # No smile until the bus passes the frames back to us: then we get
+        # all the worker sends (ZMQ's "slow joiner" drops the first)
+        deadline = time.monotonic() + 30
+        while not received and time.monotonic() < deadline:
+            frame(0.0)
+        while not states() and time.monotonic() < deadline:
+            frame(1.0)
+        assert states() == [GestureState.ACTIVE]
+
+        # Tracking stops while the smile goes on (so it's not for want of
+        # signals that the gesture ends)
+        stopper = threading.Thread(target=engine.stop_pipeline)
+        stopper.start()
+        while stopper.is_alive():
+            frame(1.0)
+        while len(states()) < 2 and time.monotonic() < deadline:
+            receive(100)
+    assert states() == [GestureState.ACTIVE, GestureState.INACTIVE]
+    assert state(engine) == "stopped"
 
 
 # Stand-ins for the training targets (run in the job's subprocess)

@@ -350,9 +350,17 @@ class RawGestureAggregator:
         self._oldest = min(self._seen.values(), default=now)
 
         # End the gestures that no camera reports anymore
-        msg_arr = []
         reporting = {type_ for _, type_ in self._accum}
-        for type_ in sorted({type_ for _, type_ in stale} - reporting):
+        return self._end({type_ for _, type_ in stale} - reporting, now)
+
+    def end_all(self, now):
+        """INACTIVE messages for all the active gestures (e.g. on stopping)."""
+        return self._end(self._prev_msgs, now)
+
+    def _end(self, types, now):
+        """INACTIVE messages for those of the gestures that are active."""
+        msg_arr = []
+        for type_ in sorted(types):
             prev_msg = self._prev_msgs[type_]
             if not prev_msg or prev_msg.state != GestureState.ACTIVE.value:
                 continue
@@ -363,5 +371,4 @@ class RawGestureAggregator:
             )
             self._prev_msgs[type_] = msg
             msg_arr.append(msg)
-
         return msg_arr
