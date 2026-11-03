@@ -186,8 +186,10 @@ including `.instance-id`. Without it, cameras get new IDs, and calibrations
 and gesture models wouldn't find their camera.
 
 Eyetek reads the settings and profile files of older versions, and updates
-them when it saves. A settings or profile file from a newer version stops
-Eyetek from starting, and is left as it is (see
+them when it saves. It keeps a copy of the old file for older versions of
+Eyetek, named with the file's version (not Eyetek's): `settings.json.v3`,
+for example. A settings or profile file from a newer version stops Eyetek
+from starting, and is left as it is (see
 [Troubleshooting](troubleshooting.md#starting-eyetek)). Eyetek 0.8.0 and
 older don't check: they set such a file aside as invalid, and start with
 the default settings. To use two versions on one computer, such as an

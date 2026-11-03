@@ -198,6 +198,13 @@ def test_newer_settings_are_left_as_they_are(tmp_path):
     assert path.read_text() == text
     assert not list(tmp_path.glob("settings.json.*"))  # nothing set aside
 
+    # Pointing to the copy kept when a newer Eyetek updated it
+    backup = f"settings.json.v{SETTINGS_VERSION}"
+    (tmp_path / backup).write_text("{}")
+    with pytest.raises(SettingsTooNew) as e:
+        SettingsStore(path)
+    assert f"replace it with {backup}, its copy" in str(e.value)
+
 
 def test_newer_profiles_are_left_as_they_are(tmp_path):
     profiles = tmp_path / "profiles"
@@ -244,6 +251,34 @@ def test_newer_files_are_never_saved_over(tmp_path):
     assert profile.read_text() == profile_text
     assert not store.get().autostart
     assert store.profile("alex").name == "Alex"
+
+
+def test_older_files_are_kept_when_updated(tmp_path):
+    path = tmp_path / "settings.json"
+    text = json.dumps(dict(version=2, tracking=dict(mode="head")))
+    path.write_text(text)
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    profile_text = json.dumps(dict(version=1, name="Alex"))
+    (profiles / "alex.json").write_text(profile_text)
+
+    store = SettingsStore(path)
+    assert path.read_text() == text  # updated when saved, not loaded
+    store.update(dict(autostart=True))
+    store.update(dict(tracking=dict(mode="eyes")), "alex")
+    assert read_json(path)["version"] == SETTINGS_VERSION
+    assert read_json(profiles / "alex.json")["version"] == PROFILE_FILE_VERSION
+    assert (tmp_path / "settings.json.v2").read_text() == text
+    assert (profiles / "alex.json.v1").read_text() == profile_text
+
+    # Once: later saves are over the current version
+    store.update(dict(autostart=False))
+    assert [p.name for p in tmp_path.glob("settings.json.*")] == [
+        "settings.json.v2"
+    ]
+    # The copies aren't profiles
+    store = SettingsStore(path)
+    assert [p.id for p in store.profiles()] == ["default", "alex"]
 
 
 def test_version_1_settings_are_migrated(tmp_path):

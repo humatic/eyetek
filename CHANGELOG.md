@@ -30,6 +30,9 @@ what's planned.
   at rest, they move it as before. Turn it on in its section of the web
   app's tracking settings, where it's marked experimental, or with
   `tracking.joystick.assist`.
+- Updating a settings or profile file from an older version keeps a copy
+  of the old file for older versions of Eyetek, named with the file's
+  version: `settings.json.v3`, for example.
 
 ### Changed
 

@@ -12,15 +12,17 @@ settings are the machine's plus the active profile's. The Default profile's
 settings live in the settings file, with the machine's; each other profile
 has a file in the profiles folder.
 
-Each file has a version, and older ones are updated. Eyetek won't load a
-file from a newer version, or save over one: that would lose what the
-newer Eyetek saved.
+Each file has a version. Older ones are updated when saved, keeping a copy
+of the old file for older Eyeteks (e.g. `settings.json.v3`). Eyetek won't
+load a file from a newer version, or save over one: that would lose what
+the newer Eyetek saved.
 """
 
 import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 import unicodedata
@@ -385,10 +387,24 @@ class SettingsTooNew(Exception):
         message = (
             f"{path} is from a newer Eyetek (version {version}; Eyetek "
             f"{__version__} reads up to version {supported}), so it's left "
-            "as it is. Upgrade Eyetek to use it, or move it out of the way "
-            "to start without it."
+            "as it is. Upgrade Eyetek to use it, or "
         )
+        # The newest copy this Eyetek reads, kept when the file was updated
+        backups = (_backup_path(path, v) for v in range(supported, 0, -1))
+        backup = next((b for b in backups if os.path.exists(b)), None)
+        if backup:
+            message += (
+                f"replace it with {os.path.basename(backup)}, its copy from "
+                "before it was updated."
+            )
+        else:
+            message += "move it out of the way to start without it."
         super().__init__(message)
+
+
+def _backup_path(path, version):
+    """Where a file's copy from before it was updated from `version` is."""
+    return f"{path}.v{version}"
 
 
 def _version(data):
@@ -413,12 +429,15 @@ def _read_json(path, supported):
 def _save_json(path, model):
     """
     Save a settings or profile file. Raises SettingsTooNew instead if the
-    file there is from a newer Eyetek (written since it was loaded).
+    file there is from a newer Eyetek (written since it was loaded); over
+    an older version's, it keeps a copy of that first.
     """
     try:
-        _read_json(path, model.version)
+        version = _version(_read_json(path, model.version))
     except (OSError, ValueError):
-        pass  # there's none yet, or it's unreadable
+        version = None  # there's none yet, or it's unreadable
+    if version is not None and version < model.version:
+        shutil.copy2(path, _backup_path(path, version))
     tmp = f"{path}.tmp"
     with open(tmp, "w") as f:
         f.write(model.model_dump_json(indent=2))

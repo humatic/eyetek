@@ -42,6 +42,9 @@ example an app's own Eyetek and one you installed. Either:
 
 - Upgrade this Eyetek, or give each version its own data folder with
   `EYETEK_HOME`.
+- Go back to your settings from before the newer Eyetek updated them:
+  move the file elsewhere, and rename the copy it kept, which the message
+  names (e.g. `settings.json.v3`), to the file's name.
 - Start without them: move the file elsewhere. Eyetek starts with the
   default settings, or without that profile.
 
@@ -53,8 +56,10 @@ newer versions as if they were invalid, and start with the default
 settings. The files are still in the data folder, renamed with
 `.invalid-` and a number, e.g. `settings.json.invalid-1793600000`. Stop
 Eyetek, and rename them back (e.g. to `settings.json`) to use them with
-the newer version. To keep using both versions, give each its own data
-folder with `EYETEK_HOME`.
+the newer version. To go back to your settings in the older version
+instead, rename the copy the newer one kept when it updated them, if any
+(e.g. `settings.json.v3`), to `settings.json`. To keep using both
+versions, give each its own data folder with `EYETEK_HOME`.
 
 
 ## The web app
