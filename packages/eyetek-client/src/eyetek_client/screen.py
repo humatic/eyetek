@@ -18,4 +18,6 @@ def px_per_cm(settings, screen_width_px):
     size_mm = settings.screen.size_mm
     if not size_mm:
         return FALLBACK_PX_PER_CM
-    return screen_width_px / (size_mm[0] / 10)
+    # The client's models wrap the (width, height) pair in a root model
+    width_mm = getattr(size_mm, "root", size_mm)[0]
+    return screen_width_px / (width_mm / 10)

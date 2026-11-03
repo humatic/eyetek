@@ -38,6 +38,12 @@ what's planned.
 - The settings file is version 4, and profiles version 3. Older ones are
   updated.
 
+### Fixed
+
+- Python client: `px_per_cm()` failed with a `TypeError` when the screen
+  size was set, because it indexed the settings model's `size_mm` like a
+  list.
+
 
 ## 0.8.0 (2026-10-30)
 

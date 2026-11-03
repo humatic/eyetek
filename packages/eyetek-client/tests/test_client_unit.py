@@ -15,6 +15,7 @@ from eyetek_client import (
     px_per_cm,
 )
 from eyetek_client._base import Connection, Requests, error_for
+from eyetek_client.models import ScreenSettings
 
 
 def test_connection_defaults(monkeypatch):
@@ -105,3 +106,12 @@ def test_px_per_cm_follows_the_screen_size():
     assert px_per_cm(settings([508, 286]), 1920) == pytest.approx(1920 / 50.8)
     # Unset: 96 pixels per inch, as calibration assumes
     assert px_per_cm(settings(None), 1920) == pytest.approx(96 / 2.54)
+
+
+def test_px_per_cm_takes_the_clients_settings_model():
+    # As eyetek.settings() returns it: size_mm is a root model, not a list
+    screen = ScreenSettings.model_validate(
+        {"size_mm": [508, 286], "source": "manual"}
+    )
+    settings = SimpleNamespace(screen=screen)
+    assert px_per_cm(settings, 1920) == pytest.approx(1920 / 50.8)
