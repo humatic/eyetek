@@ -45,20 +45,27 @@ def get_zmq_addr(port, public=False, transport="tcp"):
         return f"{transport}://127.0.0.1:{port}"
 
 
-def get_event_sink_addr(port=None, public=False):
-    return get_zmq_addr(port or get_port("event_sink"), public=public)
+# The bus and the video broadcast listen on loopback only, even with
+# --public: they have no authentication, and whatever reaches the bus sink
+# can publish events (gestures, positions, calibration targets). Only the
+# HTTP API (which checks a token) and the read-only public event stream
+# listen on every interface with --public.
 
 
-def get_event_pub_addr(port=None, public=False):
-    return get_zmq_addr(port or get_port("event_pub"), public=public)
+def get_event_sink_addr(port=None):
+    return get_zmq_addr(port or get_port("event_sink"))
+
+
+def get_event_pub_addr(port=None):
+    return get_zmq_addr(port or get_port("event_pub"))
+
+
+def get_video_broadcast_addr(port=None):
+    return get_zmq_addr(port or get_port("video"))
 
 
 def get_public_events_addr(port=None, public=False):
     return get_zmq_addr(port or get_port("public_events"), public=public)
-
-
-def get_video_broadcast_addr(port=None, public=False):
-    return get_zmq_addr(port or get_port("video"), public=public)
 
 
 def get_web_api_addr(port=None, public=False):

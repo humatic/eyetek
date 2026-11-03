@@ -71,7 +71,6 @@ class ServerInstance(MultiprocMixin):
     def __init__(
         self,
         *args,
-        public=False,
         cameras=None,
         landmark_kwargs=None,
         inference_kwargs=None,
@@ -87,8 +86,6 @@ class ServerInstance(MultiprocMixin):
         # Use `trigger_stop_event` when utilizing the auto-created event.
         kwargs.setdefault("stop_event", mp_context.Event())
         super().__init__(*args, **kwargs)
-
-        self._public = public
 
         # The event proxy (bus) can instead be owned by the caller, e.g. the
         # Engine, which keeps it running across pipeline restarts
@@ -159,12 +156,7 @@ class ServerInstance(MultiprocMixin):
 
         # Start event proxy that publishes all events over a single socket
         if self._enable_event_proxy:
-            self._start_worker(
-                "event_proxy",
-                self.start_thread,
-                EventProxy,
-                public=self._public,
-            )
+            self._start_worker("event_proxy", self.start_thread, EventProxy)
 
         # Start camera procs and camera manager thread
         if not self._cameras:
@@ -209,7 +201,6 @@ class ServerInstance(MultiprocMixin):
                 "video_broadcast",
                 self.start_thread,
                 VideoBroadcast,
-                public=self._public,
                 ready_event=self._video_broadcast_ready_event,
             )
         else:

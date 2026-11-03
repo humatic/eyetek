@@ -44,7 +44,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Watching the cameras live, with face and body landmarks (Monitor page) | Works |
 | Profiles: several people's settings on one computer | Works. Gesture recordings belong to the camera, not the profile |
 | Recording video, landmarks, positions and external data | Works |
-| Remote access (`eyetek serve --public`) | Works. The access token doesn't cover ZeroMQ |
+| Remote access (`eyetek serve --public`) | Works. The access token doesn't cover the ZeroMQ event stream, which anyone on the network can read (not write) |
 | Several cameras at once | Experimental: extra cameras can stream for watching and recording, and a separate gesture camera can be chosen. Largely untested with real webcams |
 | Desktop demo app (Qt) | Transitional: its own package, `eyetek-demo`. The web app calibrates and records, and is replacing it |
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |

@@ -26,7 +26,7 @@ def test_ports_are_valid_and_distinct():
 
 def test_addresses_default_to_loopback():
     assert addresses.get_event_pub_addr() == "tcp://127.0.0.1:15576"
-    assert addresses.get_event_sink_addr(public=True) == "tcp://*:15575"
+    assert addresses.get_public_events_addr(public=True) == "tcp://*:15578"
     assert addresses.get_web_api_addr() == "127.0.0.1:8080"
     assert addresses.get_web_api_addr(public=True) == "0.0.0.0:8080"
 

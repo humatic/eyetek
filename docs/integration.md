@@ -710,8 +710,9 @@ eyetek serve --public            # generates an access token
 eyetek serve --public --token mysecret
 ```
 
-It then listens on all network interfaces, and every API request needs the
-token, in one of these ways:
+The HTTP API, the web app and the [ZeroMQ](#zeromq) event stream then listen
+on all network interfaces, and every API request needs the token, in one of
+these ways:
 
 - An `Authorization: Bearer <token>` header.
 - A `?token=` query parameter.
@@ -721,6 +722,8 @@ token, in one of these ways:
 `eyetek-client` takes the token as `Eyetek(url, token=...)`, or from
 `$EYETEK_TOKEN`.
 
-> **The token doesn't cover ZeroMQ.** With `--public`, Eyetek's ZeroMQ ports
-> are open to the network without authentication too. Use `--public` on
-> trusted networks only.
+> **The token doesn't cover the ZeroMQ event stream.** With `--public`,
+> anyone on the network can read Eyetek's events on port 15578 (positions,
+> gestures, status and the rest), though not send any. Eyetek's other ZeroMQ
+> ports, its internal bus and video broadcast, stay on `127.0.0.1`. Use
+> `--public` on trusted networks only.

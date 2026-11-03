@@ -37,6 +37,13 @@ what's planned.
   no positions, and `joystick` says whether it uses the body joystick.
 - The settings file is version 4, and profiles version 3. Older ones are
   updated.
+- `--public` no longer opens Eyetek's internal ZeroMQ ports to the network:
+  the event bus (ports 15575 and 15576) and the video broadcast (15577)
+  always listen on `127.0.0.1`. They have no authentication, so anyone on
+  the network could read every internal message, or send fake gestures,
+  positions and calibration targets. With `--public`, only the HTTP API,
+  which needs the access token, and the JSON event relay (15578), which
+  only sends, listen on the network.
 
 ### Removed
 

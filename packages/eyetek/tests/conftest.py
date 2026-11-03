@@ -114,7 +114,8 @@ def video_camera(tmp_path):
 def make_engine(tmp_path, bus_ports):
     """
     Make running Engines (stopped afterwards) with the given cameras, data
-    in tmp_path, on a private port block.
+    in tmp_path, on a private port block. Keyword arguments go to the Engine
+    (e.g. public=True).
     """
     from eyetek.common.logging import multiproc_logging
     from eyetek.engine import Engine
@@ -123,7 +124,7 @@ def make_engine(tmp_path, bus_ports):
 
     engines = []
 
-    def make(cameras):
+    def make(cameras, **kwargs):
         engine = Engine(
             settings=SettingsStore(str(tmp_path / "settings.json")),
             registry=ModelRegistry(
@@ -131,6 +132,7 @@ def make_engine(tmp_path, bus_ports):
             ),
             list_cameras=lambda: list(cameras),
             log_queue=log_queue,
+            **kwargs,
         )
         engine.start()
         engines.append(engine)

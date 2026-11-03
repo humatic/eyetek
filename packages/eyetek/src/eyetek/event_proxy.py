@@ -111,14 +111,11 @@ def send_target_event(sink_socket, **kwargs):
 
 
 class EventProxy(ZmqProcMethod):
-    def __init__(self, *args, public=False, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._public = public
-
     def run(self, zmq_mgr):
 
-        sink_addr = get_event_sink_addr(public=self._public)
-        pub_addr = get_event_pub_addr(public=self._public)
+        # Loopback only, whatever --public says (see addresses.py)
+        sink_addr = get_event_sink_addr()
+        pub_addr = get_event_pub_addr()
 
         sink = zmq_mgr.bind("XSUB", sink_addr)
         pub = zmq_mgr.bind("XPUB", pub_addr)

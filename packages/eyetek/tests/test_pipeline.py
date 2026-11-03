@@ -203,9 +203,8 @@ def test_instance_kwargs(registry):
         pose=False,
         broadcast_video=True,
     )
-    kwargs = p.instance_kwargs(public=True)
+    kwargs = p.instance_kwargs()
     assert kwargs["cameras"] == [CAM0]
-    assert kwargs["public"] is True
     assert kwargs["landmark_kwargs"] == dict(face=True, pose=False)
     assert kwargs["broadcast_video"] is True
     mixer = kwargs["inference_kwargs"]["filter_kwargs"]["mixer_kwargs"]
