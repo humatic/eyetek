@@ -428,8 +428,12 @@ class FilterWorker(ZmqProcMethod):
             self._assist_agg.proc_joystick(joystick)
 
     def _handle_raw_gest(self, raw_gest, out_socket):
-        out_msg = self._raw_gest_agg(raw_gest)
+        out_msg = self._raw_gest_agg(raw_gest, get_now_ms())
         if out_msg:
+            send_event(out_socket, out_msg)
+
+    def _handle_idle_gest(self, out_socket):
+        for out_msg in self._raw_gest_agg.idle(get_now_ms()):
             send_event(out_socket, out_msg)
 
     def run(self, zmq_mgr):
@@ -463,6 +467,9 @@ class FilterWorker(ZmqProcMethod):
                     idle = self._joystick_agg.idle(get_now_ms())
                     if idle:
                         self._send_joystick(idle, inference_out)
+
+                # Gestures end when their signals stop (e.g. no face in view)
+                self._handle_idle_gest(inference_out)
 
 
 class InferenceProcessor:

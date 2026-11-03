@@ -202,6 +202,13 @@ DEFAULT_ACT_THRESH = 0.5  # in range [0, 1]
 DEFAULT_EWMA_ALPHA = 0.9  # in range [0, 1]
 DEFAULT_SHADOW = 0.4  # seconds
 
+# A camera's signals for a gesture stop counting this long after the last
+# one arrived (e.g. no face in view). As long as the shadow, so that losing
+# the face ends a gesture about as soon as letting go of it does; and 12
+# frames at the 30 per second asked of cameras, so that frames that come
+# late, or are skipped while the computer is busy, don't end it.
+DEFAULT_STALE_AFTER = 0.4  # seconds
+
 
 class GestureAccumulator:
     def __init__(
@@ -249,16 +256,23 @@ class RawGestureAggregator:
     multiple cameras are producing the same gesture signal, we simply perform
     the equivalent of a logical OR operation on their accumulated values.
 
+    A camera whose signals for a gesture stop arriving (e.g. no face in
+    view) stops counting after `stale_after` seconds, and starts over when
+    they're back. With no camera left, idle() ends the gesture if active.
+
     """
 
     # INACTIVE = GestureState.INACTIVE.value
     # ACTIVE = GestureState.ACTIVE.value
 
-    def __init__(self, shadow=DEFAULT_SHADOW):
+    def __init__(self, shadow=DEFAULT_SHADOW, stale_after=DEFAULT_STALE_AFTER):
         self._shadow = shadow
+        self._stale_after = stale_after
         self._act_times = {gest.value: 0 for gest in Gesture}
         self._prev_msgs = {gest.value: None for gest in Gesture}
         self._accum = {}
+        self._seen = {}  # when each accumulator's last signal arrived (ms)
+        self._oldest = 0  # the oldest of those, as of the last idle() (ms)
 
     def _get_accum(self, cam_uid, type_):
         key = (cam_uid, type_)
@@ -268,11 +282,20 @@ class RawGestureAggregator:
             self._accum[key] = accum
         return accum
 
-    def __call__(self, raw_gest):
+    def __call__(self, raw_gest, now=None):
+        """
+        A DiscreteGesture message if the RawGesture changes the gesture's
+        state, else None. `now` is when it arrived (ms), by default its
+        timestamp: `stale_after` counts from arrival, so that the pipeline's
+        latency doesn't shorten it.
+        """
 
         cam_uid = raw_gest.camera
         type_ = raw_gest.type
         accum = self._get_accum(cam_uid, type_)
+        if now is None:
+            now = raw_gest.timestamp
+        self._seen[(cam_uid, type_)] = now
 
         t = raw_gest.timestamp / 1000
         value = accum(t, raw_gest.signal)
@@ -305,3 +328,40 @@ class RawGestureAggregator:
         self._prev_msgs[type_] = msg
 
         return msg
+
+    def idle(self, now):
+        """
+        INACTIVE messages for the active gestures whose signals have stopped
+        arriving from every camera (e.g. no face in view), once each. `now`
+        is on the same clock as the arrival times.
+        """
+
+        # Signals only arrive later, so none is stale while the oldest isn't
+        # (unless the clock went back)
+        stale_ms = self._stale_after * 1000
+        if 0 <= now - self._oldest <= stale_ms:
+            return []
+
+        # Drop the cameras' accumulators whose signals stopped
+        stale = [k for k, seen in self._seen.items() if now - seen > stale_ms]
+        for key in stale:
+            del self._accum[key]
+            del self._seen[key]
+        self._oldest = min(self._seen.values(), default=now)
+
+        # End the gestures that no camera reports anymore
+        msg_arr = []
+        reporting = {type_ for _, type_ in self._accum}
+        for type_ in sorted({type_ for _, type_ in stale} - reporting):
+            prev_msg = self._prev_msgs[type_]
+            if not prev_msg or prev_msg.state != GestureState.ACTIVE.value:
+                continue
+            msg = DiscreteGesture(
+                timestamp=now,
+                type=type_,
+                state=GestureState.INACTIVE.value,
+            )
+            self._prev_msgs[type_] = msg
+            msg_arr.append(msg)
+
+        return msg_arr

@@ -148,6 +148,15 @@ A gesture becomes `ACTIVE` once it has been likely for a short moment, and
 [Gestures](user-guide.md#gestures)) are sent. Their names are listed
 [below](#gesture-names), and by `GET /api/v1/meta`.
 
+**When the face is lost**: an `ACTIVE` gesture ends (`INACTIVE`) once the
+camera watching for it hasn't seen the face, or the body for shoulder
+gestures, for 0.4 s; with several cameras, once none of them has. So an app
+that holds a key or a mouse button down while a gesture is `ACTIVE` won't
+leave it held when the user turns or walks away. That event's timestamp is
+when Eyetek ended the gesture, rather than a frame's. When the face is
+back, a gesture the user is still making becomes `ACTIVE` again after the
+same short moment as at first.
+
 The full schemas of all events are in the API schema
 ([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent`,
 `JoystickEvent` and `GestureEvent`.

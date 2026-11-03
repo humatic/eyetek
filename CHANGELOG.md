@@ -38,6 +38,14 @@ what's planned.
 - The settings file is version 4, and profiles version 3. Older ones are
   updated.
 
+### Fixed
+
+- A gesture that was active when the face left the camera's view (or the
+  body, for shoulder gestures) stayed active until the face was back, so
+  an app holding a key or mouse button down for it kept holding it. Now
+  the gesture ends 0.4 s after the face leaves the view of every camera
+  watching for it.
+
 
 ## 0.8.0 (2026-10-30)
 

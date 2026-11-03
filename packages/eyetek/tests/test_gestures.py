@@ -14,10 +14,11 @@ from eyetek.gestures import (
 from eyetek.gestures.model import load_gesture_model, load_gesture_models
 from eyetek.gestures.processor import GestureAccumulator
 from eyetek.gestures.train import new_camera_model
-from eyetek.messages import RawGesture
+from eyetek.messages import DiscreteGesture, RawGesture
 
 
 CAM = "0123456789abcdef"
+CAM2 = "fedcba9876543210"
 
 
 # --- Gesture registry ------------------------------------------------------
@@ -68,8 +69,8 @@ def test_accumulator_activates_on_sustained_signal():
     assert max(acc(i / 30, 0.0) for i in range(30)) == 0.0
 
 
-def _raw(t_ms, signal, gesture=Gesture.SMILE):
-    return RawGesture(CAM, t_ms, gesture.value, signal, 0.0)
+def _raw(t_ms, signal, gesture=Gesture.SMILE, camera=CAM):
+    return RawGesture(camera, t_ms, gesture.value, signal, 0.0)
 
 
 def test_aggregator_emits_state_changes_only():
@@ -87,6 +88,71 @@ def test_aggregator_emits_state_changes_only():
     assert all(e.type == Gesture.SMILE.value for e in events)
     # The release is held back by the shadow period (0.4 s)
     assert events[1].timestamp - events[0].timestamp > 400
+
+
+def _frames(agg, t, duration_ms, signals, latency_ms=0):
+    """
+    Cameras' signals ({camera: signal}) at 30 fps after `t`, arriving
+    `latency_ms` after their frames, with idle() after each: the events,
+    and the last frame's t.
+    """
+    events = []
+    for _ in range(duration_ms // 33):
+        t += 33
+        for camera, signal in signals.items():
+            msg = agg(_raw(t, signal, camera=camera), now=t + latency_ms)
+            events += [msg] if msg else []
+            events += agg.idle(t + latency_ms)
+    return events, t
+
+
+def _states(events):
+    return [GestureState(e.state) for e in events]
+
+
+def test_aggregator_ends_gestures_whose_signals_stop():
+    agg = RawGestureAggregator()
+    events, t = _frames(agg, 10_000, 500, {CAM: 1.0}, latency_ms=100)
+    assert _states(events) == [GestureState.ACTIVE]
+
+    # Then no more signals (e.g. no face in view): the gesture ends 0.4 s
+    # after the last one arrived, not after its frame, and once
+    arrived = t + 100
+    assert agg.idle(t + 401) == []
+    assert agg.idle(arrived + 400) == []
+    [event] = agg.idle(arrived + 401)
+    assert event == DiscreteGesture(
+        arrived + 401, Gesture.SMILE.value, GestureState.INACTIVE.value
+    )
+    assert agg.idle(arrived + 2000) == []
+
+    # When the face is back, the gesture starts over: it activates after a
+    # moment, as at first
+    events, _ = _frames(agg, arrived + 3000, 500, {CAM: 1.0})
+    assert _states(events) == [GestureState.ACTIVE]
+    assert events[0].timestamp - (arrived + 3033) >= 150
+
+
+def test_aggregator_bridges_short_gaps_in_signals():
+    agg = RawGestureAggregator()
+    events, t = _frames(agg, 10_000, 500, {CAM: 1.0})
+    # A few frames missing (e.g. without a face) don't end the gesture
+    events += agg.idle(t + 150) + agg.idle(t + 300)
+    more, _ = _frames(agg, t + 300, 500, {CAM: 1.0})
+    assert _states(events + more) == [GestureState.ACTIVE]
+
+
+def test_aggregator_keeps_gestures_another_camera_reports():
+    agg = RawGestureAggregator()
+    events, t = _frames(agg, 10_000, 500, {CAM: 1.0, CAM2: 1.0})
+    assert _states(events) == [GestureState.ACTIVE]
+
+    # One camera loses the face: the other keeps the gesture active
+    events, t = _frames(agg, t, 2000, {CAM2: 1.0})
+    assert events == []
+
+    # Then the other camera loses it too
+    assert _states(agg.idle(t + 401)) == [GestureState.INACTIVE]
 
 
 # --- Gesture model files ---------------------------------------------------
