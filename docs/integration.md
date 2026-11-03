@@ -133,7 +133,7 @@ A joystick event:
   lean from the resting posture.
 - `joystick` says what drives it: `body` (leaning) is the only one so far.
 - Joystick events come for each frame while the body is in view, and one
-  at rest when it's lost while moving.
+  at rest when it's lost, or tracking stops, while moving.
 - With Body assist, joystick events come too, but positions already
   include the offset from leaning: use the positions.
 

@@ -358,6 +358,16 @@ class JoystickAggregator:
             return None
         if now - last.timestamp <= STALE_AFTER * 1000:
             return None
+        return self.stop(now)
+
+    def stop(self, now):
+        """
+        A Joystick message at rest if it's moving (e.g. tracking stops),
+        once; else None.
+        """
+        last = self._last
+        if last is None or not last.active:
+            return None
         zero = (0.0, 0.0)
         self._last = Joystick(now, last.type, zero, zero, False)
         return self._last
@@ -446,7 +456,7 @@ class FilterWorker(ZmqProcMethod):
         )
 
         # It lingers on closing, to send the last messages (the gestures
-        # ended on stopping) rather than drop them
+        # ended and the joystick at rest on stopping) rather than drop them
         sink_addr = get_event_sink_addr()
         inference_out = zmq_mgr.connect("PUB", sink_addr, linger=1000)
 
@@ -475,9 +485,15 @@ class FilterWorker(ZmqProcMethod):
                     self._handle_idle_gest(inference_out)
             finally:
                 # Tracking stops (or failed): end the active gestures too,
-                # so that apps don't keep holding them
-                for out_msg in self._raw_gest_agg.end_all(get_now_ms()):
+                # so that apps don't keep holding them, and bring a moving
+                # joystick to rest, so that they don't keep moving the cursor
+                now = get_now_ms()
+                for out_msg in self._raw_gest_agg.end_all(now):
                     send_event(inference_out, out_msg)
+                if self._joystick_agg:
+                    rest = self._joystick_agg.stop(now)
+                    if rest:
+                        self._send_joystick(rest, inference_out)
 
 
 class InferenceProcessor:
