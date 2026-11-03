@@ -226,9 +226,9 @@ The engine (`engine.py`) is the long-lived core of the server:
   client's models and the web app's types are generated from it (see
   [Repository and builds](repository.md#generated-code)).
 
-`server.py`'s `ServerManager`, and the older API in `api/fastapi.py`, are a
-legacy control layer kept for the Qt demo app (`demo/`) until it
-move to the engine and the API. New code should use the engine.
+`server.py`'s `ServerManager` is a legacy control layer kept for the Qt
+demo app (`eyetek-demo`) until it moves to the engine and the API. New code
+should use the engine.
 
 
 ## Module map

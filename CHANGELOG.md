@@ -49,8 +49,8 @@ what's planned.
 
 - The demo app's `--public` option, which only opened the internal ZeroMQ
   ports to the network.
-- The legacy server's `--public` option (`python -m eyetek.server`): its
-  older HTTP API has no access token. Use `eyetek serve --public`.
+- The legacy server (`python -m eyetek.server`) and its older HTTP API,
+  which had no access token. Use `eyetek serve`.
 
 
 ## 0.8.0 (2026-10-30)

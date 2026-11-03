@@ -52,20 +52,10 @@ def config_uvicorn_logging():
 
 
 @contextmanager
-def threaded_web_server(addr, init_state=None, join_timeout=None, app=None):
+def threaded_web_server(addr, app, join_timeout=None):
     """
-    Serve an ASGI app (default: the legacy API app) from a background thread
-    until the context exits.
+    Serve an ASGI app from a background thread until the context exits.
     """
-    if app is None:
-        from .fastapi import app
-
-    # Add extra keys to FastAPI app state
-    for k, v in (init_state or {}).items():
-        if k in app.state:
-            logger.warning("App state already has key: %s", repr(k))
-        app.state[k] = v
-
     host, port = split_addr(addr)
     server = uvicorn.Server(
         config=uvicorn.Config(

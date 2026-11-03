@@ -1,12 +1,8 @@
-import argparse
 import json
 import logging
-import multiprocessing as mp
 import multiprocessing.synchronize
 import os
-import sys
 import threading
-import time
 
 # from contextlib import contextmanager
 from copy import deepcopy
@@ -14,19 +10,13 @@ from functools import wraps
 from typing import NamedTuple
 
 from eyetek.common import (
-    MainProgram,
     MultiprocMixin,
     get_now_ms,
     mp_context,
     get_record_dir,
 )
 
-from . import __version__
-from .addresses import (
-    get_port,
-    get_web_api_addr,
-)
-from .api import threaded_web_server
+from .addresses import get_port
 from .camera import CameraWorker, CameraInfo, find_camera
 from .event_proxy import EventProxy
 from .inference import InferenceWorker
@@ -388,58 +378,6 @@ class ServerMixin:
         self.add_finalizer(manager.cleanup)
         return manager
 
-    def start_web_server(self, server_manager, port=None):
-        """
-        Start the legacy API web server, on localhost only: it has no
-        authentication. It will automatically exit upon program shutdown.
-        """
-        assert isinstance(server_manager, ServerManager)
-        addr = get_web_api_addr(port=port)
-        init_state = dict(server_manager=server_manager)
-        self.enter_context(threaded_web_server(addr, init_state=init_state))
-
     def single_instance(self, port=None):
         """Assert that only a single instance is running at a time."""
         super().single_instance(port or get_port("singleton"))
-
-
-class ServerProgram(ServerMixin, MainProgram):
-    def get_arg_parser(self):
-
-        parser = argparse.ArgumentParser("eyetek-server")
-        # parser.add_argument(
-        #     '--broadcast',
-        #     action='store_true',
-        #     help='enable video broadcasting')
-        parser.add_argument(
-            "-v",
-            "--verbose",
-            action="store_true",
-            help="enable verbose output",
-        )
-        parser.add_argument("--version", action="version", version=__version__)
-
-        return parser
-
-    def run(self, zmq_mgr, args=None):
-
-        # Assert single instance of server running
-        self.single_instance()
-
-        # Start API web server
-        manager = self.init_server_manager()
-        self.start_web_server(manager)
-
-        # Run until SIGINT
-        while not self.stop_event.is_set():
-            time.sleep(1)
-
-
-def main():
-    mp.set_start_method("spawn")
-    prog = ServerProgram()
-    sys.exit(prog())
-
-
-if __name__ == "__main__":
-    main()
