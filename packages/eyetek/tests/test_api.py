@@ -1,4 +1,5 @@
 import asyncio
+import json
 import threading
 
 import pytest
@@ -24,7 +25,11 @@ from eyetek.events import bus_to_event
 from eyetek.messages import DiscreteGesture, FilteredPosition, StreamSample
 from eyetek.pipeline import PipelineError
 from eyetek.registry import ModelRegistry
-from eyetek.settings import SettingsStore, apply_overrides
+from eyetek.settings import (
+    SETTINGS_VERSION,
+    SettingsStore,
+    apply_overrides,
+)
 
 
 # The test client ignores base_url for WebSockets
@@ -279,6 +284,20 @@ def test_settings(client):
     assert r.status_code == 422
     r = client.patch("/api/v1/settings", json=dict(nope=1))
     assert r.status_code == 422
+
+
+def test_settings_from_a_newer_eyetek_are_not_saved_over(client, engine):
+    # Written by a newer Eyetek after this one loaded the settings
+    path = engine.settings.path
+    with open(path, "w") as f:
+        json.dump(dict(version=SETTINGS_VERSION + 1), f)
+    with open(path) as f:
+        text = f.read()
+    r = client.patch("/api/v1/settings", json=dict(autostart=True))
+    assert r.status_code == 409
+    assert "is from a newer Eyetek" in r.json()["detail"]
+    with open(path) as f:
+        assert f.read() == text
 
 
 def test_profiles(client):

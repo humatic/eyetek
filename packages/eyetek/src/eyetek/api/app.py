@@ -22,7 +22,7 @@ from ..events import (
 )
 from ..pipeline import PipelineError
 from ..registry import ModelNotFound
-from ..settings import ProfileError, ProfileNotFound
+from ..settings import ProfileError, ProfileNotFound, SettingsTooNew
 from . import routes, sessions, video, ws
 from .schemas import API_VERSION, JobEvent, StatusEvent
 from .security import SecurityConfig, SecurityMiddleware
@@ -143,6 +143,7 @@ def create_app(engine=None, security=None, dev=False, webui_dir=None):
     app.add_exception_handler(ModelNotFound, _error(404))
     app.add_exception_handler(ProfileNotFound, _error(404))
     app.add_exception_handler(ProfileError, _error(400))
+    app.add_exception_handler(SettingsTooNew, _error(409))
 
     app.include_router(routes.router, prefix=API_PREFIX)
     app.include_router(ws.router, prefix=API_PREFIX)

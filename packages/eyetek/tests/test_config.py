@@ -6,10 +6,13 @@ from pydantic import ValidationError
 
 from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
 from eyetek.settings import (
+    PROFILE_FILE_VERSION,
+    SETTINGS_VERSION,
     ProfileError,
     ProfileNotFound,
     Settings,
     SettingsStore,
+    SettingsTooNew,
     apply_overrides,
     profile_id_from_name,
     system_info,
@@ -163,13 +166,84 @@ def test_store_returns_copies(tmp_path):
     assert store.get().tracking.calibrations == {}
 
 
-def test_invalid_file_is_set_aside(tmp_path):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{not json",
+        json.dumps(dict(version=0)),
+        json.dumps(dict(version=str(SETTINGS_VERSION + 1))),
+        json.dumps([dict(version=SETTINGS_VERSION + 1)]),
+    ],
+)
+def test_invalid_file_is_set_aside(tmp_path, text):
     path = tmp_path / "settings.json"
-    path.write_text("{not json")
+    path.write_text(text)
     store = SettingsStore(path)
     assert store.get() == Settings()
     assert not path.exists()
     assert len(list(tmp_path.glob("settings.json.invalid-*"))) == 1
+
+
+def test_newer_settings_are_left_as_they_are(tmp_path):
+    path = tmp_path / "settings.json"
+    newer = SETTINGS_VERSION + 1
+    text = json.dumps(dict(version=newer, tracking=dict(mode="new")))
+    path.write_text(text)
+    with pytest.raises(SettingsTooNew) as e:
+        SettingsStore(path)
+    message = str(e.value)
+    assert message.startswith(f"{path} is from a newer Eyetek")
+    assert f"(version {newer};" in message
+    assert f"reads up to version {SETTINGS_VERSION})" in message
+    assert path.read_text() == text
+    assert not list(tmp_path.glob("settings.json.*"))  # nothing set aside
+
+
+def test_newer_profiles_are_left_as_they_are(tmp_path):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    newer = PROFILE_FILE_VERSION + 1
+    text = json.dumps(dict(version=newer, name="Alex"))
+    (profiles / "alex.json").write_text(text)
+    (profiles / "ok.json").write_text(json.dumps(dict(name="OK")))
+    with pytest.raises(SettingsTooNew) as e:
+        SettingsStore(tmp_path / "settings.json")
+    message = str(e.value)
+    assert message.startswith(f"{profiles / 'alex.json'} is from a newer")
+    assert f"(version {newer};" in message
+    assert f"reads up to version {PROFILE_FILE_VERSION})" in message
+    assert (profiles / "alex.json").read_text() == text
+    assert sorted(p.name for p in profiles.iterdir()) == [
+        "alex.json",
+        "ok.json",
+    ]
+    assert not (tmp_path / "settings.json").exists()
+
+
+def test_newer_files_are_never_saved_over(tmp_path):
+    path = tmp_path / "settings.json"
+    store = SettingsStore(path)
+    store.create_profile("Alex")
+
+    # A newer Eyetek writes them while this one runs
+    text = json.dumps(dict(version=SETTINGS_VERSION + 1))
+    path.write_text(text)
+    profile = tmp_path / "profiles" / "alex.json"
+    profile_text = json.dumps(dict(version=PROFILE_FILE_VERSION + 1, name="A"))
+    profile.write_text(profile_text)
+
+    for change in (
+        lambda: store.update(dict(autostart=True)),
+        lambda: store.set(Settings(autostart=True)),
+        lambda: store.update(dict(tracking=dict(mode="eyes")), "alex"),
+        lambda: store.rename_profile("alex", "Sam"),
+    ):
+        with pytest.raises(SettingsTooNew):
+            change()
+    assert path.read_text() == text
+    assert profile.read_text() == profile_text
+    assert not store.get().autostart
+    assert store.profile("alex").name == "Alex"
 
 
 def test_version_1_settings_are_migrated(tmp_path):

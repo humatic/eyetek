@@ -38,6 +38,17 @@ what's planned.
 - The settings file is version 4, and profiles version 3. Older ones are
   updated.
 
+### Fixed
+
+- A settings or profile file from a newer version of Eyetek was set aside
+  as invalid, and Eyetek started with the default settings, which lost
+  them for both versions. Eyetek now leaves the file as it is, and won't
+  start: `eyetek serve` says which file it is, and both versions. Nor does
+  it save over one that a newer Eyetek writes while it runs (the API
+  answers 409). Eyetek 0.8.0 and older still set such files aside: see
+  [Troubleshooting](docs/troubleshooting.md#starting-eyetek) to get them
+  back.
+
 
 ## 0.8.0 (2026-10-30)
 
