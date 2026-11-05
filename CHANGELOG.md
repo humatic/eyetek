@@ -54,6 +54,14 @@ what's planned.
   answers 409). Eyetek 0.8.0 and older still set such files aside: see
   [Troubleshooting](docs/troubleshooting.md#starting-eyetek) to get them
   back.
+- A gesture that was active when the face left the camera's view (or the
+  body, for shoulder gestures) stayed active until the face was back, so
+  an app holding a key or mouse button down for it kept holding it. Now
+  the gesture ends 0.4 s after the face leaves the view of every camera
+  watching for it.
+- Stopping or restarting tracking (e.g. when another profile becomes
+  active) while a gesture was active never ended it: apps got no
+  `INACTIVE`. Now active gestures end as tracking stops.
 
 
 ## 0.8.0 (2026-10-30)

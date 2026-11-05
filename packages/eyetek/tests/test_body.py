@@ -283,3 +283,22 @@ def test_joystick_aggregator():
 
     # Invalid features: nothing
     assert agg(RawLean(CAM, t + 3000, float("nan"), 0.0)) == []
+
+
+def test_joystick_aggregator_rests_on_stopping():
+    agg = JoystickAggregator(deadzone=0)
+    zero = (0.0, 0.0)
+    assert agg.stop(1000) is None  # nothing yet
+    for t in range(1000, 31000, 33):
+        agg(RawLean(CAM, t, 0.0, 0.0))
+    assert agg.stop(t) is None  # at rest already
+    for t in range(31000, 33000, 33):
+        [joystick] = agg(RawLean(CAM, t, 5.0, 0.0))
+    assert joystick.active
+
+    # Tracking stops while it moves: one message at rest, however recent
+    # its last frame
+    rest = agg.stop(t + 1)
+    assert rest == Joystick(t + 1, JoystickType.BODY, zero, zero, False)
+    assert agg.stop(t + 2) is None
+    assert agg.idle(t + 1000) is None

@@ -133,7 +133,7 @@ A joystick event:
   lean from the resting posture.
 - `joystick` says what drives it: `body` (leaning) is the only one so far.
 - Joystick events come for each frame while the body is in view, and one
-  at rest when it's lost while moving.
+  at rest when it's lost, or tracking stops, while moving.
 - With Body assist, joystick events come too, but positions already
   include the offset from leaning: use the positions.
 
@@ -147,6 +147,21 @@ A gesture becomes `ACTIVE` once it has been likely for a short moment, and
 `INACTIVE` when it ends. Only the gestures chosen to be reported (see
 [Gestures](user-guide.md#gestures)) are sent. Their names are listed
 [below](#gesture-names), and by `GET /api/v1/meta`.
+
+**When the face is lost**: an `ACTIVE` gesture ends (`INACTIVE`) once the
+camera watching for it hasn't seen the face, or the body for shoulder
+gestures, for 0.4 s; with several cameras, once none of them has. So an app
+that holds a key or a mouse button down while a gesture is `ACTIVE` won't
+leave it held when the user turns or walks away. That event's timestamp is
+when Eyetek ended the gesture, rather than a frame's. When the face is
+back, a gesture the user is still making becomes `ACTIVE` again after the
+same short moment as at first.
+
+**When tracking stops** or restarts (for example when another profile
+becomes active), active gestures end (`INACTIVE`) as it stops. Only a crash
+of Eyetek's inference process can skip that, so an app that must never
+leave a key held can also let go when the status's `pipeline.state` stops
+being `running`.
 
 The full schemas of all events are in the API schema
 ([`api/openapi.json`](https://github.com/humatic/eyetek/blob/main/api/openapi.json)), e.g. `PositionEvent`,

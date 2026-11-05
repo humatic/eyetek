@@ -1,10 +1,14 @@
 import numpy as np
 import pytest
 
+from eyetek import inference as inference_module
+from eyetek.event_proxy import unpack_event_message
+from eyetek.gestures import Gesture, GestureState
 from eyetek.inference import (
     _tracked_inputs,
     AdaptiveXYFilter,
     ComponentMixer,
+    FilterWorker,
     FuseCoordinateStreams,
     RawPositionAggregator,
     ResidualVarianceEstimator,
@@ -13,6 +17,7 @@ from eyetek.inference import (
 from eyetek.messages import (
     FilteredPosition,
     LandmarkResultHeader,
+    RawGesture,
     RawPosition,
     RawPositionPart,
 )
@@ -95,6 +100,46 @@ def test_raw_position_aggregator():
     assert out.timestamp == t  # source timestamp is preserved
     np.testing.assert_allclose(out.mixed_pos, (4.0, 5.0))
     np.testing.assert_allclose(out.eye_l_pos, (4.0, 5.0))
+
+
+class _Socket:
+    """Collects the messages sent to it."""
+
+    def __init__(self):
+        self.sent = []
+
+    def send_multipart(self, frames):
+        self.sent.append(unpack_event_message(*frames))
+
+
+def test_filter_worker_ends_gestures_whose_signals_stop(monkeypatch):
+    clock = {"now": 0}
+    monkeypatch.setattr(inference_module, "get_now_ms", lambda: clock["now"])
+    worker = FilterWorker()
+    socket = _Socket()
+
+    # Signals arrive 300 ms after their frames
+    for t in range(10_000, 10_500, 33):
+        clock["now"] = t + 300
+        smile = RawGesture("ab" * 8, t, Gesture.SMILE.value, 1.0, 0.0)
+        worker._handle_raw_gest(smile, socket)
+        worker._handle_idle_gest(socket)
+    assert [GestureState(m.state) for m in socket.sent] == [
+        GestureState.ACTIVE
+    ]
+
+    # Without more, the gesture ends 0.4 s after the last one arrived (not
+    # after its frame)
+    clock["now"] = t + 401
+    worker._handle_idle_gest(socket)
+    assert len(socket.sent) == 1
+    clock["now"] = t + 300 + 401
+    worker._handle_idle_gest(socket)
+    assert [GestureState(m.state) for m in socket.sent] == [
+        GestureState.ACTIVE,
+        GestureState.INACTIVE,
+    ]
+    assert socket.sent[-1].timestamp == clock["now"]
 
 
 def _header(timestamp):
