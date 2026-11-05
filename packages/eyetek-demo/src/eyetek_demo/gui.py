@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from eyetek.common import MainProgram, BadInput
 from eyetek.camera import list_opencv_cameras
-from eyetek.server import ServerMixin, add_public_argument, warn_if_public
+from eyetek.server import ServerMixin
 from eyetek.plugin import validate_plugins
 
 from eyetek import __version__
@@ -841,7 +841,6 @@ class DemoProgram(ServerMixin, MainProgram):
             help="Eyetek server plugins "
             "(comma-separated list of plugin class paths)",
         )
-        add_public_argument(parser)
         parser.add_argument(
             "-v",
             "--verbose",
@@ -865,9 +864,7 @@ class DemoProgram(ServerMixin, MainProgram):
             except OSError as e:
                 raise BadInput(e)
 
-        warn_if_public(args.public)
         server_mgr = self.init_server_manager(
-            public=args.public,
             broadcast_video=True,
             plugins=plugins,
         )

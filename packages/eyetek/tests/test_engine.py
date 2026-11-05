@@ -14,7 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from eyetek import engine as engine_module
-from eyetek.addresses import get_event_sink_addr
+from eyetek.addresses import get_event_sink_addr, get_port
 from eyetek.assets import get_base_model_path
 from eyetek.common import ZmqManager, get_now_ms
 from eyetek.config import PipelineConfig
@@ -349,6 +349,32 @@ def test_stopping_ends_active_gestures(make_engine, video_camera):
             receive(100)
     assert states() == [GestureState.ACTIVE, GestureState.INACTIVE]
     assert state(engine) == "stopped"
+
+
+def test_public_engine_keeps_the_bus_and_video_on_loopback(
+    make_engine, video_camera, monkeypatch
+):
+    # What the engine's threads bind (the worker processes only connect)
+    bound = []
+    bind = ZmqManager.bind
+
+    def recording_bind(self, type_, addr, **kwargs):
+        bound.append(addr)
+        return bind(self, type_, addr, **kwargs)
+
+    monkeypatch.setattr(ZmqManager, "bind", recording_bind)
+    engine = make_engine([video_camera], public=True)
+    engine.apply(PipelineConfig(broadcast_video=True))
+    wait_for(lambda: state(engine) == "running")
+    wait_for(lambda: len(bound) >= 4)
+
+    # Only the JSON relay listens beyond this computer
+    loopback = [
+        f"tcp://127.0.0.1:{get_port(name)}"
+        for name in ("event_sink", "event_pub", "video")
+    ]
+    relay = f"tcp://*:{get_port('public_events')}"
+    assert sorted(bound) == sorted([*loopback, relay])
 
 
 # Stand-ins for the training targets (run in the job's subprocess)

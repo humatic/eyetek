@@ -71,7 +71,7 @@ class ResolvedPipeline:
     def gestures_enabled(self):
         return bool(self.gesture_model_paths)
 
-    def instance_kwargs(self, public=False):
+    def instance_kwargs(self):
         """Keyword arguments for ServerInstance."""
         if self.smoothing is None:
             adaptive_thresh = None  # the filter's default
@@ -102,7 +102,6 @@ class ResolvedPipeline:
                 )
         return dict(
             cameras=self.cameras,
-            public=public,
             landmark_kwargs=dict(face=self.face, pose=self.pose),
             inference_kwargs=dict(
                 model_path=self.model_path,

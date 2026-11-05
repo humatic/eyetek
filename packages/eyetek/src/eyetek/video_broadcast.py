@@ -41,15 +41,14 @@ def decompress_frame(buf):
 
 
 class VideoBroadcast(ZmqProcMethod):
-    def __init__(self, *args, public=False, quality=20, **kwargs):
+    def __init__(self, *args, quality=20, **kwargs):
         super().__init__(*args, **kwargs)
-        self._public = public
         self._quality = quality
 
     def run(self, zmq_mgr):
 
         with self.new_exit_stack():
-            addr = get_video_broadcast_addr(public=self._public)
+            addr = get_video_broadcast_addr()  # loopback only
             video_sock = zmq_mgr.bind("PUB", addr)
             event_sock = subscribe_events(zmq_mgr, camera_frame=True)
             frame_server = self.enter_context(CameraFrameServer())

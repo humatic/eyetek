@@ -279,8 +279,9 @@ class Engine(MultiprocMixin):
         )
         self.add_finalizer(self.jobs.shutdown)
 
-        # The event bus, plus its public JSON mirror
-        self.start_thread(EventProxy, public=self._public)
+        # The event bus, plus its public JSON mirror. Only the mirror follows
+        # --public: the bus has no authentication (see addresses.py).
+        self.start_thread(EventProxy)
         self.start_thread(PublicEventRelay, public=self._public)
 
         # Socket for publishing engine events onto the bus
@@ -513,7 +514,7 @@ class Engine(MultiprocMixin):
         instance = ServerInstance(
             event_proxy=False,
             log_queue=self.log_queue,
-            **resolved.instance_kwargs(public=self._public),
+            **resolved.instance_kwargs(),
         )
         logger.info(
             "Starting pipeline: camera %s, model %s",

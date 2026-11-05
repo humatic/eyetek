@@ -1,9 +1,6 @@
 import pytest
 
-from fastapi.testclient import TestClient
-
 from eyetek import addresses
-from eyetek.api.fastapi import app
 from eyetek.camera import CameraInfo, create_camera_uid, find_camera
 from eyetek.server import ServerManager
 
@@ -26,7 +23,7 @@ def test_ports_are_valid_and_distinct():
 
 def test_addresses_default_to_loopback():
     assert addresses.get_event_pub_addr() == "tcp://127.0.0.1:15576"
-    assert addresses.get_event_sink_addr(public=True) == "tcp://*:15575"
+    assert addresses.get_public_events_addr(public=True) == "tcp://*:15578"
     assert addresses.get_web_api_addr() == "127.0.0.1:8080"
     assert addresses.get_web_api_addr(public=True) == "0.0.0.0:8080"
 
@@ -85,72 +82,7 @@ def test_idle_manager_status():
     mgr.cleanup()  # no-op when idle
 
 
-# --- HTTP API --------------------------------------------------------------
-
-
-class FakeManager:
-    def __init__(self):
-        self.calls = []
-        self.streaming = False
-
-    def get_status(self):
-        return ServerManager(log_queue=None).get_status()
-
-    def start_stream(self):
-        if self.streaming:
-            raise RuntimeError("Server already started")
-        self.streaming = True
-        self.calls.append("start_stream")
-
-    def stop_stream(self):
-        self.calls.append("stop_stream")
-
-
-@pytest.fixture
-def client(monkeypatch):
-    mgr = FakeManager()
-    app.state.server_manager = mgr
-    monkeypatch.setattr(
-        "eyetek.api.fastapi.list_opencv_cameras", lambda: [CAMERA]
-    )
-    with TestClient(app) as client:
-        client.manager = mgr
-        yield client
-    del app.state.server_manager
-
-
-def test_api_status(client):
-    r = client.get("/status")
-    assert r.status_code == 200
-    assert r.json()["streaming"] is False
-
-
-def test_api_platform(client):
-    r = client.get("/platform")
-    assert r.status_code == 200
-    assert len(r.json()["instance_uid"]) == 32
-
-
-def test_api_cameras(client):
-    r = client.get("/cameras")
-    assert r.status_code == 200
-    assert r.json() == [CAMERA._asdict()]
-
-
-def test_api_models(client):
-    r = client.get("/models")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["base"]["path"].endswith("base.pt")
-    assert body["user"] == []
-
-
-def test_api_runtime_errors_become_400(client):
-    assert client.post("/start_stream").status_code == 200
-    r = client.post("/start_stream")
-    assert r.status_code == 400
-    assert r.json()["detail"] == "Server already started"
-    assert client.manager.calls == ["start_stream"]
+# --- Server instance -------------------------------------------------------
 
 
 def test_streaming_status_follows_camera_ready_events():

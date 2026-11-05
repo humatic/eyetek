@@ -137,5 +137,5 @@ def test_delegated_tools_receive_leading_options(monkeypatch):
     # libraries (e.g. libEGL) that CI runners don't have
     fake_gui = types.SimpleNamespace(main=fake_main)
     monkeypatch.setitem(sys.modules, "eyetek_demo.gui", fake_gui)
-    assert cli.main(["demo", "-v", "--public"]) == 0
-    assert seen["argv"] == ["eyetek demo", "-v", "--public"]
+    assert cli.main(["demo", "-v", "--plugins", "a.B"]) == 0
+    assert seen["argv"] == ["eyetek demo", "-v", "--plugins", "a.B"]

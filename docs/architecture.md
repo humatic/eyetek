@@ -90,17 +90,20 @@ life, so it survives pipeline restarts.
   use (`events.py`), whose schema is part of the HTTP API. The WebSocket
   event stream and the JSON relay (`relay.py`) both send them.
 
-| Port | Use |
-|---|---|
-| 15574 | Held by the running Eyetek, so that only one runs per machine |
-| 15575 | Bus sink: publishers connect here |
-| 15576 | Bus output: subscribers connect here |
-| 15577 | Video broadcast (compressed frames for other programs; off by default) |
-| 15578 | JSON relay: the public events, for apps |
-| 8080 | HTTP: the API and the web app |
+| Port | Use | Listens on |
+|---|---|---|
+| 15574 | Held by the running Eyetek, so that only one runs per machine | `127.0.0.1` |
+| 15575 | Bus sink: publishers connect here | `127.0.0.1` |
+| 15576 | Bus output: subscribers connect here | `127.0.0.1` |
+| 15577 | Video broadcast (compressed frames for other programs; off by default) | `127.0.0.1` |
+| 15578 | JSON relay: the public events, for apps | `127.0.0.1`, or every interface with `--public` |
+| 8080 | HTTP: the API and the web app | `127.0.0.1`, or every interface with `--public` |
 
 `EYETEK_PORT_BASE` moves the ZeroMQ ports together (`addresses.py`).
-They listen on `127.0.0.1`, or on every interface with `--public`.
+The bus and the video broadcast stay on `127.0.0.1` even with `--public`:
+they have no authentication, and whatever reaches the sink can publish
+events, such as gestures and positions. HTTP requests need the access
+token with `--public`, and the JSON relay only sends.
 
 
 ## Tracking: from frame to position
@@ -223,9 +226,9 @@ The engine (`engine.py`) is the long-lived core of the server:
   client's models and the web app's types are generated from it (see
   [Repository and builds](repository.md#generated-code)).
 
-`server.py`'s `ServerManager`, and the older API in `api/fastapi.py`, are a
-legacy control layer kept for the Qt demo app (`demo/`) until it
-move to the engine and the API. New code should use the engine.
+`server.py`'s `ServerManager` is a legacy control layer kept for the Qt
+demo app (`eyetek-demo`) until it moves to the engine and the API. New code
+should use the engine.
 
 
 ## Module map
