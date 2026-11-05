@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -44,6 +46,40 @@ def test_models_marks_those_any_profile_uses(capsys):
     lines = capsys.readouterr().out.splitlines()
     assert [line[0] for line in lines] == [" ", "*"]
     assert "model_2_0200.pt" in lines[1]
+
+
+def write_newer_settings():
+    """A settings file from a newer Eyetek, in the app directory."""
+    from eyetek.common import get_app_dir
+    from eyetek.settings import SETTINGS_VERSION
+
+    path = os.path.join(get_app_dir(), "settings.json")
+    with open(path, "w") as f:
+        json.dump(dict(version=SETTINGS_VERSION + 1), f)
+    with open(path) as f:
+        return path, f.read()
+
+
+def test_models_stops_at_newer_settings(capsys):
+    path, text = write_newer_settings()
+    assert cli.main(["models"]) == 1
+    assert f"Error: {path} is from a newer Eyetek" in capsys.readouterr().err
+    with open(path) as f:
+        assert f.read() == text
+
+
+def test_serve_stops_at_newer_settings(bus_ports, free_port):
+    # In a child process, which the timeout stops if it serves after all.
+    # bus_ports moves its ZMQ ports, so a running Eyetek doesn't stop it.
+    path, text = write_newer_settings()
+    cmd = [sys.executable, "-m", "eyetek", "serve", "--port", str(free_port())]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 3
+    # The message, as printed (wrapped to the terminal's width)
+    out = " ".join(proc.stdout.split())
+    assert "is from a newer Eyetek" in out and "Upgrade Eyetek" in out
+    with open(path) as f:
+        assert f.read() == text
 
 
 def test_cameras(capsys, monkeypatch):

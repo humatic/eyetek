@@ -30,6 +30,9 @@ what's planned.
   at rest, they move it as before. Turn it on in its section of the web
   app's tracking settings, where it's marked experimental, or with
   `tracking.joystick.assist`.
+- Updating a settings or profile file from an older version keeps a copy
+  of the old file for older versions of Eyetek, named with the file's
+  version: `settings.json.v3`, for example.
 
 ### Changed
 
@@ -43,6 +46,14 @@ what's planned.
 - Python client: `px_per_cm()` failed with a `TypeError` when the screen
   size was set, because it indexed the settings model's `size_mm` like a
   list.
+- A settings or profile file from a newer version of Eyetek was set aside
+  as invalid, and Eyetek started with the default settings, which lost
+  them for both versions. Eyetek now leaves the file as it is, and won't
+  start: `eyetek serve` says which file it is, and both versions. Nor does
+  it save over one that a newer Eyetek writes while it runs (the API
+  answers 409). Eyetek 0.8.0 and older still set such files aside: see
+  [Troubleshooting](docs/troubleshooting.md#starting-eyetek) to get them
+  back.
 
 
 ## 0.8.0 (2026-10-30)

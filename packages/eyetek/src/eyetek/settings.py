@@ -11,12 +11,18 @@ Exactly one profile is active, the Default one unless chosen otherwise; the
 settings are the machine's plus the active profile's. The Default profile's
 settings live in the settings file, with the machine's; each other profile
 has a file in the profiles folder.
+
+Each file has a version. Older ones are updated when saved, keeping a copy
+of the old file for older Eyeteks (e.g. `settings.json.v3`). Eyetek won't
+load a file from a newer version, or save over one: that would lose what
+the newer Eyetek saved.
 """
 
 import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 import unicodedata
@@ -25,6 +31,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, ValidationError, model_validator
 
+from . import __version__
 from .common import get_app_dir
 from .config import (
     GestureConfig,
@@ -367,7 +374,70 @@ def _check_profile_name(name):
     return name
 
 
+class SettingsTooNew(Exception):
+    """
+    A settings or profile file from a newer Eyetek, which this one can't
+    read. It's left as it is, for the Eyeteks that can.
+    """
+
+    def __init__(self, path, version, supported):
+        self.path = path
+        self.version = version
+        self.supported = supported
+        message = (
+            f"{path} is from a newer Eyetek (version {version}; Eyetek "
+            f"{__version__} reads up to version {supported}), so it's left "
+            "as it is. Upgrade Eyetek to use it, or "
+        )
+        # The newest copy this Eyetek reads, kept when the file was updated
+        backups = (_backup_path(path, v) for v in range(supported, 0, -1))
+        backup = next((b for b in backups if os.path.exists(b)), None)
+        if backup:
+            message += (
+                f"replace it with {os.path.basename(backup)}, its copy from "
+                "before it was updated."
+            )
+        else:
+            message += "move it out of the way to start without it."
+        super().__init__(message)
+
+
+def _backup_path(path, version):
+    """Where a file's copy from before it was updated from `version` is."""
+    return f"{path}.v{version}"
+
+
+def _version(data):
+    """A settings or profile file's version, if it has one."""
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if type(version) is int else None  # not a bool
+
+
+def _read_json(path, supported):
+    """
+    A settings or profile file's data. Raises SettingsTooNew if it's from a
+    version newer than `supported`.
+    """
+    with open(path, "r") as f:
+        data = json.load(f)
+    version = _version(data)
+    if version is not None and version > supported:
+        raise SettingsTooNew(path, version, supported)
+    return data
+
+
 def _save_json(path, model):
+    """
+    Save a settings or profile file. Raises SettingsTooNew instead if the
+    file there is from a newer Eyetek (written since it was loaded); over
+    an older version's, it keeps a copy of that first.
+    """
+    try:
+        version = _version(_read_json(path, model.version))
+    except (OSError, ValueError):
+        version = None  # there's none yet, or it's unreadable
+    if version is not None and version < model.version:
+        shutil.copy2(path, _backup_path(path, version))
     tmp = f"{path}.tmp"
     with open(tmp, "w") as f:
         f.write(model.model_dump_json(indent=2))
@@ -403,7 +473,9 @@ def system_info(settings, camera_uids):
 class SettingsStore:
     """
     Thread-safe access to the settings: the machine's and the active
-    profile's, saved to the settings file and the profile's file.
+    profile's, saved to the settings file and the profile's file. Raises
+    SettingsTooNew if one of the files is from a newer Eyetek; invalid ones
+    are set aside, and the defaults used instead.
     """
 
     def __init__(self, path=None, profiles_dir=None):
@@ -430,8 +502,8 @@ class SettingsStore:
         if not os.path.exists(self._path):
             return Settings()
         try:
-            with open(self._path, "r") as f:
-                return Settings.model_validate(_migrate(json.load(f)))
+            data = _read_json(self._path, SETTINGS_VERSION)
+            return Settings.model_validate(_migrate(data))
         except (OSError, ValueError, ValidationError) as e:
             # Start from defaults
             _set_aside(self._path, e, "settings file")
@@ -449,10 +521,10 @@ class SettingsStore:
                 continue  # the Default profile lives in the settings file
             path = os.path.join(self._profiles_dir, file_name)
             try:
-                with open(path, "r") as f:
-                    profiles[profile_id] = ProfileData.model_validate(
-                        _migrate_profile(json.load(f))
-                    )
+                data = _read_json(path, PROFILE_FILE_VERSION)
+                profiles[profile_id] = ProfileData.model_validate(
+                    _migrate_profile(data)
+                )
             except (OSError, ValueError, ValidationError) as e:
                 _set_aside(path, e, "profile file")
         return profiles

@@ -35,6 +35,32 @@ program uses port 8080. Choose another port with `eyetek serve --port 8081`
 **"Ports" fails in `eyetek doctor`**: Eyetek's ports are in use, usually by
 an Eyetek that's already running.
 
+**"… is from a newer Eyetek"**: a newer version of Eyetek saved that
+settings or profile file, in a format this one can't read, so it was left
+as it is. That happens when two versions share the data folder, for
+example an app's own Eyetek and one you installed. Either:
+
+- Upgrade this Eyetek, or give each version its own data folder with
+  `EYETEK_HOME`.
+- Go back to your settings from before the newer Eyetek updated them:
+  move the file elsewhere, and rename the copy it kept, which the message
+  names (e.g. `settings.json.v3`), to the file's name.
+- Start without them: move the file elsewhere. Eyetek starts with the
+  default settings, or without that profile.
+
+Keep the file you moved to use it with the newer Eyetek again.
+
+**Settings are back to their defaults after using another version of
+Eyetek**: Eyetek 0.8.0 and older set aside settings and profile files from
+newer versions as if they were invalid, and start with the default
+settings. The files are still in the data folder, renamed with
+`.invalid-` and a number, e.g. `settings.json.invalid-1793600000`. Stop
+Eyetek, and rename them back (e.g. to `settings.json`) to use them with
+the newer version. To go back to your settings in the older version
+instead, rename the copy the newer one kept when it updated them, if any
+(e.g. `settings.json.v3`), to `settings.json`. To keep using both
+versions, give each its own data folder with `EYETEK_HOME`.
+
 
 ## The web app
 

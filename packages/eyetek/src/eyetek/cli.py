@@ -63,7 +63,7 @@ def run_server(program, args):
     from .api.uvicorn import threaded_web_server
     from .common import BadInput
     from .engine import Engine
-    from .settings import ProfileNotFound
+    from .settings import ProfileNotFound, SettingsTooNew
 
     logger = logging.getLogger("eyetek.serve")
 
@@ -76,9 +76,12 @@ def run_server(program, args):
         token = secrets.token_urlsafe(24)
     security = SecurityConfig(token=token, check_host=not public)
 
-    engine = program.enter_context(
-        Engine(public=public, log_queue=program.log_queue)
-    )
+    try:
+        engine = program.enter_context(
+            Engine(public=public, log_queue=program.log_queue)
+        )
+    except SettingsTooNew as e:
+        raise BadInput(str(e)) from None
     if args.profile:
         try:
             engine.activate_profile(args.profile)
@@ -167,10 +170,14 @@ def cameras(args):
 
 def models(args):
     from .registry import ModelRegistry
-    from .settings import SettingsStore
+    from .settings import SettingsStore, SettingsTooNew
 
     registry = ModelRegistry()
-    store = SettingsStore()
+    try:
+        store = SettingsStore()
+    except SettingsTooNew as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
     kinds = [args.kind] if args.kind else ["tracking", "gesture"]
     infos = [i for kind in kinds for i in registry.list(kind)]
     if args.json:
