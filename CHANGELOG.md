@@ -6,7 +6,7 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
-## Unreleased
+## 0.9.0 (2026-11-05)
 
 ### Added
 
