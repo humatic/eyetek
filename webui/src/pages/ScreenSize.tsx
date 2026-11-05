@@ -31,8 +31,7 @@ export function ScreenSizePage() {
   const navigate = useNavigate()
   const { settings, update, saving } = useSettings()
   const [method, setMethod] = useState<Method>("diagonal")
-  // Starts at a common size, so it can be saved as it is
-  const [diagonal, setDiagonal] = useState("24")
+  const [diagonal, setDiagonal] = useState("")
   const [cardPx, setCardPx] = useState(Math.round((CARD_MM[0] / 10) * FALLBACK_PX_PER_CM))
   const [width, setWidth] = useState("")
   const [height, setHeight] = useState("")
