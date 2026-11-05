@@ -142,3 +142,100 @@ def make_engine(tmp_path, bus_ports):
         yield make
         for engine in engines:
             engine.stop()
+
+
+@pytest.fixture
+def make_recording(tmp_path):
+    """
+    A function writing synthetic recordings in the current (v3) folder
+    format, with faces (not real ones) looking at a few fixed targets,
+    for the gaze model's training and evaluation tests:
+
+        make(name, cameras={uid: [h, v] degrees or None}, rows=240,
+             density_source="measured", built_in=None) -> path
+
+    Each camera gets a face per target sample; its angles of view go in
+    the system block when given.
+    """
+    import json
+    import uuid
+
+    import numpy as np
+
+    from eyetek.common import np_save
+    from eyetek.data_loader import META_FILE_NAME
+
+    def make(
+        name,
+        cameras=None,
+        rows=240,
+        density_source="measured",
+        built_in=None,
+        created_ms=1_700_000_000_000,
+        seed=0,
+    ):
+        if cameras is None:
+            cameras = {"abcdef0123456789": None}
+        rng = np.random.default_rng(seed)
+        path = tmp_path / name
+        path.mkdir(parents=True)
+
+        # Targets: a 3x3 grid in pixels, held in turn, sampled every 50 ms
+        grid = [(x, y) for y in (100, 500, 900) for x in (200, 960, 1720)]
+        per = max(1, rows // len(grid))
+        coords = np.array([grid[i // per] for i in range(per * len(grid))])
+        n = len(coords)
+        target_ts = created_ms + 50 * np.arange(n)
+        np_save(
+            path / "targets.npz",
+            target_ts=target_ts,
+            target_ts_recv=target_ts + 1,
+            target_origin=np.zeros((n, 2)),
+            target_coord=coords.astype(float),
+            target_vel=np.zeros((n, 2)),
+        )
+
+        system_cameras = {}
+        for uid, fov in cameras.items():
+            landmarks = np.empty((n, 478, 3), np.float32)
+            landmarks[..., :2] = rng.uniform(0.35, 0.65, (n, 478, 2))
+            landmarks[..., 2] = rng.uniform(-0.05, 0.05, (n, 478))
+            blendshapes = rng.uniform(0, 1, (n, 52)).astype(np.float32)
+            transforms = np.tile(np.eye(4, dtype=np.float32), (n, 1, 1))
+            transforms[:, :3, 3] = rng.uniform(
+                [-5, -5, -60], [5, 5, -40], (n, 3)
+            )
+            np_save(
+                path / f"camera_{uid[:6]}.npz",
+                face_ts=target_ts + 10,
+                face_landmarks=landmarks,
+                face_blendshapes=blendshapes,
+                face_transforms=transforms,
+            )
+            info = dict(fov=None, built_in=built_in)
+            if fov:
+                info["fov"] = dict(
+                    resolution=[640, 480], degrees=list(fov), source="manual"
+                )
+            system_cameras[uid] = info
+
+        meta = dict(
+            uid=uuid.uuid5(uuid.NAMESPACE_URL, name).hex,
+            time_ms=created_ms,
+            cameras=[
+                dict(camera_uid=uid, name=f"Cam {uid[:4]}") for uid in cameras
+            ],
+            extra=dict(
+                screen=dict(
+                    physicalDotsPerInch=96.0,
+                    physicalDotsPerInchSource=density_source,
+                )
+            ),
+            system=dict(
+                screen=dict(size_mm=None, source=None), cameras=system_cameras
+            ),
+        )
+        (path / META_FILE_NAME).write_text(json.dumps(meta))
+        return str(path)
+
+    return make

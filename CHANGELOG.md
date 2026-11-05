@@ -33,6 +33,16 @@ what's planned.
 - Updating a settings or profile file from an older version keeps a copy
   of the old file for older versions of Eyetek, named with the file's
   version: `settings.json.v3`, for example.
+- `eyetek train-tracking`: trains the base gaze model from scratch, from
+  recordings of fixed targets by any number of users, cameras and
+  computers, in any of Eyetek's recording formats, with the recipe the
+  shipped model was trained with. A JSON file can describe the cameras of
+  older recordings (angles of view, fixed to the screen, aliases).
+  Recordings whose screen density was guessed are refused unless allowed.
+- `eyetek evaluate-tracking`: measures a gaze model's accuracy on
+  recordings, per camera: the training loss, and the distance from the
+  estimate to the target in cm and pixels, optionally after the
+  pipeline's position filter.
 
 ### Changed
 
@@ -57,6 +67,18 @@ what's planned.
 
 ### Fixed
 
+- The gaze model ignored which camera a frame came from: calibration
+  trained the base model's default run (its first camera's geometry) no
+  matter the camera, and tracking inferred every camera through it, so a
+  second tracking camera was projected through the first one's screen,
+  and a camera's measured angle of view and built-in flag went unused.
+  Now each camera's frames go through its own run, in training and in
+  tracking alike: a camera the model doesn't know gets a run seeded with
+  a neutral screen geometry (and its angle of view from the settings when
+  known), and a calibration made by an older Eyetek, whose camera's run
+  was never trained, keeps going through the default run as it did.
+- A target moving along one axis only counted as still, so purely
+  horizontal or vertical transits went into training as fixations.
 - Python client: `px_per_cm()` failed with a `TypeError` when the screen
   size was set, because it indexed the settings model's `size_mm` like a
   list.

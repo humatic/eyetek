@@ -9,8 +9,9 @@ import torch
 from ..assets import get_base_model_path
 from ..device import get_device
 from .data_manager import prep_input_data
+from .intrinsics import camera_specs_of
 from .model import Model, AccLoss, load_model
-from .run_data import RunData
+from .run_data import RunData, mask_run_data
 from .torch import (
     OneCycleLearner,
     freeze_params,
@@ -21,29 +22,6 @@ from .torch import (
 
 
 logger = logging.getLogger(__name__)
-
-
-def mask_run_data(run_data, mask):
-    # Replace RunData data with filtered arrays
-    kwargs = run_data._asdict()
-    kwargs.update(
-        timestamps=run_data.timestamps[mask],
-        target_origin=run_data.target_origin[mask],
-        target_coord=run_data.target_coord[mask],
-        target_vel=run_data.target_vel[mask],
-        target_moving=run_data.target_moving[mask],
-    )
-    if run_data.face_landmarks is not None:
-        kwargs.update(
-            face_landmarks=run_data.face_landmarks[mask],
-            face_blendshapes=run_data.face_blendshapes[mask],
-            face_transforms=run_data.face_transforms[mask],
-        )
-
-    run_data = RunData(**kwargs)
-    assert isinstance(run_data.timestamps, np.ndarray)
-
-    return run_data
 
 
 class BaseDataFilter:
@@ -76,8 +54,11 @@ class ModelErrorThresholdFilter(BaseDataFilter):
         # Lazy load model
         model = self.get_model()
 
-        # Prepare run data for model input
-        data = prep_input_data(run_data, run_ids=0)
+        # Prepare run data for model input, routed as inference would
+        # route the camera's frames
+        spec = camera_specs_of([run_data]).get(run_data.camera_uid)
+        run_id = model.system.resolve_camera_run(run_data.camera_uid, spec)
+        data = prep_input_data(run_data, run_ids=run_id)
         dataset = model.data_manager.ModelDataset(data)
         loader = model.data_manager.init_data_loader(dataset, shuffle=False)
 
@@ -376,6 +357,12 @@ def finetune_model(
         batch_size=batch_size,
         split_ratio=1.0,
     )
+
+    # Rows are routed to their camera's run; calls without run IDs (e.g.
+    # evaluating the model directly) go through the first trained one
+    run_ids = model.data_manager.run_ids
+    logger.info("Training runs %s", run_ids)
+    model.system.set_default_run_id(run_ids[0])
     learner = OneCycleLearner(
         max_epochs=epochs,
         max_lr=max_lr,

@@ -22,7 +22,11 @@ from eyetek.model import Model, load_model
 
 
 GOLDEN = Path(__file__).parent / "data" / "base_model_golden.npz"
-CAM = "0123456789abcdef"
+
+# A camera the base model was trained on (the laptop's built-in one), so
+# that the golden output pins its learned geometry; and one it wasn't
+CAM = "e607f4b28e3b00fe38b60b04c849e78aee4a928e8e73fda9c2207f85f6451406"
+UNKNOWN_CAM = "0123456789abcdef"
 
 
 def synthetic_input(n=4):
@@ -47,13 +51,14 @@ class CPUInferenceProcessor(InferenceProcessor):
         return load_model(path=self._model_path, device="cpu")
 
 
-def run_inference():
-    proc = CPUInferenceProcessor(get_base_model_path())
-    proc.initialize()
+def run_inference(camera=CAM, proc=None):
+    if proc is None:
+        proc = CPUInferenceProcessor(get_base_model_path())
+        proc.initialize()
     landmarks, blendshapes, transforms = synthetic_input()
     inputs = [
         (
-            LandmarkResultHeader(CAM, 1000 + i, "shm", 0, 0, 1),
+            LandmarkResultHeader(camera, 1000 + i, "shm", 0, 0, 1),
             (landmarks[i], blendshapes[i], transforms[i]),
         )
         for i in range(len(landmarks))
@@ -83,6 +88,37 @@ def test_base_model_matches_golden_output():
         pytest.skip("golden file regenerated")
     expected = np.load(GOLDEN)["output"]
     np.testing.assert_allclose(output, expected, rtol=1e-4, atol=1e-3)
+
+
+def test_cameras_go_through_their_own_runs():
+    proc = CPUInferenceProcessor(get_base_model_path(), cameras=[CAM])
+    proc.initialize()
+    system = proc._model.system
+    assert proc.run_id_for(CAM) == 6  # the camera's newest run
+    assert system.run_to_screen[6] == 0  # shares the first one's screen
+
+    # An unknown camera gets a run seeded for it when its frames arrive,
+    # with its angle of view from the specs when known
+    assert system.run_id_for_camera(UNKNOWN_CAM) is None
+    known = run_inference(CAM, proc)
+    unknown = run_inference(UNKNOWN_CAM, proc)
+    run_id = proc.run_id_for(UNKNOWN_CAM)
+    assert run_id == system.run_id_for_camera(UNKNOWN_CAM) == 13
+    assert np.isfinite(unknown).all()
+    assert not np.allclose(known[:, :, :2], unknown[:, :, :2])
+    assert not system.cam_fov_fixed[system.run_to_cam[run_id], 0]
+
+    spec = dict(fov={"640x480": [50.0, 40.0]})
+    proc = CPUInferenceProcessor(
+        get_base_model_path(),
+        cameras=["ab" * 8],
+        camera_specs={"ab" * 8: spec},
+    )
+    proc.initialize()
+    system = proc._model.system
+    assert system.cam_fov_fixed[
+        system.run_to_cam[proc.run_id_for("ab" * 8)], 0
+    ]
 
 
 def test_model_save_load_roundtrip(tmp_path):

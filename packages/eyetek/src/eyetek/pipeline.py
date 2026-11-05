@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from .assets import get_base_model_path
 from .camera import CameraInfo, find_camera, list_opencv_cameras
 from .registry import BASE_MODEL_ID
+from .camera_specs import camera_specs_from_system
+from .settings import system_info
 from .tracking import track_mode
 
 
@@ -41,6 +43,9 @@ class ResolvedPipeline:
     plugins: list = field(default_factory=list)
     joystick: dict | None = None  # the body joystick's settings, if used
     assist: bool = False  # Body assist: leaning offsets the positions
+    # What the settings know about the tracking cameras, for the model
+    # (camera_uid -> spec, see camera_specs_from_system)
+    camera_specs: dict = field(default_factory=dict)
 
     @property
     def cameras(self):
@@ -106,6 +111,7 @@ class ResolvedPipeline:
             inference_kwargs=dict(
                 model_path=self.model_path,
                 cameras=[c.camera_uid for c in self.tracking_cameras],
+                camera_specs=dict(self.camera_specs),
                 filter_kwargs=filter_kwargs,
                 positions=self.weights is not None,
                 lean_landmarks=lean_landmarks,
@@ -220,7 +226,7 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         except ValueError:
             logger.warning("Extra camera not connected: %s", spec)
 
-    return ResolvedPipeline(
+    resolved = ResolvedPipeline(
         tracking_camera=tracking_camera,
         gesture_camera=gesture_camera,
         extra_cameras=extra_cameras,
@@ -239,3 +245,9 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         broadcast_video=config.broadcast_video,
         plugins=list(config.plugins),
     )
+    if settings is not None:
+        uids = [c.camera_uid for c in resolved.tracking_cameras]
+        resolved.camera_specs = camera_specs_from_system(
+            system_info(settings, uids)
+        )
+    return resolved

@@ -216,13 +216,15 @@ class DataSplitter:
 
 
 class ModelDataset(torch.utils.data.TensorDataset):
+    # Column names, which are the model's keyword arguments (run_ids being
+    # how each row's frames are routed to their camera's run)
     KEYS = (
         "targets",
         "landmarks",
         "blendshapes",
         "transforms",
-        "run_id_vec",
-        "bin_id_vec",
+        "run_ids",
+        "bin_ids",
     )
 
     def __init__(self, tensors):
@@ -266,29 +268,54 @@ class BaseDataManager:
 class ModelDataManager(BaseDataManager):
     ModelDataset = ModelDataset
 
-    def load_data(self, data_paths=None, data_filter=None, camera_uids=None):
+    def __init__(self, model):
+        super().__init__(model)
+        # What load_data last loaded: the runs, and their IDs in the model
+        self.run_arr = []
+        self.run_ids = []
 
-        if not data_paths:
-            raise ValueError("Data paths required")
+    def load_data(
+        self,
+        data_paths=None,
+        data_filter=None,
+        camera_uids=None,
+        runs=None,
+        camera_specs=None,
+    ):
+        """
+        Load the recordings at `data_paths` (or the given RunData `runs`),
+        register their runs and cameras with the model (see
+        SystemIntrinsics.configure for `camera_specs`), and return the
+        model's input tensors.
+        """
 
-        logger.debug("Data paths: %s", data_paths)
-        logger.debug("Data filter: %s", bool(data_filter))
+        if runs is None:
+            if not data_paths:
+                raise ValueError("Data paths required")
 
-        # Load data
-        run_arr = load_runs(
-            data_paths,
-            data_filter=data_filter,
-            require_landmarks=True,
-            exclude_moving=True,
-            camera_uids=camera_uids,
-        )
+            logger.debug("Data paths: %s", data_paths)
+            logger.debug("Data filter: %s", bool(data_filter))
+
+            # Load data
+            runs = load_runs(
+                data_paths,
+                data_filter=data_filter,
+                require_landmarks=True,
+                exclude_moving=True,
+                camera_uids=camera_uids,
+            )
+        run_arr = list(runs)
+        if not run_arr:
+            raise ValueError("No usable runs in the data")
 
         # Register runs and cameras with intrinsics module
         system = self._model.system
         assert isinstance(system, SystemIntrinsics)
-        id_arr = system.configure(run_arr)
+        id_arr = system.configure(run_arr, camera_specs=camera_specs)
         run_ids, cam_ids = zip(*id_arr)
         assert len(run_ids) == len(run_arr)
+        self.run_arr = run_arr
+        self.run_ids = list(run_ids)
 
         # Prepare model input tensors
         full_data = prep_input_data(run_arr, run_ids=run_ids)

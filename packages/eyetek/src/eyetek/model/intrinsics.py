@@ -1,9 +1,12 @@
+import hashlib
+import logging
 import numpy as np
 import torch
 import torch.nn as nn
 
 from eyetek.common import is_hex
 from ..camera import create_camera_uid
+from ..camera_specs import camera_spec_from_info
 from .projector import ScreenProjector
 from .run_data import RunData
 from .torch import SoftClamp, TensorMap
@@ -22,6 +25,20 @@ DEFAULT_FOV = np.deg2rad(60)
 
 DEFAULT_RUN_UID_BYTES = bytes([255] * 16)  # all bits up
 DEFAULT_CAM_UID_BYTES = bytes([255] * 32)  # all bits up
+
+
+# A run's screen equation before anything is learned about it (see
+# SystemIntrinsics.init_parameters for the parameters): the screen plane
+# faces the camera and passes through it, and plane coordinates map to
+# screen coordinates by mirroring both axes, with no offset. The camera
+# looks at the user, so the user's right is the camera's left, and screen
+# y points down where camera y points up. Every run starts from this, so
+# that the same camera is seeded the same way wherever it's met: in base
+# training, in calibration, or unknown at inference.
+NEUTRAL_SCREEN_EQN = (0, 0, 0, -1, 0, 0, -1, 0, 0)
+
+
+logger = logging.getLogger(__name__)
 
 
 def fov_to_embed(fov):
@@ -146,13 +163,28 @@ def camera_specs_of(run_arr):
         known = (system.get("cameras") or {}).get(run.camera_uid)
         if not known:
             continue
-        spec = specs.setdefault(run.camera_uid, {})
-        if known.get("fov"):
-            width, height = known["fov"]["resolution"]
-            spec["fov"] = {f"{width}x{height}": known["fov"]["degrees"]}
-        if known.get("built_in") is not None:
-            spec["fixed"] = known["built_in"]
+        specs.setdefault(run.camera_uid, {}).update(
+            camera_spec_from_info(known)
+        )
     return specs
+
+
+def merge_camera_specs(*spec_dicts):
+    """
+    Camera specs from several sources, later ones overriding earlier ones
+    (per angle-of-view resolution), by normalized camera UID. Keys may be
+    hex UIDs or the identifying strings of older recordings.
+    """
+    merged = {}
+    for specs in spec_dicts:
+        for cam_uid, spec in (specs or {}).items():
+            target = merged.setdefault(_validate_cam_uid(cam_uid), {})
+            for key, value in spec.items():
+                if key == "fov":
+                    target.setdefault("fov", {}).update(value)
+                else:
+                    target[key] = value
+    return merged
 
 
 class SystemIntrinsics(nn.Module):
@@ -265,7 +297,7 @@ class SystemIntrinsics(nn.Module):
         # 6 additional parameters.
         #
         screen_eqn = torch.zeros((max_runs, 3 + 6), dtype=torch.float32)
-        screen_eqn[:, [3, 6]] = 1  # set affine mat to identity
+        screen_eqn[:] = torch.tensor(NEUTRAL_SCREEN_EQN, dtype=torch.float32)
         self.screen_eqn = nn.Embedding(*screen_eqn.shape, _weight=screen_eqn)
 
         # Mapping from each run to an ID representing its screen. The screen
@@ -289,30 +321,71 @@ class SystemIntrinsics(nn.Module):
         return TensorMap(self._cam_registry)
 
     def set_default_run_id(self, run_id):
-        self.default_run_id[:] = run_id
-
-    def get_default_run_id(self, camera_uid=None):
-        """
-        If a camera UID is provided, return the largest run ID matching that
-        camera. If no camera is provided, then return the global default.
-        """
-        if camera_uid:
-            return self.default_run_id
-
-        cam_id = self.get_cam_id_from_uid(camera_uid)
-        try:
-            run_id = np.argwhere(self.run_to_cam == cam_id)[-1]
-        except IndexError:
-            raise IndexError("No matching runs found for camera")
-
-        return run_id
+        self.default_run_id[:] = int(run_id)
 
     def get_cam_id_from_uid(self, camera_uid):
+        """The camera's ID; raises ValueError if the model doesn't know it."""
         if not is_hex(camera_uid):
             raise TypeError("hex string expected")
         cam_uid_hex = _validate_cam_uid(camera_uid)
         cam_uid_bytes = bytes.fromhex(cam_uid_hex)
         return self.cam_registry.find(cam_uid_bytes)
+
+    def run_ids_of_camera(self, camera_uid):
+        """The camera's runs, oldest first (empty if the model has none)."""
+        try:
+            cam_id = self.get_cam_id_from_uid(camera_uid)
+        except ValueError:
+            return []
+        run_ids = torch.nonzero(self.run_to_cam == cam_id).flatten()
+        return [int(i) for i in run_ids]
+
+    def run_id_for_camera(self, camera_uid):
+        """The camera's newest run, or None if the model has none."""
+        run_ids = self.run_ids_of_camera(camera_uid)
+        return run_ids[-1] if run_ids else None
+
+    def is_untrained_run(self, run_id):
+        """
+        Whether a run's screen equation was never trained nor seeded: all
+        zeros, as a run registered by an Eyetek before 0.9 was left when
+        training went through the default run instead.
+        """
+        screen_id = self.run_to_screen[run_id]
+        return bool(torch.all(self.screen_eqn.weight[screen_id] == 0))
+
+    def resolve_camera_run(self, camera_uid, spec=None):
+        """
+        The run to infer a camera's frames with: the camera's newest run;
+        the default run when that run was never trained (a calibration
+        made before runs were routed per camera trained the default run
+        instead); or, for a camera the model doesn't know, a new run
+        seeded with the neutral screen equation, with the angle of view
+        from `spec` if given (see camera_specs_of), else learned. The
+        model changes in memory only.
+        """
+        run_id = self.run_id_for_camera(camera_uid)
+        if run_id is not None:
+            if self.is_untrained_run(run_id):
+                logger.warning(
+                    "Camera %s's run %i was never trained (a calibration "
+                    "from before Eyetek 0.9?); using the default run",
+                    camera_uid,
+                    run_id,
+                )
+                return int(self.default_run_id)
+            return run_id
+        cam_uid_bytes = bytes.fromhex(_validate_cam_uid(camera_uid))
+        run_uid_bytes = hashlib.sha256(b"camera:" + cam_uid_bytes).digest()
+        run_id, cam_id = self._register_uids(run_uid_bytes[:16], cam_uid_bytes)
+        if spec:
+            self._config_cam_fov(cam_id, spec)
+        logger.info(
+            "Camera %s is unknown to the model; seeded run %i for it",
+            camera_uid,
+            run_id,
+        )
+        return run_id
 
     def _init_embedding(self, buf, mask_name):
 
@@ -360,12 +433,16 @@ class SystemIntrinsics(nn.Module):
 
         # Register the run UID with the module
         assert len(run_uid_bytes) == 16
-        run_id = self.run_registry.register(run_uid_bytes)
+        run_registry = self.run_registry
+        new_run = not run_registry.contains(run_uid_bytes)
+        run_id = run_registry.register(run_uid_bytes)
 
         # Register the camera UID with the module
         # TODO: change to 16 bytes
         assert len(cam_uid_bytes) == 32
-        cam_id = self.cam_registry.register(cam_uid_bytes)
+        cam_registry = self.cam_registry
+        new_cam = not cam_registry.contains(cam_uid_bytes)
+        cam_id = cam_registry.register(cam_uid_bytes)
 
         # Update run-to-camera mapping
         self.run_to_cam[run_id] = cam_id
@@ -374,6 +451,18 @@ class SystemIntrinsics(nn.Module):
         # i.e. the run ID maps to itself. This can be updated in later steps
         # depending on whether each run's camera is fixed or not.
         self.run_to_screen[run_id] = run_id
+
+        # Seed what's new. A loaded model's free rows hold whatever its
+        # file did (zeros, in the base model), so this can't be left to
+        # init_parameters.
+        with torch.no_grad():
+            if new_run:
+                self.screen_eqn.weight[run_id] = torch.tensor(
+                    NEUTRAL_SCREEN_EQN, dtype=self.screen_eqn.weight.dtype
+                )
+            if new_cam:
+                self.cam_fov.weight[cam_id, 0] = fov_to_embed(DEFAULT_FOV)
+                self.cam_fov_fixed[cam_id, 0] = False
 
         return run_id, cam_id
 
@@ -412,11 +501,19 @@ class SystemIntrinsics(nn.Module):
         """
         Configure run and camera embeddings and lookup tables.
         Can be run more than once with different run data.
+
+        The cameras are described by what their recordings say about them
+        (camera_specs_of), overridden by `camera_specs` if given: per
+        camera UID (or an older recording's identifying string), "fov"
+        ({"640x480": [horizontal, vertical]} degrees, fixing the angle of
+        view), "fixed" (built into the screen: its runs share one screen
+        equation) and "aliases" (other UIDs of the same camera).
         """
 
-        # What the recordings say about their cameras
-        if camera_specs is None:
-            camera_specs = camera_specs_of(run_arr)
+        # What the recordings say about their cameras, and the overrides
+        camera_specs = merge_camera_specs(
+            camera_specs_of(run_arr), camera_specs
+        )
 
         # Build camera alias dictionary (alias --> true name)
         aliases = dict()

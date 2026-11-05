@@ -57,3 +57,34 @@ def test_load_v3(tmp_path):
         raw.data["targets"]["target_ts"], np.arange(2)
     )
     assert raw.data["meta"]["uid"] == "u"
+
+
+def test_v2_fixations_load_without_velocities(tmp_path):
+    """v2 recordings mark moving targets but have no velocity arrays."""
+    from eyetek.model.run_data import load_runs
+
+    n = 6
+    meta = dict(
+        platform=dict(id="old laptop"),
+        screen=dict(physicalDotsPerInch=100.0),
+    )
+    np.savez(
+        tmp_path / "record_1.npz",
+        uid="0" * 32,
+        created=1000,
+        meta=json.dumps(meta),
+        timestamps=np.arange(n),
+        targets=np.ones((n, 2)),
+        origins=np.zeros((n, 2)),
+        moving=np.array([False, True, False, True, False, False]),
+        landmarks=np.zeros((n, 478, 3), np.float32),
+        blendshapes=np.zeros((n, 52), np.float32),
+        transforms=np.zeros((n, 4, 4), np.float32),
+        image_dims=np.array([640, 480]),
+    )
+    [run] = load_runs(str(tmp_path), exclude_moving=True)
+    assert run.density_source == "display"
+    assert run.target_vel is None
+    assert len(run.timestamps) == len(run.target_coord) == 4
+    assert run.face_landmarks.shape == (4, 478, 3)
+    assert not run.target_moving.any()

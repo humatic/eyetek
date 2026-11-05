@@ -195,6 +195,22 @@ def test_gestures_without_a_model_are_disabled(registry):
     assert kwargs["inference_kwargs"]["gesture_kwargs"] is False
 
 
+def test_camera_specs_reach_the_model(registry):
+    fov = dict(resolution=[640, 480], degrees=[54.4, 41.9], source="manual")
+    settings = Settings.model_validate(
+        dict(cameras={CAM0.camera_uid: dict(fov=fov, built_in=True)})
+    )
+    p = resolve(registry, settings)
+    assert p.camera_specs == {
+        CAM0.camera_uid: dict(fov={"640x480": [54.4, 41.9]}, fixed=True)
+    }
+    kwargs = p.instance_kwargs()["inference_kwargs"]
+    assert kwargs["camera_specs"] == p.camera_specs
+    # Unknown cameras have no spec; without settings, none do
+    assert resolve(registry, settings, camera=CAM2.name).camera_specs == {}
+    assert resolve(registry).camera_specs == {}
+
+
 def test_instance_kwargs(registry):
     p = resolve(
         registry,

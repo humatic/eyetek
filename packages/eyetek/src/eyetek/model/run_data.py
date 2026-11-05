@@ -15,6 +15,7 @@ class RunData(typing.NamedTuple):
     record_uid: str
     created: int
     ppcm: float  # pixels per centimeter
+    density_source: str | None  # how ppcm was found (v3: "assumed" if not)
     raw: RawData | None
     timestamps: np.ndarray | None
     face_landmarks: np.ndarray | None
@@ -59,6 +60,7 @@ def _normalize_runs_v1(raw_data):
             record_uid=record_uid,
             created=created,
             ppcm=ppcm,
+            density_source=None,
             raw=raw_data,
             timestamps=None,
             face_landmarks=landmarks,
@@ -87,7 +89,7 @@ def _normalize_runs_v2(raw_data):
     # thing we currently have for uniquely identifying the camera
     cam_uid = create_camera_uid(id=data["meta"]["platform"]["id"])
 
-    # Pixels per centimeter
+    # Pixels per centimeter (the display's, as the Qt app read it)
     ppi = data["meta"]["screen"]["physicalDotsPerInch"]
     ppcm = INCH_TO_CM * ppi
 
@@ -98,6 +100,7 @@ def _normalize_runs_v2(raw_data):
             record_uid=record_uid,
             created=data["created"],
             ppcm=ppcm,
+            density_source="display",
             raw=raw_data,
             timestamps=data["timestamps"],
             face_landmarks=data["landmarks"],
@@ -141,9 +144,12 @@ def _normalize_runs_v3(raw_data):
     record_uid = meta["uid"]
     assert len(record_uid) == 32
 
-    # Pixels per centimeter
-    ppi = meta["extra"]["screen"]["physicalDotsPerInch"]
+    # Pixels per centimeter, and where the figure came from (the web app
+    # says "assumed" when it had to guess the display's density)
+    screen = meta["extra"]["screen"]
+    ppi = screen["physicalDotsPerInch"]
     ppcm = INCH_TO_CM * ppi
+    density_source = screen.get("physicalDotsPerInchSource")
 
     runs = []
     for cam_uid, cam_data in cameras.items():
@@ -192,8 +198,8 @@ def _normalize_runs_v3(raw_data):
         elif has_face:
             timestamps = face_ts
 
-        # Convert velocity to moving boolean arr
-        moving = np.all(np.abs(targ_vel) > 1e-12, axis=1) if has_targ else None
+        # Convert velocity to moving boolean arr (moving along either axis)
+        moving = np.any(np.abs(targ_vel) > 1e-12, axis=1) if has_targ else None
 
         runs.append(
             RunData(
@@ -202,6 +208,7 @@ def _normalize_runs_v3(raw_data):
                 record_uid=record_uid,
                 created=created,
                 ppcm=ppcm,
+                density_source=density_source,
                 raw=raw_data,
                 timestamps=timestamps,
                 face_landmarks=face_landmarks,
@@ -269,6 +276,30 @@ def normalize_runs(raw_data_arr):
     return runs
 
 
+# The per-row arrays of a RunData (older formats lack some of them)
+ROW_FIELDS = (
+    "timestamps",
+    "face_landmarks",
+    "face_blendshapes",
+    "face_transforms",
+    "target_origin",
+    "target_coord",
+    "target_vel",
+    "target_moving",
+)
+
+
+def mask_run_data(run_data: RunData, mask):
+    """The RunData with only the rows the boolean mask keeps."""
+    kwargs = run_data._asdict()
+    for name in ROW_FIELDS:
+        arr = kwargs[name]
+        if arr is not None:
+            assert len(arr) == len(mask)
+            kwargs[name] = arr[mask]
+    return RunData(**kwargs)
+
+
 def exclude_moving_targets(data: RunData):
     """
     Filter out rows from RunData object that contain moving targets.
@@ -277,21 +308,7 @@ def exclude_moving_targets(data: RunData):
     # Use the `moving` booleans to mask out moving targets
     mov = data.target_moving
     if mov is not None:
-        kwargs = data._asdict()
-        kwargs.update(
-            timestamps=data.timestamps[~mov],
-            target_origin=data.target_origin[~mov],
-            target_coord=data.target_coord[~mov],
-            target_vel=data.target_vel[~mov],
-            target_moving=data.target_moving[~mov],
-        )
-        if data.face_landmarks is not None:
-            kwargs.update(
-                face_landmarks=data.face_landmarks[~mov],
-                face_blendshapes=data.face_blendshapes[~mov],
-                face_transforms=data.face_transforms[~mov],
-            )
-        data = RunData(**kwargs)
+        data = mask_run_data(data, ~mov)
 
     return data
 
@@ -305,12 +322,13 @@ def load_runs(
 ):
     """
     Scan one or more system paths for recordings, load and normalize the
-    raw data, and return a list of unique RunData objects.
+    raw data, and return a list of unique RunData objects, oldest first.
     """
 
-    # Load and normalize data into a list of RunData objects
+    # Load and normalize data into a list of RunData objects, oldest first
     raw_data_arr = load_raw_data(*paths)
     run_arr = normalize_runs(raw_data_arr)
+    run_arr.sort(key=lambda run: (run.created, run.camera_uid))
 
     # Filter specific cameras
     if camera_uids is not None:

@@ -1,5 +1,4 @@
 import json
-import numpy as np
 import os
 import rich
 import torch
@@ -433,29 +432,34 @@ class TensorMap:
         assert tensor.dtype == torch.uint8
         self.tensor = tensor
 
+    def _matches(self, value):
+        assert isinstance(value, bytes)
+        assert self.tensor.shape[1] == len(value)
+        t = torch.frombuffer(bytearray(value), dtype=torch.uint8)
+        t = t.to(self.tensor.device)
+        return torch.all(self.tensor == t, 1)
+
     def find(self, value):
         """
         Return first row index in bytes tensor matching the given value.
         """
-        assert isinstance(value, bytes)
-        assert self.tensor.shape[1] == len(value)
-        for i, row in enumerate(self.tensor):
-            row = row.cpu().numpy()
-            assert row.dtype == np.uint8
-            if row.tobytes() == value:
-                return i
-        raise ValueError("Item not found")
+        matches = torch.nonzero(self._matches(value))
+        if len(matches) == 0:
+            raise ValueError("Item not found")
+        return int(matches[0, 0])
+
+    def contains(self, value):
+        """Whether a row holds the value."""
+        return bool(torch.any(self._matches(value)))
 
     def find_empty(self):
         """
         Return first empty row index in bytes tensor.
         """
-        empty = torch.all(self.tensor == 0, 1)
-        assert len(empty) == self.tensor.shape[0]
-        for i, x in enumerate(empty):
-            if x:
-                return i
-        raise ValueError("No empty rows found")
+        empty = torch.nonzero(torch.all(self.tensor == 0, 1))
+        if len(empty) == 0:
+            raise ValueError("No empty rows found")
+        return int(empty[0, 0])
 
     def set(self, i, value):
         """

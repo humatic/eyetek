@@ -14,6 +14,8 @@ Everything Eyetek does is available from the `eyetek` command. `eyetek
 | [`eyetek demo`](#eyetek-demo) | Run the demo app |
 | [`eyetek train-gestures`](#eyetek-train-gestures) | Retrain a camera's gesture model |
 | [`eyetek evaluate-gestures`](#eyetek-evaluate-gestures) | Test how well a camera's gesture model works |
+| [`eyetek train-tracking`](#eyetek-train-tracking) | Train the base gaze model from recordings |
+| [`eyetek evaluate-tracking`](#eyetek-evaluate-tracking) | Measure a gaze model's accuracy on recordings |
 
 Also: [environment variables](#environment-variables).
 
@@ -161,6 +163,79 @@ eyetek evaluate-gestures 93adc8 --plot evaluation.png
 | `--steps STEPS` | Training steps (default: 1000) |
 | `--gesture-dir DIR` | Folder of recordings and models (default: the data folder's `gesture/`) |
 | `--plot FILE` | Save a plot of the held-out recordings and the model's output |
+
+
+## eyetek train-tracking
+
+Trains the base gaze model from scratch, the model that ships with Eyetek
+and that every calibration starts from. It learns from recordings of
+fixed targets by as many users, cameras and computers as you have: each
+recording's camera becomes a run with its own screen geometry, so that
+what the network learns is the gaze itself rather than one setup.
+Recordings in all of Eyetek's formats can be mixed, including the folders
+`eyetek serve` records.
+
+```bash
+eyetek train-tracking ~/.local/share/eyetek/record -o base.pt
+eyetek train-tracking old-recordings/ --camera-specs cameras.json -o base.pt
+```
+
+| Option | |
+|---|---|
+| `-o OUT`, `--out OUT` | Model file to write (default: `base_<time>.pt`) |
+| `--camera-specs FILE` | JSON file describing the recordings' cameras (below) |
+| `--default-camera CAMERA` | Camera whose first run is the model's default, by ID or the start of it (default: the first camera fixed to its screen, else the first) |
+| `--epochs N`, `--max-lr LR`, `--batch-size N`, `--split RATIO`, `--seed N` | The training recipe (defaults: 300, 0.03, 5000, 0.75, 0: the shipped model's) |
+| `--allow-assumed-density` | Also train on recordings whose screen density was guessed (their targets' positions in cm are guesses too; measure the screen in the settings before recording) |
+| `--device DEVICE` | `cpu`, `cuda` or `mps` (default: `$EYETEK_DEVICE`) |
+| `-q`, `--quiet` | Don't print each epoch's losses |
+
+Current recordings carry what the settings knew about their cameras.
+Older ones don't, so a specs file can describe them, keyed by camera ID
+or by the identifying string an older recording used:
+
+```json
+{
+  "93adc8f1e2b4c6d7": {
+    "fov": {"640x480": [54.4, 41.9]},
+    "fixed": false
+  },
+  "laptop Linux x86_64 V4L2 Integrated Camera": {
+    "fov": {"640x480": [55.4, 43.1]},
+    "fixed": true,
+    "aliases": ["laptop Linux 6.8.0-48-generic x86_64 V4L2"]
+  }
+}
+```
+
+`fov` gives the angles of view at a frame size, which are then fixed
+rather than learned; `fixed` says the camera is built into the screen, so
+that all its runs share one screen geometry; `aliases` are other
+identifiers of the same camera.
+
+
+## eyetek evaluate-tracking
+
+Measures a gaze model's accuracy on recordings: for each recording's
+camera, the error between the model's estimates and the targets over the
+recording's fixations (as training measures it, and as the distance from
+the two eyes' average to the target in cm and pixels). Recordings the
+model was trained on go through their own run; any other goes through
+the run tracking would use for its camera, so a calibration recording
+measures the camera's calibration, and a recording from a new setup
+shows what a model gives before calibration.
+
+```bash
+eyetek evaluate-tracking ~/.local/share/eyetek/record --model base.pt
+```
+
+| Option | |
+|---|---|
+| `--model MODEL` | The model to evaluate (default: the base model) |
+| `--camera-specs FILE` | JSON file describing the recordings' cameras (see `train-tracking`) |
+| `--fused` | Also measure the position after the pipeline's filter, in time order with its lag, which is what an app sees |
+| `--json` | Print JSON |
+| `--device DEVICE` | `cpu`, `cuda` or `mps` (default: `$EYETEK_DEVICE`) |
 
 
 ## Environment variables

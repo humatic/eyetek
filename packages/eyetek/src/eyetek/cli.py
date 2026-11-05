@@ -10,6 +10,8 @@ The `eyetek` command:
     eyetek demo         run the Qt demo app (needs eyetek-demo)
     eyetek train-gestures, eyetek evaluate-gestures
                         gesture model tools
+    eyetek train-tracking, eyetek evaluate-tracking
+                        gaze (tracking) model tools
 """
 
 import argparse
@@ -260,6 +262,14 @@ DELEGATED = {
     "evaluate-gestures": (
         "eyetek.gestures.evaluate",
         "cross-validate a camera's gesture model",
+    ),
+    "train-tracking": (
+        "eyetek.model.train",
+        "train the base gaze model from recordings",
+    ),
+    "evaluate-tracking": (
+        "eyetek.model.evaluate",
+        "measure a gaze model's accuracy on recordings",
     ),
 }
 

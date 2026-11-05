@@ -497,23 +497,49 @@ class FilterWorker(ZmqProcMethod):
 
 
 class InferenceProcessor:
-    def __init__(self, model_path):
+    """
+    Estimates positions from face results with the gaze model. Each
+    camera's frames go through the model run for that camera, resolved
+    once (see SystemIntrinsics.resolve_camera_run): `cameras` are resolved
+    when the model loads, others when their first frames arrive, with
+    their specs from `camera_specs` ({camera_uid: spec}, see
+    camera_specs_from_system) if known.
+    """
+
+    def __init__(self, model_path, cameras=None, camera_specs=None):
         self._model_path = model_path
+        self._cameras = list(cameras or [])
+        self._camera_specs = dict(camera_specs or {})
         self._model = None  # lazy load
         self._device = None
+        self._run_ids = {}  # camera_uid -> run id
 
     def initialize(self):
         self._model = self.load_model()
         self._device = next(self._model.parameters()).device
+        self._run_ids = {}
+        for camera_uid in self._cameras:
+            self.run_id_for(camera_uid)
 
     def load_model(self):
         """Load model into memory (defaults to GPU if available)."""
         return load_model(path=self._model_path)
 
+    def run_id_for(self, camera_uid):
+        """The model run the camera's frames go through."""
+        run_id = self._run_ids.get(camera_uid)
+        if run_id is None:
+            spec = self._camera_specs.get(camera_uid)
+            system = self._model.system
+            run_id = system.resolve_camera_run(camera_uid, spec=spec)
+            logger.info(
+                "Camera %s goes through model run %i", camera_uid, run_id
+            )
+            self._run_ids[camera_uid] = run_id
+        return run_id
+
     def get_camera_run_id(self, header):
-        # Without the correct run ids corresponding to our cameras,
-        # the output will be all messed up
-        return self._model.system.get_default_run_id(camera_uid=header.camera)
+        return self.run_id_for(header.camera)
 
     def _exec_model(self, result_arr):
 
@@ -710,6 +736,7 @@ class InferenceWorker(ZmqProcMethod):
         *args,
         model_path=None,
         cameras=None,
+        camera_specs=None,
         filter_kwargs=None,
         gesture_kwargs=None,
         positions=True,
@@ -728,7 +755,10 @@ class InferenceWorker(ZmqProcMethod):
             )
             model_path = get_base_model_path()
 
-        self._inf_proc = InferenceProcessor(model_path)
+        # What the settings know about the cameras, for the model
+        self._inf_proc = InferenceProcessor(
+            model_path, cameras=cameras, camera_specs=camera_specs
+        )
 
         self._enable_gestures = gesture_kwargs is not False
         self._gest_proc = GestureProcessor(**(gesture_kwargs or {}))
