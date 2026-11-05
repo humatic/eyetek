@@ -2190,6 +2190,9 @@
           },
           "gesture_calibration": {
             "$ref": "#/components/schemas/GestureCalibrationMeta"
+          },
+          "target_recording": {
+            "$ref": "#/components/schemas/TargetRecordingMeta"
           }
         },
         "type": "object",
@@ -2199,7 +2202,8 @@
           "track_modes",
           "dwell_presets",
           "tracking_calibration",
-          "gesture_calibration"
+          "gesture_calibration",
+          "target_recording"
         ],
         "title": "Meta"
       },
@@ -2890,6 +2894,84 @@
         "additionalProperties": false,
         "type": "object",
         "title": "StartRecording"
+      },
+      "TargetRecordingDefaults": {
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "title": "Rows",
+            "description": "Grid rows the targets are spread over."
+          },
+          "cols": {
+            "type": "integer",
+            "title": "Cols",
+            "description": "Grid columns."
+          },
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat",
+            "description": "Rounds: targets per grid cell."
+          },
+          "dwell": {
+            "type": "number",
+            "title": "Dwell",
+            "description": "Seconds each target holds still."
+          },
+          "transit": {
+            "type": "number",
+            "title": "Transit",
+            "description": "Seconds it moves to the next."
+          },
+          "countdown": {
+            "type": "number",
+            "title": "Countdown",
+            "description": "Seconds before the first."
+          },
+          "randomize": {
+            "type": "boolean",
+            "title": "Randomize",
+            "description": "Targets anywhere in their cell, in random order; else at the cells' centers, in order."
+          },
+          "fullscreen": {
+            "type": "boolean",
+            "title": "Fullscreen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "cols",
+          "repeat",
+          "dwell",
+          "transit",
+          "countdown",
+          "randomize",
+          "fullscreen"
+        ],
+        "title": "TargetRecordingDefaults",
+        "description": "The target recording session's default settings."
+      },
+      "TargetRecordingMeta": {
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/TargetRecordingDefaults"
+          },
+          "limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "object",
+            "title": "Limits",
+            "description": "What the session accepts, per setting."
+          }
+        },
+        "type": "object",
+        "required": [
+          "defaults",
+          "limits"
+        ],
+        "title": "TargetRecordingMeta",
+        "description": "The target recording session's settings: defaults and limits."
       },
       "TrackModeMeta": {
         "properties": {

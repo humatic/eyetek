@@ -183,6 +183,28 @@ calibrations. Press Escape or select **Exit** to end the test.
 ![Screenshot coming soon: testing tracking](images/tracking-test.png)
 
 
+## Record targets
+
+**Tracking → Record targets** records you looking at a sequence of
+targets, on every connected camera at once. It changes nothing in your
+tracking: the recording is kept, in the data folder's `record/`, as
+training data for Eyetek's base model, the generic model every
+calibration starts from (see [`eyetek
+train-tracking`](cli.md#eyetek-train-tracking)). The more people, cameras
+and screens the base model is trained on, the better it starts for
+everyone.
+
+Set the [screen size](#tracking) first: without it, the targets' positions
+in centimeters are guesses, and training refuses the recording unless told
+otherwise. Then choose the grid the targets are spread over, the rounds
+(targets per cell), how long each target holds still, and whether the
+targets take random positions within their cells, in random order.
+Select **Start**, and after a countdown, follow the circle with your eyes
+as it pauses at each spot and glides to the next, keeping your head as it
+is. The recording is saved when the sequence ends; to stop without saving
+it, press Escape or select **Cancel**.
+
+
 ## Gestures
 
 ![The gestures page](images/gestures.png)

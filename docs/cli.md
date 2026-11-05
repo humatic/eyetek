@@ -176,9 +176,13 @@ Recordings in all of Eyetek's formats can be mixed, including the folders
 `eyetek serve` records.
 
 ```bash
-eyetek train-tracking ~/.local/share/eyetek/record -o base.pt
+eyetek train-tracking -o base.pt
 eyetek train-tracking old-recordings/ --camera-specs cameras.json -o base.pt
 ```
+
+Without paths, it trains on the target recordings in the data folder's
+`record/`, those the web app's [Record targets](user-guide.md#record-targets)
+makes; other recordings there are left out.
 
 | Option | |
 |---|---|

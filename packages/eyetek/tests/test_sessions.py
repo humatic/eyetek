@@ -166,6 +166,97 @@ def test_calibration_can_leave_the_active_model_alone(setup, video_camera):
     assert engine.settings.get().tracking.calibrations == {}
 
 
+def test_target_recording(setup, video_camera):
+    engine, client = setup
+    uid = video_camera.camera_uid
+    engine.apply(PipelineConfig(tracking=dict(mode="head")))  # to restore
+    engine.settings.update(
+        dict(screen=dict(size_mm=[508, 286], source="card"))
+    )
+
+    url = WS + "/api/v1/sessions/target-recording"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(
+            dict(
+                type="start",
+                settings=dict(rows=2, cols=3, repeat=2, dwell=1.5),
+                screen=dict(screen=dict(width=2200, height=1238)),
+                extra=dict(profile="p1"),
+            )
+        )
+        assert ws.receive_json() == dict(type="state", state="acquiring")
+        receive_until(ws, "state")  # ready
+        status = engine.status()
+        assert status.session.owner == "a target recording"
+        assert status.pipeline.model_id == "base"
+        assert [c.camera_uid for c in status.pipeline.cameras] == [uid]
+        assert status.recording.kind == "record"
+
+        send_targets(ws, 30)
+        ws.send_json(dict(type="finish"))
+        saved = receive_until(ws, "saved")[-1]["recording"]
+
+    assert saved["kind"] == "record"
+    assert saved["extra"]["purpose"] == "targets"
+    settings = saved["extra"]["settings"]
+    assert settings == dict(
+        rows=2,
+        cols=3,
+        repeat=2,
+        dwell=1.5,
+        transit=0.7,
+        countdown=3.0,
+        randomize=True,
+        fullscreen=True,
+    )
+    assert [c["camera_uid"] for c in saved["extra"]["cameras"]] == [uid]
+
+    # The pipeline is restored, nothing was trained, and the recording is
+    # kept in the recordings folder, with the targets and the screen density
+    status = engine.status()
+    assert status.session is None
+    assert status.pipeline.config.tracking.mode == "head"
+    assert engine.settings.get().tracking.calibrations == {}
+    folder = os.path.dirname(saved["path"])
+    assert os.path.basename(folder) == "record"
+    assert recordings(folder) == [saved["id"]]
+    with open(os.path.join(saved["path"], "record.json")) as f:
+        meta = json.load(f)
+    assert meta["extra"]["screen"]["physicalDotsPerInch"] == 110
+    assert meta["extra"]["screen"]["physicalDotsPerInchSource"] == "card"
+    assert meta["extra"]["client"] == dict(profile="p1")
+    assert meta["system"]["cameras"][uid] == dict(fov=None, built_in=None)
+    assert os.path.isfile(os.path.join(saved["path"], "targets.npz"))
+
+    # It's what the base model trains on by default (once it has faces,
+    # which the test video lacks)
+    from eyetek.model.run_data import load_runs
+    from eyetek.model.train import recorded_for_targets
+
+    [run] = load_runs(folder)
+    assert run.camera_uid == uid
+    assert run.density_source == "card"
+    assert recorded_for_targets(run)
+
+
+@pytest.mark.parametrize(
+    "start, error",
+    [
+        (dict(settings=dict(rows=0)), '"rows" must be between 1 and 10'),
+        (dict(settings=dict(dwell="x")), '"dwell" must be a number'),
+        (dict(cameras=["nope"]), "Camera not connected: nope"),
+        (dict(cameras=[]), '"cameras" must be a list of cameras'),
+    ],
+)
+def test_invalid_recording_start(setup, start, error):
+    engine, client = setup
+    url = WS + "/api/v1/sessions/target-recording"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start", **start))
+        assert ws.receive_json() == dict(type="error", detail=error)
+    assert engine.status().session is None
+
+
 def test_gesture_calibration(setup, video_camera):
     engine, client = setup
     uid = video_camera.camera_uid

@@ -1,9 +1,9 @@
 // Guided sessions (WebSocket /api/v1/sessions/...). For calibrations, the
 // server claims the engine and records while this page shows the targets;
 // then it trains and activates the new model, or (gestures) keeps the
-// recording for training later. Measuring a camera fits its angles of view
-// from a chessboard held up to it. See eyetek/api/sessions.py for the
-// protocols.
+// recording for training later. A target recording only records, for
+// training the base model. Measuring a camera fits its angles of view from
+// a chessboard held up to it. See eyetek/api/sessions.py for the protocols.
 
 import { handOverPipeline } from "@/state/handover"
 
@@ -136,6 +136,18 @@ export function calibrateTracking(options: {
     "calibration",
   )
   return { ...session, reset: (target: number) => session.send({ type: "reset", target }) }
+}
+
+// One target recording: the sequence followed on every connected camera (or
+// the given ones), then kept as training data (onSaved gets the recording)
+export function recordTargets(options: {
+  cameras?: string[]
+  settings: Record<string, unknown>
+  screen: Record<string, unknown>
+  onSaved?: (recording: Schemas["RecordingInfo"]) => void
+} & SessionCallbacks): SessionController {
+  const { cameras, settings, screen, ...callbacks } = options
+  return openSession("/sessions/target-recording", { cameras, settings, screen }, callbacks, "recording")
 }
 
 // One gesture calibration: the gesture done in time with the sweeps, then

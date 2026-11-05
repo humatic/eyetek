@@ -9,9 +9,12 @@ gaze itself rather than one setup. Recordings in all three formats can be
 mixed: the v1 pickles, the v2 npz files, and the current folders (which
 `eyetek serve` records).
 
-    eyetek train-tracking ~/.local/share/eyetek/record -o base.pt
+    eyetek train-tracking -o base.pt
     eyetek train-tracking old/*.npz --camera-specs cameras.json -o base.pt
 
+Without paths, the target recordings in the recordings folder are used
+(those the web app's Record targets makes, which say so in their extra
+info); other recordings there, such as the Monitor page's, are left out.
 Older recordings say nothing about their cameras, so a specs file (JSON)
 can describe them, by camera UID or by the identifying string of an older
 recording: the angles of view ("fov": {"640x480": [horizontal, vertical]}
@@ -32,6 +35,7 @@ import numpy as np
 import rich
 import torch
 
+from ..common import get_record_dir
 from ..device import DEVICE_ENV_VAR, DEVICE_TYPES, get_device
 from .intrinsics import _validate_cam_uid, camera_specs_of, merge_camera_specs
 from .model import AccLoss, Model
@@ -63,6 +67,41 @@ def load_camera_specs(path):
 def assumed_density(run):
     """Whether the run's screen density (hence cm per pixel) was guessed."""
     return run.density_source == "assumed"
+
+
+def recorded_for_targets(run):
+    """Whether the run's recording is one of the web app's target ones."""
+    raw = run.raw.data if run.raw is not None else {}
+    meta = raw.get("meta") if isinstance(raw, dict) else None
+    extra = (meta or {}).get("extra") or {}
+    return extra.get("purpose") == "targets"
+
+
+def load_training_runs(data_paths):
+    """
+    The runs to train on: the recordings at `data_paths`, or, with none,
+    the target recordings in the recordings folder. Fixations with faces
+    only, and oldest first.
+    """
+    paths = [os.path.expanduser(p) for p in data_paths]
+    data_filter = None
+    if not paths:
+        paths = [get_record_dir()]
+
+        def data_filter(run):
+            return run if recorded_for_targets(run) else None
+
+    run_arr = load_runs(
+        *paths,
+        exclude_moving=True,
+        require_landmarks=True,
+        data_filter=data_filter,
+    )
+    return [
+        run
+        for run in run_arr
+        if run.target_coord is not None and len(run.target_coord)
+    ]
 
 
 def _cache_metrics(outputs, cache=None, **kwargs):
@@ -181,9 +220,7 @@ def train_base_model(
     in centimetres are guesses. A keyboard interrupt saves the model as
     it is (`interrupted` is then set in the details).
     """
-    paths = [os.path.expanduser(p) for p in data_paths]
-    run_arr = load_runs(*paths, exclude_moving=True, require_landmarks=True)
-    run_arr = [run for run in run_arr if len(run.target_coord)]
+    run_arr = load_training_runs(data_paths)
     if not run_arr:
         raise ValueError("No recordings with targets and faces found")
 
@@ -329,7 +366,10 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "paths", nargs="+", help="recordings, or folders of them"
+        "paths",
+        nargs="*",
+        help="recordings, or folders of them (default: the target "
+        "recordings in the recordings folder)",
     )
     parser.add_argument(
         "-o", "--out", help="model file to write (default: base_<time>.pt)"

@@ -483,6 +483,54 @@ class StartRecording(BaseModel):
     """
 
 
+class TargetRecordingDefaults(BaseModel):
+    """
+    The target recording session's default settings.
+    """
+
+    rows: Annotated[int, Field(title="Rows")]
+    """
+    Grid rows the targets are spread over.
+    """
+    cols: Annotated[int, Field(title="Cols")]
+    """
+    Grid columns.
+    """
+    repeat: Annotated[int, Field(title="Repeat")]
+    """
+    Rounds: targets per grid cell.
+    """
+    dwell: Annotated[float, Field(title="Dwell")]
+    """
+    Seconds each target holds still.
+    """
+    transit: Annotated[float, Field(title="Transit")]
+    """
+    Seconds it moves to the next.
+    """
+    countdown: Annotated[float, Field(title="Countdown")]
+    """
+    Seconds before the first.
+    """
+    randomize: Annotated[bool, Field(title="Randomize")]
+    """
+    Targets anywhere in their cell, in random order; else at the cells' centers, in order.
+    """
+    fullscreen: Annotated[bool, Field(title="Fullscreen")]
+
+
+class TargetRecordingMeta(BaseModel):
+    """
+    The target recording session's settings: defaults and limits.
+    """
+
+    defaults: TargetRecordingDefaults
+    limits: Annotated[dict[str, Range], Field(title="Limits")]
+    """
+    What the session accepts, per setting.
+    """
+
+
 class Weights(RootModel[tuple[float, float, float]]):
     root: Annotated[
         tuple[float, float, float],
@@ -830,6 +878,7 @@ class Meta(BaseModel):
     ]
     tracking_calibration: TrackingCalibrationMeta
     gesture_calibration: GestureCalibrationMeta
+    target_recording: TargetRecordingMeta
 
 
 class PipelineConfig(BaseModel):

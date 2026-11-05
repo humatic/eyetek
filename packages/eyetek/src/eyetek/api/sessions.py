@@ -10,6 +10,10 @@ the targets (the web app, or another app's own screens):
   or is kept for training later (with other gestures recorded meanwhile)
 - camera measurement: the user holds a chessboard up to a camera, whose
   angles of view are fitted from it (nothing is recorded)
+- target recording: the user follows a sequence of targets that hold still
+  then move on, timed rather than measured, on every connected camera at
+  once; the recording is kept as training data for the base gaze model
+  (`eyetek train-tracking`), and nothing is trained
 
 During a session the engine is claimed (others get 409), runs a dedicated
 pipeline, and (calibrations) records. Afterwards the previous pipeline is
@@ -45,6 +49,8 @@ from ..screen import describe_screen
 from .schemas import (
     GESTURE_CALIBRATION_DEFAULTS,
     GESTURE_CALIBRATION_LIMITS,
+    TARGET_RECORDING_DEFAULTS,
+    TARGET_RECORDING_LIMITS,
     TRACKING_CALIBRATION_DEFAULTS,
     TRACKING_CALIBRATION_LIMITS,
     get_dwell_preset,
@@ -178,16 +184,23 @@ class Session:
         except ValueError:
             raise InvalidInput(f"Camera not connected: {spec}")
 
-    async def run_pipeline(self, camera, config):
-        """Claim the engine, and run a pipeline with the camera."""
+    async def run_pipeline(self, camera, config, extra_cameras=()):
+        """
+        Claim the engine, and run a pipeline with the camera (and the
+        extra cameras, streamed and landmarked but not tracked).
+        """
         engine = self.engine
         self.claim = await asyncio.to_thread(engine.claim, self.owner)
-        config = PipelineConfig(camera=camera.camera_uid, **config)
+        config = PipelineConfig(
+            camera=camera.camera_uid,
+            extra_cameras=[c.camera_uid for c in extra_cameras],
+            **config,
+        )
         await asyncio.to_thread(engine.apply, config, self.claim)
 
-    async def begin(self, camera, kind, extra):
+    async def begin(self, camera, kind, extra, extra_cameras=()):
         """Run the calibration pipeline, and start recording."""
-        await self.run_pipeline(camera, CALIBRATION_PIPELINE)
+        await self.run_pipeline(camera, CALIBRATION_PIPELINE, extra_cameras)
         self.recording = await asyncio.to_thread(
             self.engine.start_recording, kind, extra, None, self.claim
         )
@@ -430,6 +443,143 @@ def _target(msg):
         coord=tuple(float(v) for v in msg["coord"]),
         vel=tuple(float(v) for v in msg.get("vel", (0, 0))),
     )
+
+
+# --- Target recording ------------------------------------------------------
+
+
+def _recording_settings(start):
+    settings = start.get("settings") or {}
+    limits = TARGET_RECORDING_LIMITS
+    defaults = TARGET_RECORDING_DEFAULTS
+    out = {}
+    for key in ("rows", "cols", "repeat"):
+        out[key] = _whole(settings, key, limits[key], defaults[key])
+    for key in ("dwell", "transit", "countdown"):
+        out[key] = _number(settings, key, limits[key], defaults[key])
+    for key in ("randomize", "fullscreen"):
+        out[key] = bool(settings.get(key, defaults[key]))
+    return out
+
+
+def _recording_cameras(session, start):
+    """The cameras to record: those named, else every connected one."""
+    connected = session.engine.list_cameras()
+    if not connected:
+        raise InvalidInput("No cameras connected")
+    specs = start.get("cameras")
+    if specs is None:
+        cameras = list(connected)
+    else:
+        if not isinstance(specs, list) or not specs:
+            raise InvalidInput('"cameras" must be a list of cameras')
+        cameras = []
+        for spec in specs:
+            try:
+                cameras.append(find_camera(spec, cameras=connected))
+            except ValueError:
+                raise InvalidInput(f"Camera not connected: {spec}")
+    # The tracking camera leads (its positions are recorded too)
+    default = session.engine.effective_settings().tracking.camera
+    for i, camera in enumerate(cameras):
+        if default in (camera.camera_uid, camera.name, camera.path):
+            cameras.insert(0, cameras.pop(i))
+            break
+    return cameras
+
+
+@router.websocket("/sessions/target-recording")
+async def target_recording(websocket: WebSocket):
+    """
+    One recording of a target sequence, for training the base gaze model:
+
+    client: {type: "start", cameras?, settings?, screen?, extra?}
+      cameras: those to record (default: every connected camera); settings:
+      the sequence's {rows, cols, repeat, dwell, transit, countdown,
+      randomize, fullscreen}, which the client plays (see /meta's
+      target_recording for the defaults and limits); screen is what the
+      client knows about its screen and window (see describe_screen);
+      extra is saved with the recording
+    server: {type: "state", state: "acquiring" | "ready"}
+    server: {type: "tracking", tracking}  whether a face is being tracked
+      (by the first camera)
+    client: {type: "target", timestamp, origin, coord, vel}  every frame
+    client: {type: "finish"}  the sequence is done
+    server: {type: "saved", recording}  the recording, kept in the
+      recordings folder (purpose "targets" in its extra info)
+    client: {type: "cancel"} (or disconnecting) discards everything
+    server: {type: "error", detail}
+    """
+    await websocket.accept()
+    engine = websocket.app.state.engine
+    session = Session(websocket, engine, "a target recording")
+    await _run_session(websocket, session, _recording_protocol)
+
+
+async def _recording_protocol(session):
+    start = await session.websocket.receive_json()
+    if start.get("type") != "start":
+        raise InvalidInput('Expected a "start" message')
+    settings = _recording_settings(start)
+    cameras = await asyncio.to_thread(_recording_cameras, session, start)
+
+    await session.send(type="state", state="acquiring")
+    screen = describe_screen(
+        start.get("screen"), session.engine.settings.get().screen
+    )
+    extra = dict(
+        purpose="targets",
+        screen=screen,
+        settings=settings,
+        cameras=[camera._asdict() for camera in cameras],
+        client=start.get("extra"),
+        source="eyetek-api",
+    )
+    await session.begin(cameras[0], "record", extra, cameras[1:])
+    session.start_receiving()
+
+    last_seen = 0
+    tracking = None
+    state = "acquiring"
+    with (
+        bus_socket(zmq.SUB, get_event_pub_addr()) as positions,
+        bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
+    ):
+        # Positions only arrive while the camera sees a face
+        positions.setsockopt(zmq.SUBSCRIBE, POSITION_EVENT)
+        while True:
+            new_state, error = session.state()
+            if new_state == "error":
+                raise EngineError(error)
+            if new_state != state:
+                state = new_state
+                await session.send(type="state", state=state)
+
+            while await positions.poll(0):
+                await positions.recv_multipart()
+                last_seen = time.monotonic()
+            now_tracking = time.monotonic() - last_seen < TRACKING_TIMEOUT
+            if state == "ready" and now_tracking != tracking:
+                tracking = now_tracking
+                await session.send(type="tracking", tracking=tracking)
+
+            finished = False
+            for msg in await session.messages(timeout=0.02):
+                kind = msg and msg.get("type")
+                if msg is None or kind == "cancel":
+                    return  # discarded in cleanup
+                if kind == "finish":
+                    finished = True
+                    break
+                if kind == "target" and state == "ready":
+                    await sink.send_multipart(pack_event(_target(msg)))
+            if finished:
+                break
+
+    recording = await session.finish_recording()
+    session.saved = True
+    logger.info("Kept target recording %s", recording.path)
+    await session.send(type="saved", recording=recording.model_dump())
 
 
 # --- Gesture calibration ---------------------------------------------------

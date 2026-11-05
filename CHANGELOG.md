@@ -6,6 +6,19 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
+## Unreleased
+
+### Added
+
+- **Tracking → Record targets** in the web app records you looking at a
+  sequence of fixed targets (a grid, rounds, dwell and random positions to
+  choose), on every connected camera at once, as training data for the
+  base gaze model; nothing is trained. Over the API, it's the
+  `/api/v1/sessions/target-recording` session, with its defaults and
+  limits in `/meta` (`target_recording`). `eyetek train-tracking` trains
+  on these recordings by default, when given no paths.
+
+
 ## 0.9.0 (2026-11-05)
 
 ### Added

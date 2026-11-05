@@ -215,6 +215,31 @@ class GestureCalibrationMeta(ResponseModel):
     )
 
 
+class TargetRecordingDefaults(ResponseModel):
+    """The target recording session's default settings."""
+
+    rows: int = Field(description="Grid rows the targets are spread over.")
+    cols: int = Field(description="Grid columns.")
+    repeat: int = Field(description="Rounds: targets per grid cell.")
+    dwell: float = Field(description="Seconds each target holds still.")
+    transit: float = Field(description="Seconds it moves to the next.")
+    countdown: float = Field(description="Seconds before the first.")
+    randomize: bool = Field(
+        description="Targets anywhere in their cell, in random order; "
+        "else at the cells' centers, in order."
+    )
+    fullscreen: bool
+
+
+class TargetRecordingMeta(ResponseModel):
+    """The target recording session's settings: defaults and limits."""
+
+    defaults: TargetRecordingDefaults
+    limits: dict[str, Range] = Field(
+        description="What the session accepts, per setting."
+    )
+
+
 class Meta(ResponseModel):
     gestures: list[GestureMeta]
     gesture_groups: list[GestureGroupMeta]
@@ -222,6 +247,7 @@ class Meta(ResponseModel):
     dwell_presets: list[DwellPresetMeta]
     tracking_calibration: TrackingCalibrationMeta
     gesture_calibration: GestureCalibrationMeta
+    target_recording: TargetRecordingMeta
 
 
 # What calibration sessions accept, and what clients start from
@@ -243,6 +269,24 @@ GESTURE_CALIBRATION_DEFAULTS = dict(
     countdown=3.0,
     pause_jitter=0.2,
     fullscreen=False,
+)
+TARGET_RECORDING_LIMITS = dict(
+    rows=(1, 10),
+    cols=(1, 10),
+    repeat=(1, 10),
+    dwell=(0.5, 30),
+    transit=(0.1, 10),
+    countdown=(0, 60),
+)
+TARGET_RECORDING_DEFAULTS = dict(
+    rows=3,
+    cols=3,
+    repeat=1,
+    dwell=2.5,
+    transit=0.7,
+    countdown=3.0,
+    randomize=True,
+    fullscreen=True,
 )
 
 
@@ -309,6 +353,10 @@ def get_meta():
                 **GESTURE_CALIBRATION_DEFAULTS
             ),
             limits=_ranges(GESTURE_CALIBRATION_LIMITS),
+        ),
+        target_recording=TargetRecordingMeta(
+            defaults=TargetRecordingDefaults(**TARGET_RECORDING_DEFAULTS),
+            limits=_ranges(TARGET_RECORDING_LIMITS),
         ),
     )
 

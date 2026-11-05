@@ -697,7 +697,10 @@ model to be left inactive (`"activate": false`), and give it a `label`.
 `instruction` (e.g. "Smile broadly"), and the sessions' default settings
 and the ranges they accept (`tracking_calibration`,
 `gesture_calibration`). A third session, `/api/v1/sessions/camera-fov`,
-measures a camera's angles of view from a chessboard held up to it. Their message
+measures a camera's angles of view from a chessboard held up to it, and a
+fourth, `/api/v1/sessions/target-recording`, records a sequence of fixed
+targets on every connected camera as training data for the base gaze
+model (`target_recording` in `/meta`), training nothing. Their message
 protocols are documented in
 [`api/sessions.py`](https://github.com/humatic/eyetek/blob/main/packages/eyetek/src/eyetek/api/sessions.py), and
 the web app's [`sessions.ts`](https://github.com/humatic/eyetek/blob/main/webui/src/api/sessions.ts) is a complete

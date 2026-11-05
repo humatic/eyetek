@@ -1,4 +1,4 @@
-import { Check, Crosshair, Pencil, Plus, Ruler, Trash2 } from "lucide-react"
+import { Check, Crosshair, Disc, Pencil, Plus, Ruler, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -67,6 +67,12 @@ export function TrackingPage() {
               <Link to="/tracking/test">
                 <Crosshair aria-hidden />
                 Test
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link to="/tracking/record">
+                <Disc aria-hidden />
+                Record targets
               </Link>
             </Button>
             <Button asChild>

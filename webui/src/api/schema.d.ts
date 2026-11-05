@@ -906,6 +906,7 @@ export interface components {
             dwell_presets: components["schemas"]["DwellPresetMeta"][];
             tracking_calibration: components["schemas"]["TrackingCalibrationMeta"];
             gesture_calibration: components["schemas"]["GestureCalibrationMeta"];
+            target_recording: components["schemas"]["TargetRecordingMeta"];
         };
         /** ModelInfo */
         ModelInfo: {
@@ -1208,6 +1209,63 @@ export interface components {
              * @description Recorder plugin classes, as import paths, that add data to the recording. Default: the pipeline's plugins.
              */
             plugins?: string[] | null;
+        };
+        /**
+         * TargetRecordingDefaults
+         * @description The target recording session's default settings.
+         */
+        TargetRecordingDefaults: {
+            /**
+             * Rows
+             * @description Grid rows the targets are spread over.
+             */
+            rows: number;
+            /**
+             * Cols
+             * @description Grid columns.
+             */
+            cols: number;
+            /**
+             * Repeat
+             * @description Rounds: targets per grid cell.
+             */
+            repeat: number;
+            /**
+             * Dwell
+             * @description Seconds each target holds still.
+             */
+            dwell: number;
+            /**
+             * Transit
+             * @description Seconds it moves to the next.
+             */
+            transit: number;
+            /**
+             * Countdown
+             * @description Seconds before the first.
+             */
+            countdown: number;
+            /**
+             * Randomize
+             * @description Targets anywhere in their cell, in random order; else at the cells' centers, in order.
+             */
+            randomize: boolean;
+            /** Fullscreen */
+            fullscreen: boolean;
+        };
+        /**
+         * TargetRecordingMeta
+         * @description The target recording session's settings: defaults and limits.
+         */
+        TargetRecordingMeta: {
+            defaults: components["schemas"]["TargetRecordingDefaults"];
+            /**
+             * Limits
+             * @description What the session accepts, per setting.
+             */
+            limits: {
+                [key: string]: components["schemas"]["Range"];
+            };
         };
         /** TrackModeMeta */
         TrackModeMeta: {
