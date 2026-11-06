@@ -134,14 +134,20 @@ def status(args):
         return 0
     pipeline = data.pipeline
     print(f"Eyetek {data.version} at {client.url}")
-    line = f"Pipeline: {pipeline.state}"
-    if pipeline.model_id:
-        line += f" (model {pipeline.model_id})"
-    print(line)
+    print(f"Pipeline: {pipeline.state}")
     if pipeline.error:
         print(f"  Error: {pipeline.error}")
     for camera in pipeline.cameras:
-        print(f"  Camera: {camera.name} ({camera.camera_uid})")
+        line = f"  Camera: {camera.name} ({camera.camera_uid})"
+        roles = []
+        if camera.camera_uid in pipeline.tracking_cameras:
+            model = pipeline.models.get(camera.camera_uid)
+            roles.append(f"tracking, model {model}")
+        if camera.camera_uid in pipeline.gesture_cameras:
+            roles.append("gestures")
+        if roles:
+            line += ": " + "; ".join(roles)
+        print(line)
     if data.recording:
         print(f"Recording: {data.recording.path}")
     if data.session:

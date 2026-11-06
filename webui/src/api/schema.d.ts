@@ -634,10 +634,10 @@ export interface components {
              */
             enabled?: boolean;
             /**
-             * Camera
-             * @description Camera for gestures. Default: the tracking camera.
+             * Cameras
+             * @description Cameras to detect gestures with: UIDs, names, device paths, or indexes. Ones not connected are skipped. Default: the tracking cameras.
              */
-            camera?: string | null;
+            cameras?: string[];
             /**
              * Gestures
              * @description Gestures to report: null for every trained gesture, an empty list for none.
@@ -726,10 +726,10 @@ export interface components {
              */
             enabled: boolean;
             /**
-             * Camera
-             * @description Camera for gestures. Default: the tracking camera.
+             * Cameras
+             * @description Cameras to detect gestures with: UIDs, names, device paths, or indexes. Default: the tracking cameras.
              */
-            camera: string | null;
+            cameras: string[];
             /**
              * Gestures
              * @description Gestures to report: null for every trained gesture, an empty list for none.
@@ -971,11 +971,6 @@ export interface components {
          * @description What the tracking pipeline should run.
          */
         PipelineConfig: {
-            /**
-             * Camera
-             * @description Tracking camera: UID, name, device path, or index. Default: the default camera from the settings, else the first one.
-             */
-            camera?: string | null;
             tracking?: components["schemas"]["TrackingConfig"];
             gestures?: components["schemas"]["GestureConfig"];
             /**
@@ -1020,17 +1015,28 @@ export interface components {
             config: components["schemas"]["PipelineConfig"] | null;
             /** Started Ms */
             started_ms: number | null;
-            /** Cameras */
-            cameras: components["schemas"]["CameraModel"][];
-            /** Tracking Camera Uid */
-            tracking_camera_uid: string | null;
             /**
-             * Model Id
-             * @description Tracking calibration id, or "base".
+             * Cameras
+             * @description Every camera streaming.
              */
-            model_id: string | null;
-            /** Gesture Camera Uid */
-            gesture_camera_uid: string | null;
+            cameras: components["schemas"]["CameraModel"][];
+            /**
+             * Tracking Cameras
+             * @description UIDs of the cameras tracking with, whose estimates are combined.
+             */
+            tracking_cameras: string[];
+            /**
+             * Models
+             * @description Tracking calibration id, or "base", per tracking camera UID.
+             */
+            models: {
+                [key: string]: string;
+            };
+            /**
+             * Gesture Cameras
+             * @description UIDs of the cameras detecting gestures.
+             */
+            gesture_cameras: string[];
             /** Gesture Model Ids */
             gesture_model_ids: string[];
             /** Gestures */
@@ -1144,10 +1150,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 4
+             * @default 5
              * @constant
              */
-            version: 4;
+            version: 5;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
@@ -1331,8 +1337,13 @@ export interface components {
              */
             enabled?: boolean;
             /**
+             * Cameras
+             * @description Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Ones not connected are skipped, as long as one is. Default: the settings' tracking cameras, else the first camera.
+             */
+            cameras?: string[];
+            /**
              * Model
-             * @description Tracking calibration id, or "base" for the uncalibrated base model. Default: the camera's active calibration.
+             * @description Tracking calibration id, or "base" for the uncalibrated base model, for every camera. Default: each camera's active calibration.
              */
             model?: string | null;
             /**
@@ -1361,10 +1372,10 @@ export interface components {
         /** TrackingSettings */
         TrackingSettings: {
             /**
-             * Camera
-             * @description Default camera: UID, name, device path, or index.
+             * Cameras
+             * @description Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Default: the first camera.
              */
-            camera: string | null;
+            cameras: string[];
             /**
              * Mode
              * @default head_eyes

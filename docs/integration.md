@@ -342,8 +342,9 @@ A few rules follow from that:
   `label` names it in the web app.
 - **Expect models to go away.** The user can delete a model in the web
   app. If the settings name a model that no longer exists, Eyetek uses the
-  camera's newest model instead (and logs it); `pipeline.model_id` and
-  `pipeline.gesture_model_ids` in the status say what actually runs.
+  camera's newest model instead (and logs it); `pipeline.models` (per
+  tracking camera) and `pipeline.gesture_model_ids` in the status say what
+  actually runs.
 - **Copy data only on purpose,** for example to export a setup for
   another computer. To move everything, copy the whole data folder,
   including `.instance-id`; otherwise cameras get new UIDs, and models no
@@ -446,7 +447,7 @@ def track_for(eyetek, user_id, name):
 
 with Eyetek() as eyetek:
     pipeline = track_for(eyetek, "alex", "Alex")
-    print("Calibration in use:", pipeline.model_id)
+    print("Calibrations in use:", pipeline.models)
 ```
 
 While Alex's profile is active, the user (or a helper) can adjust it in
@@ -598,9 +599,9 @@ any time; use this one.
 
 `ws://127.0.0.1:8080/api/v1/video?camera=<camera UID>&landmarks=face,pose`
 streams a camera's video while tracking runs, as the web app's Monitor page
-shows it. Only the tracking pipeline's cameras stream: the tracking camera,
-the gesture camera, and [extra cameras](glossary.md) (`extra_cameras` in
-the settings).
+shows it. Only the tracking pipeline's cameras stream: the tracking
+cameras, the gesture cameras, and [extra cameras](glossary.md)
+(`extra_cameras` in the settings).
 
 Each binary message is one frame:
 

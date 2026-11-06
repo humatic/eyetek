@@ -117,7 +117,7 @@ def get_pose_landmarker(result_callback):
     options = PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
         running_mode=VisionRunningMode.LIVE_STREAM,
-        output_segmentation_masks=True,
+        output_segmentation_masks=False,  # unused, and costly
         result_callback=result_callback,
     )
 

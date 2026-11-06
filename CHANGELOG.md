@@ -17,6 +17,35 @@ what's planned.
   `/api/v1/sessions/target-recording` session, with its defaults and
   limits in `/meta` (`target_recording`). `eyetek train-tracking` trains
   on these recordings by default, when given no paths.
+- Several cameras can track at once, each through its own calibration,
+  with their estimates combined, and any cameras can detect gestures:
+  **Tracking → Cameras** and **Gestures → Cameras** in the web app are
+  lists of switches, one per connected camera. A tracking camera that
+  isn't connected is skipped, as long as one is.
+
+### Changed
+
+- The pipeline config and the settings take a list of cameras per role:
+  `tracking.cameras` and `gestures.cameras` (UIDs, names, device paths or
+  indexes) replace the config's `camera` and the settings' `tracking.camera`
+  and `gestures.camera`. The settings file is version 5, and profiles
+  version 4; older ones are updated, their one camera becoming the list.
+- The pipeline status says which cameras track (`tracking_cameras`), which
+  detect gestures (`gesture_cameras`), and the calibration each tracking
+  camera uses (`models`, by camera UID; `"base"` for none), replacing
+  `tracking_camera_uid`, `gesture_camera_uid` and `model_id`.
+- Pose landmarking only runs on the cameras something uses it on: the
+  tracking cameras in the Body mode (or with Body assist) when the lean is
+  measured with pose landmarks, the gesture cameras when a shoulder
+  gesture may be reported, and the extra cameras. The Monitor page shows
+  pose landmarks only there. The pose landmarker's segmentation masks,
+  never used, are no longer computed.
+
+### Fixed
+
+- A gesture camera that wasn't a tracking camera also fed the position: its
+  estimates were combined with the tracking camera's. Now only the
+  tracking cameras do.
 
 
 ## 0.9.0 (2026-11-05)

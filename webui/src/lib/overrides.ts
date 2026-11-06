@@ -25,12 +25,12 @@ export function overriddenValue(overrides: Overrides, path: string[]) {
 }
 
 const SETTING_LABELS: Record<string, string> = {
-  "tracking.camera": "the tracking camera",
+  "tracking.cameras": "the tracking cameras",
   "tracking.mode": "the mode",
   "tracking.smoothing": "steadiness",
   "tracking.calibrations": "the calibration",
   "gestures.enabled": "gesture detection",
-  "gestures.camera": "the gesture camera",
+  "gestures.cameras": "the gesture cameras",
   "gestures.gestures": "the reported gestures",
   "gestures.models": "the gesture model",
 }

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { findCamera } from "@/lib/cameras"
+import { findCameras, trackingCameras } from "@/lib/cameras"
 import { gestureLabel } from "@/lib/labels"
 import { useAction } from "@/state/useAction"
 import { useServer } from "@/state/server"
@@ -34,7 +34,9 @@ function UntrainedGestures() {
   const { settings } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
   const camera =
-    settings && cameras ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras) : undefined
+    settings && cameras
+      ? (findCameras(settings.gestures.cameras, cameras)[0] ?? trackingCameras(settings.tracking.cameras, cameras)[0])
+      : undefined
   const { data, reload } = useData(
     () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
     [camera?.camera_uid, profileId],
@@ -78,7 +80,11 @@ export function OverviewPage() {
   const { pending, run } = useAction()
   const pipeline = status?.pipeline
   const active = pipeline?.state === "running" || pipeline?.state === "starting"
-  const camera = pipeline?.cameras.find((c) => c.camera_uid === pipeline.tracking_camera_uid)
+  const trackingNames = pipeline?.cameras
+    .filter((c) => pipeline.tracking_cameras.includes(c.camera_uid))
+    .map((c) => c.name)
+  const calibrated = pipeline ? Object.values(pipeline.models).filter((m) => m !== "base").length : 0
+  const models = pipeline ? Object.keys(pipeline.models).length : 0
   const runningJobs = Object.values(jobs).filter((j) => j.state === "running")
 
   return (
@@ -109,12 +115,18 @@ export function OverviewPage() {
           )}
           {active && pipeline ? (
             <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Detail label="Camera">{camera?.name ?? "—"}</Detail>
+              <Detail label={trackingNames && trackingNames.length > 1 ? "Cameras" : "Camera"}>
+                {trackingNames?.join(", ") || "—"}
+              </Detail>
               <Detail label="Calibration">
-                {pipeline.model_id === "base" ? (
+                {calibrated === 0 ? (
                   <span className="text-warning">None (base model)</span>
-                ) : (
+                ) : calibrated === models ? (
                   "Calibrated"
+                ) : (
+                  <span className="text-warning">
+                    {calibrated} of {models} cameras
+                  </span>
                 )}
               </Detail>
               <Detail label="Mode">

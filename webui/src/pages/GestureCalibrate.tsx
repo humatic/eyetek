@@ -10,7 +10,7 @@ import { ErrorAlert, SettingRow, TrainingCard } from "@/components/common"
 import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { findCamera } from "@/lib/cameras"
+import { findCameras, trackingCameras } from "@/lib/cameras"
 import { gestureLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
@@ -36,7 +36,8 @@ export function GestureCalibratePage() {
   const camera =
     cameras?.find((c) => c.camera_uid === cameraUid) ??
     (settings && cameras
-      ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras)
+      ? (findCameras(settings.gestures.cameras, cameras)[0] ??
+        trackingCameras(settings.tracking.cameras, cameras)[0])
       : undefined)
 
   const defaults = meta?.gesture_calibration.defaults

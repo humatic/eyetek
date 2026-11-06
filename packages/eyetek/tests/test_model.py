@@ -47,8 +47,8 @@ def synthetic_input(n=4):
 
 
 class CPUInferenceProcessor(InferenceProcessor):
-    def load_model(self):
-        return load_model(path=self._model_path, device="cpu")
+    def load_model(self, path):
+        return load_model(path=path, device="cpu")
 
 
 def run_inference(camera=CAM, proc=None):
@@ -93,7 +93,7 @@ def test_base_model_matches_golden_output():
 def test_cameras_go_through_their_own_runs():
     proc = CPUInferenceProcessor(get_base_model_path(), cameras=[CAM])
     proc.initialize()
-    system = proc._model.system
+    system = proc.model_for(CAM).system
     assert proc.run_id_for(CAM) == 6  # the camera's newest run
     assert system.run_to_screen[6] == 0  # shares the first one's screen
 
@@ -115,7 +115,7 @@ def test_cameras_go_through_their_own_runs():
         camera_specs={"ab" * 8: spec},
     )
     proc.initialize()
-    system = proc._model.system
+    system = proc.model_for("ab" * 8).system
     assert system.cam_fov_fixed[
         system.run_to_cam[proc.run_id_for("ab" * 8)], 0
     ]
@@ -161,3 +161,38 @@ def test_camera_specs_come_from_recordings():
         cam1={"fov": {"640x480": [54.4, 41.9]}, "fixed": True},
         cam2={},
     )
+
+
+def test_cameras_can_have_their_own_models(tmp_path):
+    # Two cameras, one with a calibration of its own (a copy of the base
+    # model with a different default run), batched in one call
+    model, _ = Model.load(get_base_model_path(), device="cpu")
+    model.system.set_default_run_id(12)  # the C615's last run
+    own = str(tmp_path / "own.pt")
+    model.save(own)
+    other = "cd" * 8
+    proc = CPUInferenceProcessor(
+        get_base_model_path(),
+        cameras=[CAM, other],
+        model_paths={other: own},
+    )
+    proc.initialize()
+    assert proc.model_for(CAM) is not proc.model_for(other)
+    assert proc.model_for(CAM) is proc.model_for(UNKNOWN_CAM)  # the default
+
+    landmarks, blendshapes, transforms = synthetic_input()
+    inputs = [
+        (
+            LandmarkResultHeader(camera, 1000 + i, "shm", 0, 0, 1),
+            (landmarks[i], blendshapes[i], transforms[i]),
+        )
+        for i, camera in enumerate([CAM, other, CAM, other])
+    ]
+    messages = proc(inputs)
+    assert [m.camera for m in messages] == [CAM, other, CAM, other]
+    assert [m.timestamp for m in messages] == [1000, 1001, 1002, 1003]
+    # Each camera's frames went through its own model: the same as alone
+    alone = proc([inputs[1]])[0]
+    assert alone.eye_l.screen == messages[1].eye_l.screen
+    known = run_inference(CAM, proc)
+    assert np.allclose(known[0, 0, :2], messages[0].eye_l.screen)

@@ -42,9 +42,16 @@ DEFAULT_LANDMARK_BUFFER_SIZE = 100 * (
 
 
 class CameraLandmarkers:
-    def __init__(self, face=True, pose=True, timeout=30):
+    """
+    The face and pose landmarkers of each camera, loaded as its frames
+    arrive. Pose landmarking runs on every camera, or only on those in
+    `pose_cameras` (UIDs) when given.
+    """
+
+    def __init__(self, face=True, pose=True, pose_cameras=None, timeout=30):
         self.face = face
         self.pose = pose
+        self.pose_cameras = None if pose_cameras is None else set(pose_cameras)
         self.timeout = timeout  # seconds
         self._landmarkers = {}  # camera => loaded landmarker models
         self._last_call = {}  # camera => timestamp
@@ -73,7 +80,9 @@ class CameraLandmarkers:
             face_marker = get_face_landmarker(callback).__enter__()
 
         pose_marker = None
-        if self.pose:
+        if self.pose and (
+            self.pose_cameras is None or cam_uid in self.pose_cameras
+        ):
 
             def callback(*args):
                 result_type = LandmarkResultHeader.RESULT_TYPE_POSE
@@ -245,10 +254,13 @@ class LandmarkOutputHandler(ZmqProcMethod):
 
 
 class LandmarkWorker(ZmqProcMethod):
-    def __init__(self, *args, face=True, pose=True, **kwargs):
+    def __init__(
+        self, *args, face=True, pose=True, pose_cameras=None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         self.face = face
         self.pose = pose
+        self.pose_cameras = pose_cameras
 
     def run(self, zmq_mgr):
 
@@ -258,7 +270,11 @@ class LandmarkWorker(ZmqProcMethod):
             frame_server = self.enter_context(CameraFrameServer())
 
             landmarkers = self.enter_context(
-                CameraLandmarkers(face=self.face, pose=self.pose)
+                CameraLandmarkers(
+                    face=self.face,
+                    pose=self.pose,
+                    pose_cameras=self.pose_cameras,
+                )
             )
 
             # Start thread to handle output queue

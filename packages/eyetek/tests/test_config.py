@@ -24,7 +24,7 @@ from eyetek.settings import (
 
 def test_defaults():
     config = PipelineConfig()
-    assert config.camera is None
+    assert config.tracking.cameras == [] and config.gestures.cameras == []
     assert config.tracking.enabled and config.tracking.mode == "head_eyes"
     assert not config.gestures.enabled
     assert config.face and config.pose
@@ -71,13 +71,14 @@ def test_gesture_names_roundtrip_as_strings():
 def test_settings_describe_a_pipeline():
     settings = Settings.model_validate(
         dict(
-            tracking=dict(camera="Cam", mode="eyes", smoothing=0),
-            gestures=dict(enabled=True, gestures=["SMILE"]),
+            tracking=dict(cameras=["Cam", "Cam 2"], mode="eyes", smoothing=0),
+            gestures=dict(enabled=True, cameras=["Cam"], gestures=["SMILE"]),
             extra_cameras=["Side cam"],
         )
     )
     config = settings.pipeline_config()
-    assert config.camera == "Cam"
+    assert config.tracking.cameras == ["Cam", "Cam 2"]
+    assert config.gestures.cameras == ["Cam"]
     assert config.tracking.mode == "eyes"
     assert config.tracking.smoothing == 0
     assert config.tracking.joystick == TrackingConfig().joystick
@@ -285,7 +286,7 @@ def test_version_1_settings_are_migrated(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(dict(version=1, tracking=dict(mode="head"))))
     settings = SettingsStore(path).get()
-    assert settings.version == 4
+    assert settings.version == SETTINGS_VERSION
     assert settings.tracking.mode == "head"
     assert settings.screen.size_mm is None and settings.cameras == {}
 
@@ -295,7 +296,8 @@ def test_version_2_settings_report_every_gesture_with_null(tmp_path):
     gestures = dict(enabled=True, gestures=[])  # then: every trained one
     path.write_text(json.dumps(dict(version=2, gestures=gestures)))
     settings = SettingsStore(path).get()
-    assert settings.version == 4 and settings.gestures.gestures is None
+    assert settings.version == SETTINGS_VERSION
+    assert settings.gestures.gestures is None
     assert settings.pipeline_config().gestures.gestures is None
 
     path.write_text(
@@ -315,7 +317,8 @@ def test_version_3_settings_gain_joystick_settings(tmp_path):
     path.write_text(json.dumps(dict(version=3, tracking=dict(mode="eyes"))))
     store = SettingsStore(path)
     settings = store.get()
-    assert settings.version == 4 and settings.tracking.mode == "eyes"
+    assert settings.version == SETTINGS_VERSION
+    assert settings.tracking.mode == "eyes"
     assert settings.tracking.joystick.sensitivity is None
 
     store.update(dict(tracking=dict(mode="body", joystick=dict(deadzone=4))))
@@ -336,7 +339,32 @@ def test_version_2_profiles_gain_joystick_settings(tmp_path):
     assert store.get().tracking.mode == "head"
     store.update(dict(tracking=dict(mode="body")))
     saved = json.loads((profiles / "alex.json").read_text())
-    assert saved["version"] == 3 and saved["tracking"]["mode"] == "body"
+    assert saved["version"] == PROFILE_FILE_VERSION
+    assert saved["tracking"]["mode"] == "body"
+
+
+def test_version_4_settings_take_camera_lists(tmp_path):
+    path = tmp_path / "settings.json"
+    data = dict(
+        version=4,
+        tracking=dict(camera="Cam 1", mode="eyes"),
+        gestures=dict(camera=None, enabled=True),
+    )
+    path.write_text(json.dumps(data))
+    settings = SettingsStore(path).get()
+    assert settings.version == SETTINGS_VERSION
+    assert settings.tracking.cameras == ["Cam 1"]
+    assert settings.tracking.mode == "eyes"
+    assert settings.gestures.cameras == [] and settings.gestures.enabled
+
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    data = dict(version=3, name="Alex", gestures=dict(camera="Cam 2"))
+    (profiles / "alex.json").write_text(json.dumps(data))
+    store = SettingsStore(path)
+    store.activate("alex")
+    assert store.get().gestures.cameras == ["Cam 2"]
+    assert store.get().tracking.cameras == []
 
 
 def test_version_1_profiles_report_every_gesture_with_null(tmp_path):
@@ -404,7 +432,7 @@ def read_json(path):
 
 def test_profiles_keep_their_own_settings(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
-    store.update(dict(tracking=dict(mode="head", camera="Cam")))
+    store.update(dict(tracking=dict(mode="head", cameras=["Cam"])))
     assert store.active_profile().id == "default"
 
     # A new profile starts with the Default profile's settings

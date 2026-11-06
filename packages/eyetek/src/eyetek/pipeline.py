@@ -1,6 +1,6 @@
 """
-Resolve a PipelineConfig into what the workers need: concrete cameras,
-model file paths, and the keyword arguments of ServerInstance.
+Resolve a PipelineConfig into what the workers need: concrete cameras per
+role, model file paths, and the keyword arguments of ServerInstance.
 """
 
 import logging
@@ -8,9 +8,10 @@ import logging
 from dataclasses import dataclass, field
 
 from .assets import get_base_model_path
-from .camera import CameraInfo, find_camera, list_opencv_cameras
-from .registry import BASE_MODEL_ID
+from .camera import find_camera, list_opencv_cameras
 from .camera_specs import camera_specs_from_system
+from .gestures import Gesture, get_gesture_group
+from .registry import BASE_MODEL_ID
 from .settings import system_info
 from .tracking import track_mode
 
@@ -26,19 +27,22 @@ class PipelineError(ValueError):
 class ResolvedPipeline:
     """A PipelineConfig with every default and reference resolved."""
 
-    tracking_camera: CameraInfo
-    gesture_camera: CameraInfo | None
+    tracking_cameras: list  # CameraInfo, whose estimates are combined
     tracking: bool
-    model_id: str  # tracking calibration id, or "base"
-    model_path: str
+    models: dict  # camera UID -> tracking calibration id, or "base"
+    model_paths: dict  # camera UID -> model file
     weights: list | None  # None: no positions, only the body joystick
     smoothing: float | None
+    gesture_cameras: list = field(default_factory=list)  # CameraInfo
     extra_cameras: list = field(default_factory=list)  # CameraInfo
     gestures: list = field(default_factory=list)  # names; empty means all
     gesture_model_ids: list = field(default_factory=list)
     gesture_model_paths: list = field(default_factory=list)
     face: bool = True
     pose: bool = True
+    # Cameras pose landmarking runs on, when `pose` (UIDs): those whose
+    # pose anything uses, so that the others don't pay for it
+    pose_cameras: list = field(default_factory=list)
     broadcast_video: bool = False
     plugins: list = field(default_factory=list)
     joystick: dict | None = None  # the body joystick's settings, if used
@@ -50,27 +54,17 @@ class ResolvedPipeline:
     @property
     def cameras(self):
         """
-        Cameras to stream: tracking's, gestures' if different, then the
-        extra ones.
+        Cameras to stream: tracking's, gestures' if others, then the extra
+        ones.
         """
         cameras = {}
         for camera in [
-            self.tracking_camera,
-            self.gesture_camera,
+            *self.tracking_cameras,
+            *self.gesture_cameras,
             *self.extra_cameras,
         ]:
-            if camera is not None:
-                cameras.setdefault(camera.camera_uid, camera)
+            cameras.setdefault(camera.camera_uid, camera)
         return list(cameras.values())
-
-    @property
-    def tracking_cameras(self):
-        """Cameras whose estimates make the position (not extra ones)."""
-        extra = {c.camera_uid for c in self.extra_cameras}
-        extra -= {self.tracking_camera.camera_uid}
-        if self.gesture_camera is not None:
-            extra -= {self.gesture_camera.camera_uid}
-        return [c for c in self.cameras if c.camera_uid not in extra]
 
     @property
     def gestures_enabled(self):
@@ -107,9 +101,13 @@ class ResolvedPipeline:
                 )
         return dict(
             cameras=self.cameras,
-            landmark_kwargs=dict(face=self.face, pose=self.pose),
+            landmark_kwargs=dict(
+                face=self.face,
+                pose=self.pose,
+                pose_cameras=list(self.pose_cameras),
+            ),
             inference_kwargs=dict(
-                model_path=self.model_path,
+                model_paths=dict(self.model_paths),
                 cameras=[c.camera_uid for c in self.tracking_cameras],
                 camera_specs=dict(self.camera_specs),
                 filter_kwargs=filter_kwargs,
@@ -122,54 +120,88 @@ class ResolvedPipeline:
         )
 
 
-def _find(spec, cameras, what):
-    try:
-        return find_camera(spec, cameras=cameras)
-    except ValueError:
-        raise PipelineError(f"{what} not connected: {spec}")
+def _find_cameras(specs, cameras, what):
+    """
+    The connected cameras among those specified, in order and without
+    repeats. Ones not connected are skipped with a warning; if none is
+    connected, PipelineError.
+    """
+    found = {}
+    for spec in specs:
+        try:
+            camera = find_camera(spec, cameras=cameras)
+        except ValueError:
+            logger.warning("%s not connected: %s", what, spec)
+            continue
+        found.setdefault(camera.camera_uid, camera)
+    if not found:
+        raise PipelineError(f"{what} not connected: {', '.join(specs)}")
+    return list(found.values())
+
+
+def _pose_gestures(registry, model_ids, reported):
+    """Whether any gesture that may be reported needs pose landmarks."""
+    for model_id in model_ids:
+        try:
+            trained = registry.get("gesture", model_id).gestures
+        except KeyError:
+            continue
+        for name in trained:
+            if reported and name not in reported:
+                continue
+            try:
+                gesture = Gesture[name]
+            except KeyError:
+                continue
+            if get_gesture_group(gesture).source == "pose":
+                return True
+    return False
 
 
 def resolve_pipeline(config, registry, settings=None, cameras=None):
     """
     Resolve a PipelineConfig. Cameras default to those connected; settings
-    supply the default camera and each camera's active models.
+    supply the default cameras and each camera's active models.
     """
     if cameras is None:
         cameras = list_opencv_cameras()
     if not cameras:
         raise PipelineError("No cameras connected")
 
-    # Tracking camera: the config's, else the settings' default, else first
-    spec = config.camera
-    if spec is None and settings is not None:
-        spec = settings.tracking.camera
-    if spec is None:
-        tracking_camera = cameras[0]
+    # Tracking cameras: the config's, else the settings', else the first
+    specs = config.tracking.cameras
+    if not specs and settings is not None:
+        specs = settings.tracking.cameras
+    if not specs:
+        tracking_cameras = [cameras[0]]
     else:
-        tracking_camera = _find(spec, cameras, "Camera")
+        tracking_cameras = _find_cameras(specs, cameras, "Camera")
 
-    # Tracking model
+    # Tracking model per camera
     tracking = config.tracking
-    model_id = tracking.model if tracking.enabled else BASE_MODEL_ID
-    if model_id is None:
-        info = registry.active(
-            "tracking", tracking_camera.camera_uid, settings
-        )
-        if info is None:
-            logger.warning(
-                "No calibration for camera %s; using the base model",
-                tracking_camera.name,
-            )
-            model_id = BASE_MODEL_ID
+    models, model_paths = {}, {}
+    for camera in tracking_cameras:
+        uid = camera.camera_uid
+        model_id = tracking.model if tracking.enabled else BASE_MODEL_ID
+        if model_id is None:
+            info = registry.active("tracking", uid, settings)
+            if info is None:
+                logger.warning(
+                    "No calibration for camera %s; using the base model",
+                    camera.name,
+                )
+                model_id = BASE_MODEL_ID
+            else:
+                model_id = info.id
+        if model_id == BASE_MODEL_ID:
+            path = get_base_model_path()
         else:
-            model_id = info.id
-    if model_id == BASE_MODEL_ID:
-        model_path = get_base_model_path()
-    else:
-        try:
-            model_path = registry.path("tracking", model_id)
-        except KeyError as e:
-            raise PipelineError(str(e))
+            try:
+                path = registry.path("tracking", model_id)
+            except KeyError as e:
+                raise PipelineError(str(e))
+        models[uid] = model_id
+        model_paths[uid] = path
 
     # Custom weights override the mode, so they always mix positions without
     # the joystick (as calibration needs). Body assist only applies to modes
@@ -190,21 +222,34 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
             elif not config.pose:
                 raise PipelineError(f"{what} needs pose landmarking")
 
-    # Gestures
-    gesture_camera = None
+    # Gestures: on the gesture cameras (default the tracking ones), with
+    # each camera's active model
+    gesture_cameras = []
     gesture_ids, gesture_paths = [], []
     gestures = config.gestures
     reported = gestures.gestures  # None: every trained gesture
     if gestures.enabled and reported != []:
-        if gestures.camera is None:
-            gesture_camera = tracking_camera
+        specs = gestures.cameras
+        if not specs and settings is not None:
+            specs = settings.gestures.cameras
+        if not specs:
+            gesture_cameras = list(tracking_cameras)
         else:
-            gesture_camera = _find(gestures.camera, cameras, "Gesture camera")
+            try:
+                gesture_cameras = _find_cameras(
+                    specs, cameras, "Gesture camera"
+                )
+            except PipelineError as e:
+                logger.warning("%s; gestures disabled", e)
         if gestures.models is None:
-            info = registry.active(
-                "gesture", gesture_camera.camera_uid, settings
-            )
-            gesture_ids = [info.id] if info else []
+            for camera in gesture_cameras:
+                info = registry.active("gesture", camera.camera_uid, settings)
+                if info is None:
+                    logger.warning(
+                        "No gesture model for camera %s", camera.name
+                    )
+                else:
+                    gesture_ids.append(info.id)
         else:
             gesture_ids = list(gestures.models)
         try:
@@ -212,11 +257,9 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         except KeyError as e:
             raise PipelineError(str(e))
         if not gesture_paths:
-            logger.warning(
-                "No gesture model for camera %s; gestures disabled",
-                gesture_camera.name,
-            )
-            gesture_camera = None
+            if gesture_cameras:
+                logger.warning("No gesture model; gestures disabled")
+            gesture_cameras = []
 
     # Extra cameras that aren't connected are skipped: they're only watched
     extra_cameras = []
@@ -226,13 +269,26 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         except ValueError:
             logger.warning("Extra camera not connected: %s", spec)
 
+    # Pose landmarking only where something uses it: the body joystick's
+    # pose landmarks (tracking cameras), pose gestures (gesture cameras),
+    # and watching the extra cameras
+    pose_cameras = set()
+    if config.pose:
+        pose_cameras |= {c.camera_uid for c in extra_cameras}
+        if joystick is not None and joystick["landmarks"] != "face":
+            pose_cameras |= {c.camera_uid for c in tracking_cameras}
+        if gesture_paths and _pose_gestures(
+            registry, gesture_ids, [str(g) for g in reported or []]
+        ):
+            pose_cameras |= {c.camera_uid for c in gesture_cameras}
+
     resolved = ResolvedPipeline(
-        tracking_camera=tracking_camera,
-        gesture_camera=gesture_camera,
+        tracking_cameras=tracking_cameras,
+        gesture_cameras=gesture_cameras,
         extra_cameras=extra_cameras,
         tracking=tracking.enabled,
-        model_id=model_id,
-        model_path=model_path,
+        models=models,
+        model_paths=model_paths,
         weights=weights,
         smoothing=tracking.smoothing,
         joystick=joystick,
@@ -242,6 +298,7 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         gesture_model_paths=gesture_paths,
         face=config.face,
         pose=config.pose,
+        pose_cameras=sorted(pose_cameras),
         broadcast_video=config.broadcast_video,
         plugins=list(config.plugins),
     )

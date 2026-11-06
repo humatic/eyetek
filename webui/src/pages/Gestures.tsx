@@ -9,7 +9,7 @@ import { Link } from "react-router"
 import { toast } from "sonner"
 
 import { api, type GestureMeta, type GestureRecording, type Settings } from "@/api/client"
-import { CameraSelect } from "@/components/CameraSelect"
+import { CameraChecklist } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { OverriddenBadge } from "@/components/Overrides"
 import { useProfileId } from "@/components/Profiles"
@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
-import { findCamera } from "@/lib/cameras"
+import { findCameras, trackingCameras } from "@/lib/cameras"
 import { formatDate, gestureLabel, groupLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
@@ -44,10 +44,15 @@ export function GesturesPage() {
   const profileId = useProfileId()
   const { settings, update, saving } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
-  const camera =
+  // The gesture cameras, default the tracking ones; the model and recordings
+  // shown are the first one's
+  const gestureCameras =
     settings && cameras
-      ? findCamera(settings.gestures.camera ?? settings.tracking.camera, cameras)
-      : undefined
+      ? findCameras(settings.gestures.cameras, cameras).length
+        ? findCameras(settings.gestures.cameras, cameras)
+        : trackingCameras(settings.tracking.cameras, cameras)
+      : []
+  const camera = gestureCameras[0]
   const { data, reload } = useData(
     () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
     [camera?.camera_uid, profileId],
@@ -106,16 +111,16 @@ export function GesturesPage() {
             />
           </SettingRow>
           <SettingRow
-            label="Camera"
-            htmlFor="gesture-camera"
-            description="Usually the tracking camera."
-            badge={<OverriddenBadge path={["gestures", "camera"]} />}
+            label="Cameras"
+            htmlFor="gesture-cameras"
+            description="Usually the tracking cameras. All off: the tracking cameras."
+            badge={<OverriddenBadge path={["gestures", "cameras"]} />}
           >
-            <CameraSelect
-              id="gesture-camera"
+            <CameraChecklist
+              id="gesture-cameras"
               cameras={cameras}
-              value={camera?.camera_uid}
-              onChange={(uid) => update({ gestures: { camera: uid } })}
+              selected={gestureCameras.map((c) => c.camera_uid)}
+              onChange={(uids) => update({ gestures: { cameras: uids } })}
               disabled={!settings || saving}
             />
           </SettingRow>

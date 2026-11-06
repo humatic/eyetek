@@ -112,7 +112,7 @@ def test_tracking_calibration(setup, video_camera):
         receive_until(ws, "state")  # ready
         status = engine.status()
         assert status.session.owner == "a tracking calibration"
-        assert status.pipeline.model_id == "base"
+        assert status.pipeline.models == {uid: "base"}
         assert status.pipeline.config.tracking.weights == (1, 1, 0)
 
         ws.send_json(dict(type="reset", target=0))
@@ -138,7 +138,7 @@ def test_tracking_calibration(setup, video_camera):
     status = engine.status()
     assert status.session is None
     assert status.pipeline.config.tracking.mode == "head"
-    assert status.pipeline.model_id == calibration["id"]
+    assert status.pipeline.models == {uid: calibration["id"]}
 
     # The recording is kept, with the targets and the screen density
     calib_dir = engine.registry.model_dir("tracking")
@@ -188,7 +188,7 @@ def test_target_recording(setup, video_camera):
         receive_until(ws, "state")  # ready
         status = engine.status()
         assert status.session.owner == "a target recording"
-        assert status.pipeline.model_id == "base"
+        assert status.pipeline.models == {uid: "base"}
         assert [c.camera_uid for c in status.pipeline.cameras] == [uid]
         assert status.recording.kind == "record"
 

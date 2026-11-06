@@ -1,5 +1,5 @@
 """
-Persistent user settings: the defaults Eyetek runs with (camera, tracking
+Persistent user settings: the defaults Eyetek runs with (cameras, tracking
 mode, gestures), which calibration or gesture model is active per camera,
 and what's known about the physical setup (the screen's size, each camera's
 field of view). Stored as JSON in the app directory.
@@ -50,11 +50,11 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 
-SETTINGS_VERSION = 4
+SETTINGS_VERSION = 5
 
 PROFILES_DIR_NAME = "profiles"
 
-PROFILE_FILE_VERSION = 3
+PROFILE_FILE_VERSION = 4
 
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
@@ -82,9 +82,11 @@ class JoystickSettings(JoystickConfig):
 class TrackingSettings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    camera: str | None = Field(
-        default=None,
-        description="Default camera: UID, name, device path, or index.",
+    cameras: list[str] = Field(
+        default_factory=list,
+        description="Cameras to track with: UIDs, names, device paths, or "
+        "indexes. With several, their estimates are combined. Default: "
+        "the first camera.",
     )
     mode: TrackModeId = DEFAULT_TRACK_MODE
     smoothing: float | None = Field(default=None, ge=0)
@@ -99,9 +101,10 @@ class GestureSettings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     enabled: bool = False
-    camera: str | None = Field(
-        default=None,
-        description="Camera for gestures. Default: the tracking camera.",
+    cameras: list[str] = Field(
+        default_factory=list,
+        description="Cameras to detect gestures with: UIDs, names, device "
+        "paths, or indexes. Default: the tracking cameras.",
     )
     gestures: list[GestureName] | None = Field(
         default=None,
@@ -189,7 +192,7 @@ class CameraSettings(StrictModel):
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[4] = SETTINGS_VERSION
+    version: Literal[5] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
@@ -211,8 +214,8 @@ class Settings(StrictModel):
     def pipeline_config(self):
         """The pipeline these settings describe."""
         return PipelineConfig(
-            camera=self.tracking.camera,
             tracking=TrackingConfig(
+                cameras=list(self.tracking.cameras),
                 mode=self.tracking.mode,
                 smoothing=self.tracking.smoothing,
                 joystick=JoystickConfig.model_validate(
@@ -221,7 +224,7 @@ class Settings(StrictModel):
             ),
             gestures=GestureConfig(
                 enabled=self.gestures.enabled,
-                camera=self.gestures.camera,
+                cameras=list(self.gestures.cameras),
                 gestures=(
                     None
                     if self.gestures.gestures is None
@@ -287,6 +290,25 @@ def _report_all_as_null(gestures):
     return gestures
 
 
+def _cameras_as_list(section):
+    """
+    A tracking or gestures section from before each role took a list of
+    cameras: its one camera becomes the list.
+    """
+    if isinstance(section, dict) and "camera" in section:
+        section = dict(section)
+        camera = section.pop("camera")
+        section["cameras"] = [camera] if camera else []
+    return section
+
+
+def _camera_lists(data):
+    for key in ("tracking", "gestures"):
+        if key in data:
+            data[key] = _cameras_as_list(data[key])
+    return data
+
+
 def _migrate(data):
     """Settings data from an older version, as the current version."""
     if not isinstance(data, dict):
@@ -301,6 +323,9 @@ def _migrate(data):
     if data.get("version") == 3:
         # Version 4 added the Body tracking mode and the joystick settings
         data = dict(data, version=4)
+    if data.get("version") == 4:
+        # Version 5: each role takes a list of cameras
+        data = _camera_lists(dict(data, version=5))
     return data
 
 
@@ -313,6 +338,9 @@ def _migrate_profile(data):
     if isinstance(data, dict) and data.get("version") == 2:
         # Version 3 added the Body tracking mode and the joystick settings
         data = dict(data, version=3)
+    if isinstance(data, dict) and data.get("version") == 3:
+        # Version 4: each role takes a list of cameras
+        data = _camera_lists(dict(data, version=4))
     return data
 
 
@@ -333,7 +361,7 @@ class ProfileData(StrictModel):
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[3] = PROFILE_FILE_VERSION
+    version: Literal[4] = PROFILE_FILE_VERSION
     name: str
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)

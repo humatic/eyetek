@@ -57,8 +57,8 @@ def test_pipeline_runs_and_records(make_engine, video_camera):
     status = engine.apply(PipelineConfig())
     pipeline = status.pipeline
     assert pipeline.state == "starting"
-    assert pipeline.tracking_camera_uid == video_camera.camera_uid
-    assert pipeline.model_id == "base"  # nothing calibrated yet
+    assert pipeline.tracking_cameras == [video_camera.camera_uid]
+    assert pipeline.models == {video_camera.camera_uid: "base"}  # no calib
     wait_for(lambda: state(engine) == "running")
 
     # Re-applying the same config doesn't restart anything
@@ -101,7 +101,7 @@ def test_pipeline_runs_and_records(make_engine, video_camera):
 def test_unknown_camera_is_rejected(make_engine, video_camera):
     engine = make_engine([video_camera])
     with pytest.raises(PipelineError):
-        engine.apply(PipelineConfig(camera="Nope"))
+        engine.apply(PipelineConfig(tracking=dict(cameras=["Nope"])))
     assert state(engine) == "stopped"
 
 
@@ -175,7 +175,7 @@ def test_overrides_last_while_the_pipeline_runs(make_engine, video_camera):
     )
     pipeline = engine.start_pipeline(overrides, "Test app").pipeline
     assert pipeline.config.tracking.mode == "head"
-    assert pipeline.model_id == "model_1_0100.pt"
+    assert pipeline.models == {uid: "model_1_0100.pt"}
     assert pipeline.overrides == overrides
     assert pipeline.client == "Test app"
     assert engine.settings.get() == saved  # nothing saved
@@ -195,13 +195,13 @@ def test_overrides_last_while_the_pipeline_runs(make_engine, video_camera):
     pipeline = engine.status().pipeline
     assert pipeline.overrides == overrides
     assert pipeline.client == "Test app"
-    assert pipeline.model_id == "model_1_0100.pt"
+    assert pipeline.models == {uid: "model_1_0100.pt"}
 
     # None clears them: the saved settings again
     pipeline = engine.start_pipeline(None, None).pipeline
     assert pipeline.overrides is None and pipeline.client is None
     assert pipeline.config.tracking.mode == "eyes"
-    assert pipeline.model_id == "base"
+    assert pipeline.models == {uid: "base"}
 
     # So do describing a pipeline, and stopping
     engine.start_pipeline(overrides, "Test app")
@@ -266,7 +266,7 @@ def test_profile_switch_reports_what_cant_run(make_engine, video_camera):
     engine = make_engine([video_camera])
     engine.create_profile("Elsewhere")
     engine.activate_profile("elsewhere")
-    engine.settings.update(dict(tracking=dict(camera="Not connected")))
+    engine.settings.update(dict(tracking=dict(cameras=["Not connected"])))
     engine.activate_profile("default")
     engine.start_pipeline()
     pipeline = engine.activate_profile("elsewhere").pipeline
@@ -417,7 +417,7 @@ def test_finetune_registers_and_activates(
     assert calibrations == {uid: job.result["id"]}
     # The next pipeline uses the new calibration
     status = engine.apply(PipelineConfig())
-    assert status.pipeline.model_id == job.result["id"]
+    assert status.pipeline.models == {uid: job.result["id"]}
 
 
 def test_training_can_leave_the_active_model_alone(

@@ -11,7 +11,7 @@ import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
-import { findCamera } from "@/lib/cameras"
+import { trackingCameras } from "@/lib/cameras"
 import { useServer } from "@/state/server"
 import { useData } from "@/state/useData"
 import { useSettings } from "@/state/useSettings"
@@ -31,7 +31,7 @@ export function TrackingCalibratePage() {
   const [cameraUid, setCameraUid] = useState<string>()
   const camera =
     cameras?.find((c) => c.camera_uid === cameraUid) ??
-    (settings && cameras ? findCamera(settings.tracking.camera, cameras) : undefined)
+    (settings && cameras ? trackingCameras(settings.tracking.cameras, cameras)[0] : undefined)
 
   const [preset, setPreset] = useState("default")
   const [rounds, setRounds] = useState(1)

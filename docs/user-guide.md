@@ -89,7 +89,9 @@ so, with a button to train them.
 The **Tracking** page sets what moves the position on the screen. (The web
 app calls it the *cursor*. Apps often draw it as one.)
 
-- **Camera**: the webcam to track with.
+- **Cameras**: the webcams to track with. With several, each one's
+  estimate of where you look is combined with the others', which steadies
+  the position; each camera needs its own calibration.
 - **Mode**: what steers the position.
     - **Head + Eyes** (recommended): head movement steers, and eye movement
       refines. Steady and precise.

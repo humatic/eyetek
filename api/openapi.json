@@ -1589,17 +1589,13 @@
             "title": "Enabled",
             "default": false
           },
-          "camera": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Camera",
-            "description": "Camera for gestures. Default: the tracking camera."
+          "cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cameras",
+            "description": "Cameras to detect gestures with: UIDs, names, device paths, or indexes. Ones not connected are skipped. Default: the tracking cameras."
           },
           "gestures": {
             "anyOf": [
@@ -1812,17 +1808,13 @@
             "title": "Enabled",
             "default": false
           },
-          "camera": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Camera",
-            "description": "Camera for gestures. Default: the tracking camera."
+          "cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cameras",
+            "description": "Cameras to detect gestures with: UIDs, names, device paths, or indexes. Default: the tracking cameras."
           },
           "gestures": {
             "anyOf": [
@@ -1852,7 +1844,7 @@
         "type": "object",
         "required": [
           "enabled",
-          "camera",
+          "cameras",
           "gestures",
           "models"
         ],
@@ -2343,18 +2335,6 @@
       },
       "PipelineConfig": {
         "properties": {
-          "camera": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Camera",
-            "description": "Tracking camera: UID, name, device path, or index. Default: the default camera from the settings, else the first one."
-          },
           "tracking": {
             "$ref": "#/components/schemas/TrackingConfig"
           },
@@ -2451,41 +2431,32 @@
               "$ref": "#/components/schemas/CameraModel"
             },
             "type": "array",
-            "title": "Cameras"
+            "title": "Cameras",
+            "description": "Every camera streaming."
           },
-          "tracking_camera_uid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tracking Camera Uid"
+          "tracking_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tracking Cameras",
+            "description": "UIDs of the cameras tracking with, whose estimates are combined."
           },
-          "model_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Id",
-            "description": "Tracking calibration id, or \"base\"."
+          "models": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Models",
+            "description": "Tracking calibration id, or \"base\", per tracking camera UID."
           },
-          "gesture_camera_uid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gesture Camera Uid"
+          "gesture_cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Gesture Cameras",
+            "description": "UIDs of the cameras detecting gestures."
           },
           "gesture_model_ids": {
             "items": {
@@ -2534,9 +2505,9 @@
           "config",
           "started_ms",
           "cameras",
-          "tracking_camera_uid",
-          "model_id",
-          "gesture_camera_uid",
+          "tracking_cameras",
+          "models",
+          "gesture_cameras",
           "gesture_model_ids",
           "gestures",
           "overrides",
@@ -2768,9 +2739,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 4,
+            "const": 5,
             "title": "Version",
-            "default": 4
+            "default": 5
           },
           "autostart": {
             "type": "boolean",
@@ -3083,6 +3054,14 @@
             "title": "Enabled",
             "default": true
           },
+          "cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cameras",
+            "description": "Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Ones not connected are skipped, as long as one is. Default: the settings' tracking cameras, else the first camera."
+          },
           "model": {
             "anyOf": [
               {
@@ -3093,7 +3072,7 @@
               }
             ],
             "title": "Model",
-            "description": "Tracking calibration id, or \"base\" for the uncalibrated base model. Default: the camera's active calibration."
+            "description": "Tracking calibration id, or \"base\" for the uncalibrated base model, for every camera. Default: each camera's active calibration."
           },
           "mode": {
             "type": "string",
@@ -3156,17 +3135,13 @@
       },
       "TrackingSettings": {
         "properties": {
-          "camera": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Camera",
-            "description": "Default camera: UID, name, device path, or index."
+          "cameras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cameras",
+            "description": "Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Default: the first camera."
           },
           "mode": {
             "type": "string",
@@ -3206,7 +3181,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "camera",
+          "cameras",
           "mode",
           "smoothing",
           "joystick",

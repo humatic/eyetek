@@ -41,7 +41,7 @@ def parse(message):
 def test_video_streams_frames_with_landmarks(setup, video_camera):
     engine, client = setup
     uid = video_camera.camera_uid
-    engine.apply(PipelineConfig(camera=uid))
+    engine.apply(PipelineConfig(tracking=dict(cameras=[uid])))
     wait_until_running(engine)
 
     url = f"{WS}/api/v1/video?camera={uid}&landmarks=face,pose&fps=30"

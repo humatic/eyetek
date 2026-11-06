@@ -1,6 +1,7 @@
 import dataclasses
 import logging
 import numpy as np
+import os
 import rich
 
 # import time
@@ -498,59 +499,106 @@ class FilterWorker(ZmqProcMethod):
 
 class InferenceProcessor:
     """
-    Estimates positions from face results with the gaze model. Each
-    camera's frames go through the model run for that camera, resolved
-    once (see SystemIntrinsics.resolve_camera_run): `cameras` are resolved
-    when the model loads, others when their first frames arrive, with
-    their specs from `camera_specs` ({camera_uid: spec}, see
-    camera_specs_from_system) if known.
+    Estimates positions from face results with the gaze models. Each
+    camera's frames go through its own model (`model_paths`, camera UID
+    to model file; `model_path` for the others, default the base model),
+    and through that model's run for the camera, both resolved once (see
+    SystemIntrinsics.resolve_camera_run): `cameras` when the models load,
+    others when their first frames arrive, with their specs from
+    `camera_specs` ({camera_uid: spec}, see camera_specs_from_system) if
+    known. Cameras sharing a model file share the model.
     """
 
-    def __init__(self, model_path, cameras=None, camera_specs=None):
-        self._model_path = model_path
+    def __init__(
+        self,
+        model_path=None,
+        cameras=None,
+        camera_specs=None,
+        model_paths=None,
+    ):
+        self._model_path = model_path or get_base_model_path()
+        self._model_paths = dict(model_paths or {})
         self._cameras = list(cameras or [])
         self._camera_specs = dict(camera_specs or {})
-        self._model = None  # lazy load
+        self._models = {}  # model file -> model
+        self._routes = {}  # camera_uid -> (model, run id)
         self._device = None
-        self._run_ids = {}  # camera_uid -> run id
 
     def initialize(self):
-        self._model = self.load_model()
-        self._device = next(self._model.parameters()).device
-        self._run_ids = {}
+        self._models = {}
+        self._routes = {}
         for camera_uid in self._cameras:
-            self.run_id_for(camera_uid)
+            self.route_for(camera_uid)
+        if not self._models:
+            self._model_at(self._model_path)
 
-    def load_model(self):
-        """Load model into memory (defaults to GPU if available)."""
-        return load_model(path=self._model_path)
+    def load_model(self, path):
+        """Load a model into memory (defaults to GPU if available)."""
+        return load_model(path=path)
+
+    def _model_at(self, path):
+        model = self._models.get(path)
+        if model is None:
+            logger.info("Loading gaze model %s", path)
+            model = self._models[path] = self.load_model(path)
+            self._device = next(model.parameters()).device
+        return model
+
+    def route_for(self, camera_uid):
+        """The model and run the camera's frames go through."""
+        route = self._routes.get(camera_uid)
+        if route is None:
+            path = self._model_paths.get(camera_uid, self._model_path)
+            model = self._model_at(path)
+            spec = self._camera_specs.get(camera_uid)
+            run_id = model.system.resolve_camera_run(camera_uid, spec=spec)
+            logger.info(
+                "Camera %s goes through %s, run %i",
+                camera_uid,
+                os.path.basename(path),
+                run_id,
+            )
+            route = self._routes[camera_uid] = (model, run_id)
+        return route
+
+    def model_for(self, camera_uid):
+        return self.route_for(camera_uid)[0]
 
     def run_id_for(self, camera_uid):
-        """The model run the camera's frames go through."""
-        run_id = self._run_ids.get(camera_uid)
-        if run_id is None:
-            spec = self._camera_specs.get(camera_uid)
-            system = self._model.system
-            run_id = system.resolve_camera_run(camera_uid, spec=spec)
-            logger.info(
-                "Camera %s goes through model run %i", camera_uid, run_id
-            )
-            self._run_ids[camera_uid] = run_id
-        return run_id
-
-    def get_camera_run_id(self, header):
-        return self.run_id_for(header.camera)
+        return self.route_for(camera_uid)[1]
 
     def _exec_model(self, result_arr):
+        """
+        Run the face results through their cameras' models, batched per
+        model; the outputs are in the results' order.
+        """
+        routes = [self.route_for(header.camera) for header, _ in result_arr]
+        groups = {}  # model -> (model, run ids, result indexes)
+        for i, (model, run_id) in enumerate(routes):
+            _, run_ids, indexes = groups.setdefault(id(model), (model, [], []))
+            run_ids.append(run_id)
+            indexes.append(i)
+
+        rows = [None] * len(result_arr)
+        keys = None
+        for model, run_ids, indexes in groups.values():
+            output = self._exec_one_model(
+                model, [result_arr[i] for i in indexes], run_ids
+            )
+            keys = list(output)
+            for j, i in enumerate(indexes):
+                rows[i] = {k: v[j] for k, v in output.items()}
+        return {k: torch.stack([row[k] for row in rows]) for k in keys}
+
+    def _exec_one_model(self, model, result_arr, run_ids):
 
         # Build batched model input from face results
-        landmarks, blendshapes, transforms, run_ids = [], [], [], []
+        landmarks, blendshapes, transforms = [], [], []
         for header, result in result_arr:
             _landmarks, _blendshapes, _transforms = result
             landmarks.append(_landmarks)
             blendshapes.append(_blendshapes)
             transforms.append(_transforms)
-            run_ids.append(self.get_camera_run_id(header))
         landmarks = np.stack(landmarks, 0)
         blendshapes = np.stack(blendshapes, 0)
         transforms = np.stack(transforms, 0)
@@ -575,7 +623,7 @@ class InferenceProcessor:
         run_ids = run_ids.to(self._device)
 
         # Model inference
-        output = self._model(
+        output = model(
             landmarks=landmarks,
             blendshapes=blendshapes,
             transforms=transforms,
@@ -658,7 +706,7 @@ class InferenceProcessor:
         """
         Process the given face/pose results and return raw positions.
         """
-        if not self._model:
+        if not self._models:
             raise RuntimeError("Model not loaded")
         assert isinstance(input_arr, (list, tuple))
 
@@ -735,6 +783,7 @@ class InferenceWorker(ZmqProcMethod):
         self,
         *args,
         model_path=None,
+        model_paths=None,
         cameras=None,
         camera_specs=None,
         filter_kwargs=None,
@@ -749,15 +798,17 @@ class InferenceWorker(ZmqProcMethod):
         # extra cameras streamed only to be watched, are left out
         self._cameras = set(cameras) if cameras is not None else None
 
-        if not model_path:
+        if not (model_path or model_paths):
             logger.warning(
                 "Model path not configured; using base model as fallback"
             )
-            model_path = get_base_model_path()
 
-        # What the settings know about the cameras, for the model
+        # Each camera's model, and what the settings know about the camera
         self._inf_proc = InferenceProcessor(
-            model_path, cameras=cameras, camera_specs=camera_specs
+            model_path,
+            cameras=cameras,
+            camera_specs=camera_specs,
+            model_paths=model_paths,
         )
 
         self._enable_gestures = gesture_kwargs is not False

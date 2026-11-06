@@ -21,11 +21,14 @@ import { useServer } from "@/state/server"
 // The settings' pipeline, with gestures on
 function testConfig(settings: Settings) {
   return {
-    camera: settings.tracking.camera,
-    tracking: { mode: settings.tracking.mode, smoothing: settings.tracking.smoothing },
+    tracking: {
+      cameras: settings.tracking.cameras,
+      mode: settings.tracking.mode,
+      smoothing: settings.tracking.smoothing,
+    },
     gestures: {
       enabled: true,
-      camera: settings.gestures.camera,
+      cameras: settings.gestures.cameras,
       gestures: settings.gestures.gestures,
     },
   }

@@ -48,20 +48,44 @@ def resolve(registry, settings=None, **config):
 
 def test_defaults(registry):
     p = resolve(registry)
-    assert p.tracking_camera == CAM0  # first camera
+    assert p.tracking_cameras == [CAM0]  # first camera
     assert p.cameras == [CAM0]
-    assert p.model_id == "model_1_0100.pt"  # CAM0's calibration
+    assert p.models == {CAM0.camera_uid: "model_1_0100.pt"}
     assert p.weights == [1, 1, 3]
     assert not p.gestures_enabled
 
 
 def test_camera_selection(registry):
-    assert resolve(registry, camera="2").tracking_camera == CAM2
-    assert resolve(registry, camera="Cam 2").tracking_camera == CAM2
-    settings = Settings.model_validate(dict(tracking=dict(camera="Cam 2")))
-    assert resolve(registry, settings).tracking_camera == CAM2
-    with pytest.raises(PipelineError):
-        resolve(registry, camera="Cam 9")
+    assert resolve(
+        registry, tracking=dict(cameras=["2"])
+    ).tracking_cameras == [CAM2]
+    assert resolve(
+        registry, tracking=dict(cameras=["Cam 2"])
+    ).tracking_cameras == [CAM2]
+    settings = Settings.model_validate(dict(tracking=dict(cameras=["Cam 2"])))
+    assert resolve(registry, settings).tracking_cameras == [CAM2]
+    with pytest.raises(PipelineError, match="Camera not connected: Cam 9"):
+        resolve(registry, tracking=dict(cameras=["Cam 9"]))
+
+
+def test_several_tracking_cameras(registry):
+    # Each with its own calibration; a missing one is skipped
+    p = resolve(registry, tracking=dict(cameras=["2", "Cam 9", "Cam 0"]))
+    assert p.tracking_cameras == [CAM2, CAM0]
+    assert p.models == {
+        CAM2.camera_uid: "model_2_0100.pt",
+        CAM0.camera_uid: "model_1_0100.pt",
+    }
+    kwargs = p.instance_kwargs()
+    assert kwargs["cameras"] == [CAM2, CAM0]
+    inference = kwargs["inference_kwargs"]
+    assert inference["cameras"] == [CAM2.camera_uid, CAM0.camera_uid]
+    assert set(inference["model_paths"]) == set(inference["cameras"])
+    # One model for all, when asked
+    p = resolve(
+        registry, tracking=dict(cameras=["0", "2"], model="model_2_0100.pt")
+    )
+    assert set(p.models.values()) == {"model_2_0100.pt"}
 
 
 def test_no_cameras(registry):
@@ -70,18 +94,19 @@ def test_no_cameras(registry):
 
 
 def test_tracking_model_selection(registry):
-    assert resolve(registry, camera="2").model_id == "model_2_0100.pt"
+    uid = CAM0.camera_uid
     p = resolve(registry, tracking=dict(model="base"))
-    assert p.model_path == get_base_model_path()
+    assert p.models == {uid: "base"}
+    assert p.model_paths == {uid: get_base_model_path()}
     p = resolve(registry, tracking=dict(enabled=False))
-    assert p.model_id == "base"
+    assert p.models == {uid: "base"}
     with pytest.raises(PipelineError):
         resolve(registry, tracking=dict(model="model_9_0100.pt"))
 
 
 def test_tracking_falls_back_to_base_model(tmp_path):
     empty = ModelRegistry(str(tmp_path / "c"), str(tmp_path / "g"))
-    assert resolve(empty).model_id == "base"
+    assert resolve(empty).models == {CAM0.camera_uid: "base"}
 
 
 def test_weights(registry):
@@ -153,28 +178,56 @@ def test_weights_override_the_body_mode(registry):
 
 
 def test_gestures_on_another_camera(registry):
-    p = resolve(registry, gestures=dict(enabled=True, camera="2"))
-    assert p.gesture_camera == CAM2
+    p = resolve(registry, gestures=dict(enabled=True, cameras=["2"]))
+    assert p.gesture_cameras == [CAM2]
     assert p.cameras == [CAM0, CAM2]
+    assert p.tracking_cameras == [CAM0]  # the gesture camera doesn't track
     assert p.gesture_model_ids == ["g.pt"]
     kwargs = p.instance_kwargs()
+    assert kwargs["inference_kwargs"]["cameras"] == [CAM0.camera_uid]
     gesture_kwargs = kwargs["inference_kwargs"]["gesture_kwargs"]
     assert gesture_kwargs["model_paths"] == p.gesture_model_paths
+    # Gesture cameras default to the tracking cameras
+    settings = Settings.model_validate(dict(tracking=dict(cameras=["2"])))
+    p = resolve(registry, settings, gestures=dict(enabled=True))
+    assert p.gesture_cameras == [CAM2] and p.cameras == [CAM2]
+    # A gesture camera that isn't connected disables gestures
+    p = resolve(registry, gestures=dict(enabled=True, cameras=["Cam 9"]))
+    assert not p.gestures_enabled and p.gesture_cameras == []
 
 
 def test_reported_gestures(registry):
-    every = resolve(registry, gestures=dict(enabled=True, camera="2"))
+    every = resolve(registry, gestures=dict(enabled=True, cameras=["2"]))
     assert every.gestures_enabled and every.gestures == []  # all of them
     some = resolve(
-        registry, gestures=dict(enabled=True, camera="2", gestures=["SMILE"])
+        registry,
+        gestures=dict(enabled=True, cameras=["2"], gestures=["SMILE"]),
     )
     assert some.gestures_enabled and some.gestures == ["SMILE"]
     # Reporting none runs no gesture model at all
     none = resolve(
-        registry, gestures=dict(enabled=True, camera="2", gestures=[])
+        registry, gestures=dict(enabled=True, cameras=["2"], gestures=[])
     )
-    assert not none.gestures_enabled and none.gesture_camera is None
+    assert not none.gestures_enabled and none.gesture_cameras == []
     assert none.cameras == [CAM0]
+
+
+def test_pose_landmarking_runs_only_where_used(registry):
+    # Face gestures and the default mode need no pose landmarks
+    p = resolve(registry, gestures=dict(enabled=True, cameras=["2"]))
+    assert p.pose and p.pose_cameras == []
+    landmark_kwargs = p.instance_kwargs()["landmark_kwargs"]
+    assert landmark_kwargs == dict(face=True, pose=True, pose_cameras=[])
+    # The body joystick's pose landmarks, on the tracking cameras
+    joystick = dict(landmarks="shoulders")
+    p = resolve(registry, tracking=dict(mode="body", joystick=joystick))
+    assert p.pose_cameras == [CAM0.camera_uid]
+    # Extra cameras are watched with everything
+    p = resolve(registry, extra_cameras=["2"])
+    assert p.pose_cameras == [CAM2.camera_uid]
+    # Unless pose landmarking is off altogether
+    p = resolve(registry, extra_cameras=["2"], pose=False)
+    assert not p.pose and p.pose_cameras == []
 
 
 def test_extra_cameras_stream_but_dont_track(registry):
@@ -190,7 +243,7 @@ def test_extra_cameras_stream_but_dont_track(registry):
 def test_gestures_without_a_model_are_disabled(registry):
     p = resolve(registry, gestures=dict(enabled=True))  # CAM0 has none
     assert not p.gestures_enabled
-    assert p.gesture_camera is None
+    assert p.gesture_cameras == []
     kwargs = p.instance_kwargs()
     assert kwargs["inference_kwargs"]["gesture_kwargs"] is False
 
@@ -207,7 +260,8 @@ def test_camera_specs_reach_the_model(registry):
     kwargs = p.instance_kwargs()["inference_kwargs"]
     assert kwargs["camera_specs"] == p.camera_specs
     # Unknown cameras have no spec; without settings, none do
-    assert resolve(registry, settings, camera=CAM2.name).camera_specs == {}
+    p = resolve(registry, settings, tracking=dict(cameras=[CAM2.name]))
+    assert p.camera_specs == {}
     assert resolve(registry).camera_specs == {}
 
 
@@ -221,7 +275,9 @@ def test_instance_kwargs(registry):
     )
     kwargs = p.instance_kwargs()
     assert kwargs["cameras"] == [CAM0]
-    assert kwargs["landmark_kwargs"] == dict(face=True, pose=False)
+    assert kwargs["landmark_kwargs"] == dict(
+        face=True, pose=False, pose_cameras=[]
+    )
     assert kwargs["broadcast_video"] is True
     mixer = kwargs["inference_kwargs"]["filter_kwargs"]["mixer_kwargs"]
     assert mixer == dict(weights=[0, 0, 1], adaptive_thresh=False)

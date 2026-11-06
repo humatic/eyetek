@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { findCamera, formatFov } from "@/lib/cameras"
+import { findCamera, formatFov, trackingCameras } from "@/lib/cameras"
 import { cn } from "@/lib/utils"
 import { useHandingOver } from "@/state/handover"
 import { useServer } from "@/state/server"
@@ -36,8 +36,11 @@ export function MonitorPage() {
   const [face, setFace] = useState(true)
   const [pose, setPose] = useState(true)
 
-  const role = (uid: string) =>
-    uid === pipeline?.tracking_camera_uid ? "Tracking" : uid === pipeline?.gesture_camera_uid ? "Gestures" : "Extra"
+  const role = (uid: string) => {
+    const tracking = pipeline?.tracking_cameras.includes(uid)
+    const gestures = pipeline?.gesture_cameras.includes(uid)
+    return tracking && gestures ? "Tracking, gestures" : tracking ? "Tracking" : gestures ? "Gestures" : "Extra"
+  }
   const streaming = running ? (pipeline?.cameras ?? []) : []
 
   return (
@@ -113,7 +116,7 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
   const { settings, update, saving } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
   const extra = settings?.extra_cameras ?? []
-  const trackingUid = settings && cameras ? findCamera(settings.tracking.camera, cameras)?.camera_uid : undefined
+  const trackingUids = settings && cameras ? trackingCameras(settings.tracking.cameras, cameras).map((c) => c.camera_uid) : []
 
   const fovOf = (camera: Camera) => settings?.cameras[camera.camera_uid]?.fov
   const isExtra = (camera: Camera) => extra.some((spec) => findCamera(spec, [camera]) !== undefined)
@@ -130,9 +133,8 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
           <SharedBadge />
         </CardTitle>
         <CardDescription>
-          Tracking streams its own camera, and the gesture camera if it's another one. Turn on more cameras to watch
-          and record them too; they don't affect tracking or gestures. Several cameras at once are still largely
-          untested.
+          Tracking streams its cameras, and the gesture cameras if they're others. Turn on more cameras to watch
+          and record them too; they don't affect tracking or gestures.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -140,7 +142,7 @@ function CamerasCard({ roleOf }: { roleOf?: (uid: string) => string }) {
         <ul className="divide-y">
           {cameras?.map((camera) => {
             const role = roleOf?.(camera.camera_uid)
-            const fixed = role ? role !== "Extra" : camera.camera_uid === trackingUid
+            const fixed = role ? role !== "Extra" : trackingUids.includes(camera.camera_uid)
             const id = `stream-${camera.camera_uid}`
             return (
               <li key={camera.camera_uid} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">

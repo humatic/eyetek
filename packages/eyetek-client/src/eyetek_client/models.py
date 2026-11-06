@@ -161,9 +161,9 @@ class GestureSettings(BaseModel):
         extra="forbid",
     )
     enabled: Annotated[bool, Field(title="Enabled")]
-    camera: Annotated[str | None, Field(title="Camera")]
+    cameras: Annotated[list[str], Field(title="Cameras")]
     """
-    Camera for gestures. Default: the tracking camera.
+    Cameras to detect gestures with: UIDs, names, device paths, or indexes. Default: the tracking cameras.
     """
     gestures: Annotated[
         list[
@@ -602,9 +602,13 @@ class TrackingConfig(BaseModel):
         extra="forbid",
     )
     enabled: Annotated[bool, Field(title="Enabled")] = True
+    cameras: Annotated[list[str] | None, Field(title="Cameras")] = None
+    """
+    Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Ones not connected are skipped, as long as one is. Default: the settings' tracking cameras, else the first camera.
+    """
     model: Annotated[str | None, Field(title="Model")] = None
     """
-    Tracking calibration id, or "base" for the uncalibrated base model. Default: the camera's active calibration.
+    Tracking calibration id, or "base" for the uncalibrated base model, for every camera. Default: each camera's active calibration.
     """
     mode: Annotated[
         Literal["head_eyes", "head", "eyes", "body"], Field(title="Mode")
@@ -631,9 +635,9 @@ class TrackingSettings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    camera: Annotated[str | None, Field(title="Camera")]
+    cameras: Annotated[list[str], Field(title="Cameras")]
     """
-    Default camera: UID, name, device path, or index.
+    Cameras to track with: UIDs, names, device paths, or indexes. With several, their estimates are combined. Default: the first camera.
     """
     mode: Annotated[
         Literal["head_eyes", "head", "eyes", "body"], Field(title="Mode")
@@ -820,9 +824,9 @@ class GestureConfig(BaseModel):
         extra="forbid",
     )
     enabled: Annotated[bool, Field(title="Enabled")] = False
-    camera: Annotated[str | None, Field(title="Camera")] = None
+    cameras: Annotated[list[str] | None, Field(title="Cameras")] = None
     """
-    Camera for gestures. Default: the tracking camera.
+    Cameras to detect gestures with: UIDs, names, device paths, or indexes. Ones not connected are skipped. Default: the tracking cameras.
     """
     gestures: Annotated[
         list[
@@ -889,10 +893,6 @@ class PipelineConfig(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    camera: Annotated[str | None, Field(title="Camera")] = None
-    """
-    Tracking camera: UID, name, device path, or index. Default: the default camera from the settings, else the first one.
-    """
     tracking: TrackingConfig | None = None
     gestures: GestureConfig | None = None
     extra_cameras: Annotated[
@@ -928,16 +928,21 @@ class PipelineStatus(BaseModel):
     config: PipelineConfig | None
     started_ms: Annotated[int | None, Field(title="Started Ms")]
     cameras: Annotated[list[CameraModel], Field(title="Cameras")]
-    tracking_camera_uid: Annotated[
-        str | None, Field(title="Tracking Camera Uid")
-    ]
-    model_id: Annotated[str | None, Field(title="Model Id")]
     """
-    Tracking calibration id, or "base".
+    Every camera streaming.
     """
-    gesture_camera_uid: Annotated[
-        str | None, Field(title="Gesture Camera Uid")
-    ]
+    tracking_cameras: Annotated[list[str], Field(title="Tracking Cameras")]
+    """
+    UIDs of the cameras tracking with, whose estimates are combined.
+    """
+    models: Annotated[dict[str, str], Field(title="Models")]
+    """
+    Tracking calibration id, or "base", per tracking camera UID.
+    """
+    gesture_cameras: Annotated[list[str], Field(title="Gesture Cameras")]
+    """
+    UIDs of the cameras detecting gestures.
+    """
     gesture_model_ids: Annotated[list[str], Field(title="Gesture Model Ids")]
     gestures: Annotated[list[str], Field(title="Gestures")]
     overrides: Annotated[dict[str, Any] | None, Field(title="Overrides")]
@@ -954,7 +959,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[4], Field(title="Version")]
+    version: Annotated[Literal[5], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.

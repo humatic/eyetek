@@ -35,6 +35,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Feature | Status |
 |---|---|
 | Gaze and head tracking, with one camera | Works |
+| Gaze and head tracking, with several cameras combined | Works, each camera with its own calibration. Little tested with real webcams so far |
 | Tracking calibration | Works |
 | Body joystick: leaning moves the cursor (Body tracking mode), or offsets it (Body assist) | Experimental |
 | Gesture recognition: 18 gestures, trained per user | Works |
@@ -45,7 +46,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Profiles: several people's settings on one computer | Works. Gesture recordings belong to the camera, not the profile |
 | Recording video, landmarks, positions and external data | Works |
 | Remote access (`eyetek serve --public`) | Works. The access token doesn't cover the ZeroMQ event stream, which anyone on the network can read (not write) |
-| Several cameras at once | Experimental: extra cameras can stream for watching and recording, and a separate gesture camera can be chosen. Largely untested with real webcams |
+| Several cameras at once | Works: any cameras can track, detect gestures, or both, and extra cameras can stream for watching and recording. Little tested with real webcams so far |
 | Desktop demo app (Qt) | Transitional: its own package, `eyetek-demo`. The web app calibrates and records, and is replacing it |
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
 | Moving the mouse pointer, clicking, typing | Not included. Apps built on Eyetek do this |

@@ -172,8 +172,10 @@ class Session:
         return messages
 
     def find_camera(self, spec):
+        """A camera by spec; default the first tracking camera."""
         if spec is None:
-            spec = self.engine.effective_settings().tracking.camera
+            cameras = self.engine.effective_settings().tracking.cameras
+            spec = cameras[0] if cameras else None
         cameras = self.engine.list_cameras()
         if spec is None:
             if not cameras:
@@ -192,9 +194,10 @@ class Session:
         engine = self.engine
         self.claim = await asyncio.to_thread(engine.claim, self.owner)
         config = PipelineConfig(
-            camera=camera.camera_uid,
-            extra_cameras=[c.camera_uid for c in extra_cameras],
-            **config,
+            extra_cameras=[c.camera_uid for c in extra_cameras], **config
+        )
+        config.tracking = config.tracking.model_copy(
+            update=dict(cameras=[camera.camera_uid])
         )
         await asyncio.to_thread(engine.apply, config, self.claim)
 
@@ -479,12 +482,18 @@ def _recording_cameras(session, start):
                 cameras.append(find_camera(spec, cameras=connected))
             except ValueError:
                 raise InvalidInput(f"Camera not connected: {spec}")
-    # The tracking camera leads (its positions are recorded too)
-    default = session.engine.effective_settings().tracking.camera
-    for i, camera in enumerate(cameras):
-        if default in (camera.camera_uid, camera.name, camera.path):
-            cameras.insert(0, cameras.pop(i))
-            break
+    # The tracking cameras lead (the first's positions are recorded too)
+    leading = session.engine.effective_settings().tracking.cameras
+    cameras.sort(
+        key=lambda camera: next(
+            (
+                i
+                for i, spec in enumerate(leading)
+                if spec in (camera.camera_uid, camera.name, camera.path)
+            ),
+            len(leading),
+        )
+    )
     return cameras
 
 
@@ -669,10 +678,10 @@ async def _gesture_protocol(session):
         raise InvalidInput('Expected a "start" message')
     gesture, settings = _gesture_settings(start)
     options = _model_options(start)
-    spec = (
-        start.get("camera")
-        or session.engine.effective_settings().gestures.camera
-    )
+    spec = start.get("camera")
+    if spec is None:
+        cameras = session.engine.effective_settings().gestures.cameras
+        spec = cameras[0] if cameras else None
     camera = await asyncio.to_thread(session.find_camera, spec)
 
     await session.send(type="state", state="acquiring")

@@ -108,12 +108,23 @@ class PipelineStatus(ResponseModel):
     error: str | None = None
     config: PipelineConfig | None = None
     started_ms: int | None = None
-    cameras: list[CameraModel] = Field(default_factory=list)
-    tracking_camera_uid: str | None = None
-    model_id: str | None = Field(
-        default=None, description='Tracking calibration id, or "base".'
+    cameras: list[CameraModel] = Field(
+        default_factory=list, description="Every camera streaming."
     )
-    gesture_camera_uid: str | None = None
+    tracking_cameras: list[str] = Field(
+        default_factory=list,
+        description="UIDs of the cameras tracking with, whose estimates "
+        "are combined.",
+    )
+    models: dict[str, str] = Field(
+        default_factory=dict,
+        description='Tracking calibration id, or "base", per tracking '
+        "camera UID.",
+    )
+    gesture_cameras: list[str] = Field(
+        default_factory=list,
+        description="UIDs of the cameras detecting gestures.",
+    )
     gesture_model_ids: list[str] = Field(default_factory=list)
     gestures: list[str] = Field(default_factory=list)
     overrides: dict | None = Field(
@@ -517,24 +528,23 @@ class Engine(MultiprocMixin):
             **resolved.instance_kwargs(),
         )
         logger.info(
-            "Starting pipeline: camera %s, model %s",
-            resolved.tracking_camera.name,
-            resolved.model_id,
+            "Starting pipeline: %s",
+            ", ".join(
+                f"camera {c.name} (model {resolved.models[c.camera_uid]})"
+                for c in resolved.tracking_cameras
+            ),
         )
         instance.start()
         self._instance = instance
         self._resolved = resolved
-        gesture_camera = resolved.gesture_camera
         self._pipeline = PipelineStatus(
             state="starting",
             config=config,
             started_ms=get_now_ms(),
             cameras=[c._asdict() for c in resolved.cameras],
-            tracking_camera_uid=resolved.tracking_camera.camera_uid,
-            model_id=resolved.model_id,
-            gesture_camera_uid=(
-                gesture_camera.camera_uid if gesture_camera else None
-            ),
+            tracking_cameras=[c.camera_uid for c in resolved.tracking_cameras],
+            models=dict(resolved.models),
+            gesture_cameras=[c.camera_uid for c in resolved.gesture_cameras],
             gesture_model_ids=list(resolved.gesture_model_ids),
             gestures=list(resolved.gestures),
         )

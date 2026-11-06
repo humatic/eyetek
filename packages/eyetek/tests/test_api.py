@@ -95,7 +95,7 @@ class FakeEngine:
 
     def apply(self, config):
         assert isinstance(config, PipelineConfig)
-        if config.camera == "missing":
+        if "missing" in config.tracking.cameras:
             raise PipelineError("Camera not connected: missing")
         if self.busy:
             raise EngineBusy("Eyetek is busy with a calibration")
@@ -218,7 +218,8 @@ def test_pipeline_errors(client, engine):
     assert r.status_code == 422
     r = client.put("/api/v1/pipeline", json=dict(cmaera="0"))
     assert r.status_code == 422  # typos are rejected
-    r = client.put("/api/v1/pipeline", json=dict(camera="missing"))
+    config = dict(tracking=dict(cameras=["missing"]))
+    r = client.put("/api/v1/pipeline", json=config)
     assert r.status_code == 400 and "missing" in r.json()["detail"]
     engine.busy = True
     r = client.put("/api/v1/pipeline", json={})

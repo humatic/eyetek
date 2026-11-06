@@ -1,7 +1,7 @@
 """
 Typed configuration for the tracking pipeline.
 
-A PipelineConfig says what should run: which camera, which tracking
+A PipelineConfig says what should run: which cameras, which tracking
 calibration and mode, and which gestures. It replaces the nested keyword
 dicts (inference_kwargs, filter_kwargs, ...) that the worker classes take;
 see pipeline.py for how a config is resolved into those.
@@ -79,10 +79,18 @@ class TrackingConfig(StrictModel):
     """Head and eye tracking, which produces the cursor position."""
 
     enabled: bool = True
+    cameras: list[str] = Field(
+        default_factory=list,
+        description="Cameras to track with: UIDs, names, device paths, or "
+        "indexes. With several, their estimates are combined. Ones not "
+        "connected are skipped, as long as one is. Default: the settings' "
+        "tracking cameras, else the first camera.",
+    )
     model: str | None = Field(
         default=None,
         description='Tracking calibration id, or "base" for the uncalibrated '
-        "base model. Default: the camera's active calibration.",
+        "base model, for every camera. Default: each camera's active "
+        "calibration.",
     )
     mode: TrackModeId = Field(
         default=DEFAULT_TRACK_MODE,
@@ -117,9 +125,11 @@ class GestureConfig(StrictModel):
     """Gesture detection."""
 
     enabled: bool = False
-    camera: str | None = Field(
-        default=None,
-        description="Camera for gestures. Default: the tracking camera.",
+    cameras: list[str] = Field(
+        default_factory=list,
+        description="Cameras to detect gestures with: UIDs, names, device "
+        "paths, or indexes. Ones not connected are skipped. Default: the "
+        "tracking cameras.",
     )
     gestures: list[GestureName] | None = Field(
         default=None,
@@ -135,11 +145,6 @@ class GestureConfig(StrictModel):
 class PipelineConfig(StrictModel):
     """What the tracking pipeline should run."""
 
-    camera: str | None = Field(
-        default=None,
-        description="Tracking camera: UID, name, device path, or index. "
-        "Default: the default camera from the settings, else the first one.",
-    )
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)
     gestures: GestureConfig = Field(default_factory=GestureConfig)
     extra_cameras: list[str] = Field(

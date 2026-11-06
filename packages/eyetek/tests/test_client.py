@@ -67,7 +67,7 @@ def test_sync_client(server, video_camera):
         status = client.apply(dict(tracking=dict(mode="head")))
         assert status.pipeline.config.tracking.mode == "head"
         pipeline = client.wait_until_running(timeout=60)
-        assert pipeline.model_id == "base"
+        assert list(pipeline.models.values()) == ["base"]
 
         info = client.start_recording(extra=dict(note="x"))
         assert client.recording().id == info.id
@@ -105,7 +105,7 @@ def test_sync_client_errors(server, free_port):
     _, url = server
     with Eyetek(url, token=TOKEN) as client:
         with pytest.raises(BadRequest):
-            client.apply(dict(camera="nope"))
+            client.apply(dict(tracking=dict(cameras=["nope"])))
         with pytest.raises(NotFound):
             client.model("tracking", "missing.pt")
         with pytest.raises(BadRequest):

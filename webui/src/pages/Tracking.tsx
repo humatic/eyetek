@@ -4,7 +4,7 @@ import { Link } from "react-router"
 import { toast } from "sonner"
 
 import { api, type ModelInfo, type Schemas } from "@/api/client"
-import { CameraSelect } from "@/components/CameraSelect"
+import { CameraChecklist } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { JoystickView } from "@/components/JoystickView"
 import { OverriddenBadge, useOverrides } from "@/components/Overrides"
@@ -29,7 +29,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
-import { findCamera } from "@/lib/cameras"
+import { trackingCameras } from "@/lib/cameras"
 import { LEAN_SOURCES, TRACK_MODE_DESCRIPTIONS, formatDate, modelName } from "@/lib/labels"
 import { clientName, overriddenValue } from "@/lib/overrides"
 import { formatScreenSize } from "@/lib/screen"
@@ -49,7 +49,7 @@ export function TrackingPage() {
   const { meta } = useServer()
   const { settings, update, saving } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
-  const camera = settings && cameras ? findCamera(settings.tracking.camera, cameras) : undefined
+  const selectedCameras = settings && cameras ? trackingCameras(settings.tracking.cameras, cameras) : []
   const smoothing = settings?.tracking.smoothing ?? DEFAULT_SMOOTHING
   const mode = meta?.track_modes.find((m) => m.id === settings?.tracking.mode)
   const [smoothingDraft, setSmoothingDraft] = useState<number | null>(null)
@@ -91,17 +91,18 @@ export function TrackingPage() {
         </CardHeader>
         <CardContent className="divide-y">
           <SettingRow
-            label="Camera"
-            htmlFor="camera"
-            description="The webcam that watches you."
-            badge={<OverriddenBadge path={["tracking", "camera"]} />}
+            label="Cameras"
+            htmlFor="cameras"
+            description="The webcams that watch you. With several, their estimates are combined."
+            badge={<OverriddenBadge path={["tracking", "cameras"]} />}
           >
-            <CameraSelect
-              id="camera"
+            <CameraChecklist
+              id="cameras"
               cameras={cameras}
-              value={camera?.camera_uid}
-              onChange={(uid) => update({ tracking: { camera: uid } })}
+              selected={selectedCameras.map((c) => c.camera_uid)}
+              onChange={(uids) => update({ tracking: { cameras: uids } })}
               disabled={!settings || saving}
+              atLeastOne
             />
           </SettingRow>
 
@@ -239,14 +240,16 @@ export function TrackingPage() {
         </Card>
       )}
 
-      {camera && settings && (
-        <Calibrations
-          cameraUid={camera.camera_uid}
-          cameraName={camera.name}
-          chosen={settings.tracking.calibrations[camera.camera_uid]}
-          onUse={(id) => update({ tracking: { calibrations: { [camera.camera_uid]: id } } })}
-        />
-      )}
+      {settings &&
+        selectedCameras.map((camera) => (
+          <Calibrations
+            key={camera.camera_uid}
+            cameraUid={camera.camera_uid}
+            cameraName={camera.name}
+            chosen={settings.tracking.calibrations[camera.camera_uid]}
+            onUse={(id) => update({ tracking: { calibrations: { [camera.camera_uid]: id } } })}
+          />
+        ))}
     </>
   )
 }

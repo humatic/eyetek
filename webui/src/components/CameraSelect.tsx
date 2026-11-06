@@ -1,5 +1,55 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { Camera } from "@/api/client"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+
+// Picks any number of cameras (by UID): a switch per connected camera. With
+// `atLeastOne`, the last one on can't be switched off.
+export function CameraChecklist({
+  id,
+  cameras,
+  selected,
+  onChange,
+  disabled,
+  atLeastOne = false,
+}: {
+  id: string
+  cameras: Camera[] | undefined
+  selected: string[] // UIDs
+  onChange: (uids: string[]) => void
+  disabled?: boolean
+  atLeastOne?: boolean
+}) {
+  if (cameras && cameras.length === 0) {
+    return <p className="text-muted-foreground">No cameras found</p>
+  }
+  return (
+    <ul className="space-y-2" aria-labelledby={id}>
+      {cameras?.map((camera) => {
+        const on = selected.includes(camera.camera_uid)
+        const switchId = `${id}-${camera.camera_uid}`
+        return (
+          <li key={camera.camera_uid} className="flex items-center gap-3">
+            <Switch
+              id={switchId}
+              checked={on}
+              disabled={disabled || (atLeastOne && on && selected.length <= 1)}
+              onCheckedChange={(checked) =>
+                onChange(
+                  checked
+                    ? [...selected.filter((uid) => uid !== camera.camera_uid), camera.camera_uid]
+                    : selected.filter((uid) => uid !== camera.camera_uid),
+                )
+              }
+            />
+            <label htmlFor={switchId} className="min-w-0 truncate">
+              {camera.name}
+            </label>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 // Picks a camera (by UID); `placeholder` stands for "no choice" if given
 export function CameraSelect({
