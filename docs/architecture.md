@@ -127,7 +127,9 @@ token with `--public`, and the JSON relay only sends.
    when there is one (`device.py`).
 4. **Filter** (`inference.py`, `FilterWorker`): for each of the three
    estimates, combines the cameras (weighting precise and recent
-   estimates more), then mixes the three, weighted by how precise each is
+   estimates more; with several cameras, also each camera's calibration
+   error where they're looking, from its error map, `error_maps.py`),
+   then mixes the three, weighted by how precise each is
    and by the tracking mode (`tracking.py`; Head + Eyes is 1 : 1 : 3 for
    left eye, right eye and head). An adaptive filter smooths the result,
    with the Steadiness setting as its threshold. The result is the

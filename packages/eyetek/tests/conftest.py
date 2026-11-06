@@ -173,6 +173,7 @@ def make_recording(tmp_path):
         built_in=None,
         created_ms=1_700_000_000_000,
         seed=0,
+        grid=None,
     ):
         if cameras is None:
             cameras = {"abcdef0123456789": None}
@@ -180,8 +181,10 @@ def make_recording(tmp_path):
         path = tmp_path / name
         path.mkdir(parents=True)
 
-        # Targets: a 3x3 grid in pixels, held in turn, sampled every 50 ms
-        grid = [(x, y) for y in (100, 500, 900) for x in (200, 960, 1720)]
+        # Targets: a grid in pixels (default 3x3), held in turn, sampled
+        # every 50 ms
+        if grid is None:
+            grid = [(x, y) for y in (100, 500, 900) for x in (200, 960, 1720)]
         per = max(1, rows // len(grid))
         coords = np.array([grid[i // per] for i in range(per * len(grid))])
         n = len(coords)
@@ -205,12 +208,19 @@ def make_recording(tmp_path):
             transforms[:, :3, 3] = rng.uniform(
                 [-5, -5, -60], [5, 5, -40], (n, 3)
             )
+            # The camera's estimates, as tracking records them: near the
+            # target (in cm, at 96 pixels per inch), give or take a little
+            gaze = coords / (96 / 2.54) + rng.normal(0, 0.3, (n, 2))
             np_save(
                 path / f"camera_{uid[:6]}.npz",
                 face_ts=target_ts + 10,
                 face_landmarks=landmarks,
                 face_blendshapes=blendshapes,
                 face_transforms=transforms,
+                raw_ts=target_ts + 10,
+                raw_eye_l_screen=gaze,
+                raw_eye_r_screen=gaze,
+                raw_head_screen=gaze,
             )
             info = dict(fov=None, built_in=built_in)
             if fov:

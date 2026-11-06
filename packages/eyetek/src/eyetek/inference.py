@@ -15,6 +15,7 @@ from eyetek.common import ZmqProcMethod, get_now_ms
 from .addresses import get_event_sink_addr
 from .assets import get_base_model_path
 from .assist import AssistFilter
+from .error_maps import camera_errors
 from .body import (
     STALE_AFTER,
     BodyJoystick,
@@ -98,6 +99,7 @@ class FuseCoordinateStreams:
         ts_tau_ms=100,
         min_variance=1e-6,
         resvar_kwargs=None,
+        error=None,
     ):
         self._window = deque(maxlen=win_len)
         self._ts_grace_ms = ts_grace_ms
@@ -105,6 +107,11 @@ class FuseCoordinateStreams:
         self._min_variance = min_variance
         self._resvar_kwargs = resvar_kwargs or {}
         self._resid_estim = {}
+        # Each stream's calibration error in cm at a position, error(stream
+        # ID, xy), or None (see error_maps): it adds to the stream's
+        # variance, looked up where the streams were last fused
+        self._error = error
+        self._fused = None
 
     def _get_estimator(self, stream_id):
         assert isinstance(stream_id, str)
@@ -116,16 +123,23 @@ class FuseCoordinateStreams:
 
     def __call__(self, stream_id, timestamp_ms, coord):
 
-        # Track new coordinate along with estimate of residual variance
+        # Track new coordinate along with estimate of residual variance,
+        # and the stream's calibration error where the streams are looking
         estimator = self._get_estimator(stream_id)
         variance = estimator(coord)
-        self._window.append((timestamp_ms, coord, variance))
+        error_var = 0.0
+        if self._error is not None:
+            at = coord if self._fused is None else self._fused
+            # The error is a distance: half its square on each axis
+            error_var = self._error(stream_id, at) ** 2 / 2
+        self._window.append((timestamp_ms, coord, variance, error_var))
 
         # Split into numpy arrays
-        ts_arr, xy_arr, var_arr = zip(*self._window)
+        ts_arr, xy_arr, var_arr, err_arr = zip(*self._window)
         ts_arr = np.array(ts_arr)
         xy_arr = np.array(xy_arr, dtype=float)
         var_arr = np.array(var_arr, dtype=float)
+        err_arr = np.array(err_arr, dtype=float)[:, None]
 
         # Precision as inverse variance
         var_arr = np.maximum(var_arr, self._min_variance)
@@ -143,15 +157,23 @@ class FuseCoordinateStreams:
         weight_sum = weights.sum(axis=0)
         assert len(weight_sum) == 2 and not np.any(weight_sum <= 0)
 
+        # Variance of precision-weighted independent measurements
+        fused_var = 1.0 / weight_sum
+
+        # The coordinate weighs the streams' calibration errors too. They
+        # only choose between streams: the variance passed on stays the
+        # jitter's, so that mixing the parts (eyes, head) is unchanged.
+        if self._error is not None:
+            weights = recency[:, None] / (var_arr + err_arr)
+            weight_sum = weights.sum(axis=0)
+
         # Normalize weights independently for x/y
         weights /= weight_sum
 
         # Weighted coordinate
         fused_coord = np.sum(weights * xy_arr, axis=0)
 
-        # Variance of precision-weighted independent measurements
-        fused_var = 1.0 / weight_sum
-
+        self._fused = fused_coord
         return fused_coord, fused_var
 
 
@@ -265,11 +287,29 @@ class ComponentMixer:
 
 
 class RawPositionAggregator:
-    def __init__(self, fuse_kwargs=None, mixer_kwargs=None):
+    """
+    Fuses the cameras' raw positions, each part (eyes, head) on its own,
+    then mixes the parts. With `error_maps` ({camera UID: error map}, see
+    error_maps), each camera's estimates are weighted by its calibration's
+    error where it's looking.
+    """
+
+    def __init__(self, fuse_kwargs=None, mixer_kwargs=None, error_maps=None):
         fuse_kwargs = fuse_kwargs or {}
-        self._eye_l_fuser = FuseCoordinateStreams(**fuse_kwargs)
-        self._eye_r_fuser = FuseCoordinateStreams(**fuse_kwargs)
-        self._head_fuser = FuseCoordinateStreams(**fuse_kwargs)
+        errors = camera_errors(error_maps)
+
+        def fuser(part):
+            error = None
+            if errors is not None:
+
+                def error(camera_uid, xy):
+                    return errors(camera_uid, part, xy)
+
+            return FuseCoordinateStreams(error=error, **fuse_kwargs)
+
+        self._eye_l_fuser = fuser("eye_l")
+        self._eye_r_fuser = fuser("eye_r")
+        self._head_fuser = fuser("head")
         self._mixer = ComponentMixer(**(mixer_kwargs or {}))
 
     def __call__(self, raw_pos):
@@ -416,6 +456,7 @@ class FilterWorker(ZmqProcMethod):
         *args,
         fuse_kwargs=None,
         mixer_kwargs=None,
+        error_maps=None,
         joystick_kwargs=None,
         assist_kwargs=None,
         **kwargs,
@@ -424,6 +465,7 @@ class FilterWorker(ZmqProcMethod):
         self._raw_pos_agg = RawPositionAggregator(
             fuse_kwargs=fuse_kwargs,
             mixer_kwargs=mixer_kwargs,
+            error_maps=error_maps,
         )
         self._raw_gest_agg = RawGestureAggregator()
 

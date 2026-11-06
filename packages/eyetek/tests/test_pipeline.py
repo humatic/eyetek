@@ -247,6 +247,27 @@ def test_camera_specs_reach_the_model(registry):
     assert resolve(registry).camera_specs == {}
 
 
+def test_several_cameras_are_weighted_by_their_error_maps(registry):
+    rms = {part: [1.0] * 4 for part in ("eye_l", "eye_r", "head")}
+    corners = [[0, 0], [1, 0], [0, 1], [1, 1]]
+    error_map = dict(version=1, corners=corners, rms=rms)
+    for name in ("model_1_0100.pt", "model_2_0100.pt"):
+        path = registry.path("tracking", name)
+        registry.register("tracking", path, error_map=error_map)
+    both = resolve(registry, tracking=dict(cameras=["0", "2"]))
+    assert both.error_maps == {
+        CAM0.camera_uid: error_map,
+        CAM2.camera_uid: error_map,
+    }
+    filter_kwargs = both.instance_kwargs()["inference_kwargs"]["filter_kwargs"]
+    assert filter_kwargs["error_maps"] == both.error_maps
+    # One camera: nothing to weigh
+    one = resolve(registry, tracking=dict(cameras=["0"]))
+    assert one.error_maps == {}
+    filter_kwargs = one.instance_kwargs()["inference_kwargs"]["filter_kwargs"]
+    assert "error_maps" not in filter_kwargs
+
+
 def test_instance_kwargs(registry):
     p = resolve(
         registry,

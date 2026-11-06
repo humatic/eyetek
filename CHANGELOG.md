@@ -31,6 +31,13 @@ what's planned.
   `finish` after each camera's targets, and reports `calibrations`; the
   engine's finetune job takes each camera's recording and results in
   `{"calibrations": [...]}`.
+- With several tracking cameras, each camera's estimate counts more where
+  its calibration is more accurate. A calibration's error at each corner
+  of the screen is measured on its own recording (once, then kept in the
+  calibration's metadata as `error_map`), and interpolated between the
+  corners; combining the cameras weighs each one's error where they're
+  looking. One camera tracks as before, and so does mixing the eyes and
+  head.
 
 ### Changed
 

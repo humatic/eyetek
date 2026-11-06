@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from .assets import get_base_model_path
 from .camera import find_camera, list_opencv_cameras
 from .camera_specs import camera_specs_from_system
+from .error_maps import calibration_error_map
 from .registry import BASE_MODEL_ID
 from .settings import system_info
 from .tracking import track_mode
@@ -46,6 +47,9 @@ class ResolvedPipeline:
     # What the settings know about the tracking cameras, for the model
     # (camera_uid -> spec, see camera_specs_from_system)
     camera_specs: dict = field(default_factory=dict)
+    # With several tracking cameras, each one's calibration error map
+    # (camera_uid -> map, see error_maps), for weighting their estimates
+    error_maps: dict = field(default_factory=dict)
 
     @property
     def cameras(self):
@@ -85,6 +89,8 @@ class ResolvedPipeline:
                 adaptive_thresh=adaptive_thresh,
             ),
         )
+        if self.error_maps:
+            filter_kwargs["error_maps"] = dict(self.error_maps)
         lean_landmarks = None
         if self.joystick is not None:
             joystick = dict(self.joystick)
@@ -266,4 +272,12 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         resolved.camera_specs = camera_specs_from_system(
             system_info(settings, uids)
         )
+    # Several cameras' estimates are weighted by their calibrations' error
+    # maps (one camera's would change nothing)
+    if len(models) > 1:
+        for uid, model_id in models.items():
+            if model_id != BASE_MODEL_ID:
+                error_map = calibration_error_map(registry, model_id)
+                if error_map is not None:
+                    resolved.error_maps[uid] = error_map
     return resolved
