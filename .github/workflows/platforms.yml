@@ -39,6 +39,11 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      # MediaPipe's native library links against EGL and OpenGL ES, even
+      # on the CPU; the runner image doesn't have them
+      - name: Install MediaPipe's system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2
       # CPU-only torch, as in ci.yml
       - name: Install dependencies (CPU-only torch)
         shell: bash

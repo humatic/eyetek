@@ -27,6 +27,10 @@ instead.
   every platform.
 - **Python 3.12 or newer.** [uv](https://docs.astral.sh/uv/) installs it for
   you if needed.
+- **On Linux, the EGL and OpenGL ES libraries,** which MediaPipe needs even
+  without a GPU. Desktop installs have them; on a server or a minimal
+  install, add them (Debian and Ubuntu: `sudo apt install libegl1
+  libgles2`). Without them, no face or body is ever found.
 - **Optionally, an NVIDIA GPU.** Eyetek uses it automatically when there is
   one, and the CPU otherwise.
 - **Disk space**, mostly for PyTorch: a few gigabytes with NVIDIA GPU
