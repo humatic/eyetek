@@ -24,6 +24,42 @@ from .torch import (
 logger = logging.getLogger(__name__)
 
 
+RAW_PARTS = ("eye_l", "eye_r", "head")
+
+
+def _filtered_positions(camera_uid, timestamps, parts):
+    """
+    A camera's recorded raw positions (timestamps, and the screen
+    positions of RAW_PARTS), filtered in time order as the calibration
+    session filters them: their timestamps and mixed positions.
+    """
+    from ..inference import calibration_position_filter
+    from ..messages import RawPosition, RawPositionPart
+
+    position_filter = calibration_position_filter()
+    zero = (0.0, 0.0, 0.0)
+    order = np.argsort(timestamps, kind="stable")
+    ts, pos = [], []
+    for i in order:
+        msg = RawPosition(
+            camera_uid,
+            int(timestamps[i]),
+            *(
+                RawPositionPart(
+                    screen=tuple(float(v) for v in part[i]),
+                    pos=zero,
+                    ori=zero,
+                    rel_ori=zero,
+                )
+                for part in parts
+            ),
+        )
+        filtered = position_filter(msg)
+        ts.append(filtered.timestamp)
+        pos.append(filtered.mixed_pos)
+    return np.array(ts), np.array(pos, dtype=float)
+
+
 class BaseDataFilter:
     def __call__(self, run_data: RunData):
         raise NotImplementedError
@@ -180,18 +216,19 @@ class DwellDataFilter(BaseDataFilter):
     def _extract_fpos(self, run_data):
         """
         The positions the dwell is found in, with their timestamps, in
-        order: the camera's own estimates (the eyes' average, as the
-        calibration pipeline mixes them), so that each camera's dwell is
-        judged by what it saw; for recordings without them, the filtered
-        positions fused from every camera.
+        order: the camera's own, its recorded estimates filtered as the
+        calibration session filtered them to measure its dwell, so that
+        each camera's dwell is judged by what it saw. With one camera,
+        these are the pipeline's own filtered positions. For recordings
+        without per-camera estimates, the filtered positions fused from
+        every camera.
         """
         raw = run_data.raw.data
         camera = (raw.get("cameras") or {}).get(run_data.camera_uid) or {}
+        parts = [camera.get(f"raw_{p}_screen") for p in RAW_PARTS]
         ts = camera.get("raw_ts")
-        eye_l = camera.get("raw_eye_l_screen")
-        eye_r = camera.get("raw_eye_r_screen")
-        if ts is not None and eye_l is not None and eye_r is not None:
-            pos = (np.asarray(eye_l) + np.asarray(eye_r)) / 2
+        if ts is not None and all(part is not None for part in parts):
+            ts, pos = _filtered_positions(run_data.camera_uid, ts, parts)
         else:
             fpos_data = raw.get("positions") or {}
             ts = fpos_data.get("pos_ts", None)

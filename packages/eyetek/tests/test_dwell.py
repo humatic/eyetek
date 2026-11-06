@@ -92,9 +92,9 @@ def raw_position(camera, t, xy):
 
 def position_filter():
     # As the calibration session filters each camera's positions
-    from eyetek.api.sessions import _calibration_position_filter
+    from eyetek.inference import calibration_position_filter
 
-    return _calibration_position_filter()
+    return calibration_position_filter()
 
 
 def gaze(cameras, duration, start=0.0, seed=0):
@@ -115,7 +115,7 @@ def test_one_cameras_dwell_is_the_pipelines():
     # The pipeline's position filter, then one accumulator: as calibration
     # measured dwell before cameras were measured apart
     messages = gaze({"a": ((10.0, 10.0), 0.2)}, 3.0)
-    dwell = CameraDwell(position_filter)
+    dwell = CameraDwell(position_filter, cameras=["a"])
     pipeline_filter, accumulator = position_filter(), DwellAccumulator()
     for msg in messages:
         position = pipeline_filter(msg)
@@ -135,7 +135,7 @@ def test_several_cameras_dwell_where_their_fused_position_cant():
         fused(position.timestamp / 1000, position.mixed_pos)
     assert fused.value < 0.2
 
-    dwell = CameraDwell(position_filter)
+    dwell = CameraDwell(position_filter, cameras=["a", "b"])
     values = [dwell.add(msg) for msg in messages]
     assert values[-1] == 1.0
     # Within the dwell time (2.5 s), as with one camera
@@ -143,16 +143,42 @@ def test_several_cameras_dwell_where_their_fused_position_cant():
     assert first_full == pytest.approx(2.5, abs=0.15)
 
 
-def test_one_steady_camera_is_enough():
-    cameras = {"a": ((10.0, 10.0), 0.2), "b": ((25.0, 4.0), 8.0)}
-    dwell = CameraDwell(position_filter)
-    for msg in gaze(cameras, 3.0):
+def test_every_camera_must_dwell():
+    # One camera's gaze holds still, the other's wanders: no dwell
+    dwell = CameraDwell(position_filter, cameras=["a", "b"])
+    steady, wandering = ((10.0, 10.0), 0.2), ((25.0, 4.0), 8.0)
+    for msg in gaze(dict(a=steady, b=wandering), 3.0):
+        value = dwell.add(msg)
+    assert dwell.dwelling("a") == 1.0
+    assert value == dwell.dwelling("b") < 0.5
+
+    # Once the other's holds still too, it fills (in the dwell time, once
+    # its position filter's window has let go of the wandering)
+    for msg in gaze(dict(a=steady, b=steady), 4.0, start=3.0, seed=1):
         value = dwell.add(msg)
     assert value == 1.0
 
     # A new target: every camera starts over
     dwell.reset()
     assert dwell.value == 0.0
+
+
+def test_a_camera_without_the_face_isnt_dwelling():
+    steady = ((10.0, 10.0), 0.2)
+    # Not seen yet
+    dwell = CameraDwell(position_filter, cameras=["a", "b"])
+    for msg in gaze(dict(a=steady), 3.0):
+        dwell.add(msg)
+    assert dwell.dwelling("a") == 1.0 and dwell.value == 0.0
+
+    # Seen, then not for over a second (stale_after) while the other is
+    dwell = CameraDwell(position_filter, cameras=["a", "b"])
+    for msg in gaze(dict(a=steady, b=steady), 3.0):
+        dwell.add(msg)
+    assert dwell.value == 1.0
+    for msg in gaze(dict(a=steady), 1.5, start=3.0):
+        dwell.add(msg)
+    assert dwell.dwelling("b") == 0.0 and dwell.value == 0.0
 
 
 def test_positions_are_filtered_but_not_measured_while_eyes_move():

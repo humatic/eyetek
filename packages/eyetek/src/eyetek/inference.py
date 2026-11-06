@@ -395,6 +395,21 @@ class AssistAggregator:
         self._filter.joystick(joystick.timestamp, joystick.velocity)
 
 
+# How calibration mixes a camera's positions: the eyes only, without the
+# jitter filter (dwell is measured on, and calibrations trained from, where
+# the eyes look)
+CALIBRATION_WEIGHTS = (1, 1, 0)
+
+
+def calibration_position_filter():
+    """A camera's position filter as the calibration pipeline runs it."""
+    return RawPositionAggregator(
+        mixer_kwargs=dict(
+            weights=list(CALIBRATION_WEIGHTS), adaptive_thresh=False
+        )
+    )
+
+
 class FilterWorker(ZmqProcMethod):
     def __init__(
         self,

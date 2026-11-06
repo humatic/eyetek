@@ -45,7 +45,7 @@ from ..event_proxy import (
 )
 from ..fov import FovMeasurement
 from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
-from ..inference import RawPositionAggregator
+from ..inference import CALIBRATION_WEIGHTS, calibration_position_filter
 from ..messages import TargetEvent
 from ..screen import describe_screen
 from .schemas import (
@@ -77,23 +77,11 @@ TRACKING_TIMEOUT = 1.0
 # Calibration pipeline: the base model, eyes only (dwell is measured on eye
 # position), no smoothing, no gestures
 CALIBRATION_PIPELINE = dict(
-    tracking=TrackingConfig(model="base", weights=(1, 1, 0), smoothing=0),
+    tracking=TrackingConfig(
+        model="base", weights=CALIBRATION_WEIGHTS, smoothing=0
+    ),
     gestures=GestureConfig(enabled=False),
 )
-
-
-def _calibration_position_filter():
-    """
-    A camera's position filter as the calibration pipeline runs it (its
-    mixer weights, no jitter filter), for measuring dwell per camera.
-    """
-    tracking = CALIBRATION_PIPELINE["tracking"]
-    return RawPositionAggregator(
-        mixer_kwargs=dict(
-            weights=list(tracking.weights),
-            adaptive_thresh=tracking.smoothing or False,
-        )
-    )
 
 
 # Camera measurement pipeline: the camera alone
@@ -361,9 +349,9 @@ async def tracking_calibration(websocket: WebSocket):
     client: {type: "reset", target}  a new target (index) appears: dwell
       starts over (ignoring gaze for a moment while the eyes move)
     server: {type: "dwell", value, target}  per gaze sample, 0..1: each
-      camera's dwell is measured on its own estimate, and the highest is
-      reported
-    server: {type: "tracking", tracking}  whether a face is being tracked
+      camera's dwell is measured on its own estimate, and the lowest is
+      reported (every camera must dwell)
+    server: {type: "tracking", tracking}  whether every camera sees a face
     client: {type: "target", timestamp, origin, coord, vel}  every frame
     client: {type: "finish"}  all targets done
     server: {type: "training", step, total}  over every camera's model
@@ -404,9 +392,16 @@ async def _tracking_protocol(session):
     session.start_receiving()
 
     # -- Dwell routine -------------------------------------------------------
-    dwell = CameraDwell(_calibration_position_filter, **dwell_kwargs)
+    uids = [camera.camera_uid for camera in cameras]
+    dwell = CameraDwell(
+        calibration_position_filter,
+        cameras=uids,
+        stale_after=TRACKING_TIMEOUT,
+        **dwell_kwargs,
+    )
     target = -1  # no target shown yet: no dwell
-    ignore_until = last_gaze = 0
+    ignore_until = 0
+    last_gaze = {}  # camera UID -> when its last position arrived
     tracking = None
     state = "acquiring"
 
@@ -429,7 +424,7 @@ async def _tracking_protocol(session):
                 msg_type, msg = (await gaze.recv_multipart())[:2]
                 raw_pos = unpack_event_message(msg_type, msg)
                 now = time.monotonic()
-                last_gaze = now
+                last_gaze[raw_pos.camera] = now
                 measure = target >= 0 and now >= ignore_until
                 measured = dwell.add(raw_pos, measure=measure)
                 if measured is not None:
@@ -437,7 +432,11 @@ async def _tracking_protocol(session):
             if value is not None:
                 await session.send(type="dwell", value=value, target=target)
 
-            now_tracking = time.monotonic() - last_gaze < TRACKING_TIMEOUT
+            # Targets only complete while every camera sees the face
+            now = time.monotonic()
+            now_tracking = all(
+                now - last_gaze.get(uid, 0) < TRACKING_TIMEOUT for uid in uids
+            )
             if state == "ready" and now_tracking != tracking:
                 tracking = now_tracking
                 await session.send(type="tracking", tracking=tracking)

@@ -43,6 +43,7 @@ def recording(raw_settled=None, fused_settled=None, seed=0):
             raw_ts=timestamps.copy(),
             raw_eye_l_screen=eyes + [0.1, 0],
             raw_eye_r_screen=eyes - [0.1, 0],
+            raw_head_screen=eyes + [3.0, -2.0],
         )
     positions = None
     if fused_settled is not None:
@@ -85,13 +86,33 @@ def kept_parts(run, kept):
 
 
 def test_positions_are_the_cameras_own_when_recorded():
+    # Its estimates filtered as the calibration session filters them, which
+    # for one camera is the pipeline's filtered position
+    from eyetek.inference import calibration_position_filter
+    from eyetek.messages import RawPosition, RawPositionPart
+
     last = slice(PER_TARGET - 50, PER_TARGET)
     run = recording(raw_settled=last, fused_settled=last)
+    camera = run.raw.data["cameras"][CAM]
+    pipeline_filter, expected = calibration_position_filter(), []
+    for i, t in enumerate(camera["raw_ts"]):
+        parts = [
+            RawPositionPart(
+                screen=tuple(camera[f"raw_{part}_screen"][i]),
+                pos=(0.0, 0.0, 0.0),
+                ori=(0.0, 0.0, 0.0),
+                rel_ori=(0.0, 0.0, 0.0),
+            )
+            for part in ("eye_l", "eye_r", "head")
+        ]
+        msg = RawPosition(CAM, int(t), *parts)
+        expected.append(pipeline_filter(msg).mixed_pos)
     ts, pos = DwellDataFilter()._extract_fpos(run)
     np.testing.assert_array_equal(ts, run.timestamps)
-    camera = run.raw.data["cameras"][CAM]
-    eyes = (camera["raw_eye_l_screen"] + camera["raw_eye_r_screen"]) / 2
-    np.testing.assert_allclose(pos, eyes)
+    np.testing.assert_allclose(pos, expected)
+    # Eyes only: the head is left out
+    camera["raw_head_screen"] = camera["raw_head_screen"] + 50
+    np.testing.assert_array_equal(DwellDataFilter()._extract_fpos(run)[1], pos)
 
     # Recordings from before they were recorded: the fused positions
     run = recording(raw_settled=None, fused_settled=last)
