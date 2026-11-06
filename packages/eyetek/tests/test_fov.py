@@ -1,4 +1,3 @@
-import functools
 import math
 
 import cv2
@@ -7,9 +6,8 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from eyetek.api import sessions
 from eyetek.api.app import create_app
-from eyetek.fov import PATTERN, FovMeasurement
+from eyetek.fov import PATTERN, VIEWS_NEEDED, FovMeasurement
 
 
 WIDTH, HEIGHT = 640, 480
@@ -159,12 +157,7 @@ def chessboard_camera(tmp_path):
     return file_camera(path, name="Chessboard")
 
 
-def test_camera_measurement_session(
-    make_engine, chessboard_camera, monkeypatch, tmp_path
-):
-    monkeypatch.setattr(
-        sessions, "FovMeasurement", functools.partial(FovMeasurement, 10)
-    )
+def test_camera_measurement_session(make_engine, chessboard_camera, tmp_path):
     engine = make_engine([chessboard_camera])
     app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
     url = "ws://localhost:8080/api/v1/sessions/camera-fov"
@@ -178,13 +171,14 @@ def test_camera_measurement_session(
                 progress.append(msg)
             assert msg["type"] == "result", msg
         assert progress[-1]["found"] and progress[-1]["steady"]
-        assert progress[-1]["views"] == progress[-1]["needed"] == 10
+        assert progress[-1]["views"] == progress[-1]["needed"] == VIEWS_NEEDED
         assert msg["fov"]["resolution"] == [WIDTH, HEIGHT]
-        # Roughly right: which frames the session samples depends on timing,
-        # and the video's compression blurs the corners (accuracy is tested
-        # above, on uncompressed views)
+        # Roughly right: which views the session keeps depends on timing
+        # (accuracy is tested above, on chosen views). Its full count of
+        # views keeps that within a couple of degrees; with 10, it could be
+        # 6 degrees off.
         assert msg["fov"]["degrees"] == pytest.approx([60, 46], abs=6)
-        assert 7 <= msg["views"] <= 10
+        assert VIEWS_NEEDED - 3 <= msg["views"] <= VIEWS_NEEDED
 
         # The engine is given back
         status = engine.status()
