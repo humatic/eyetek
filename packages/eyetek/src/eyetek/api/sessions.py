@@ -34,16 +34,18 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..addresses import get_event_pub_addr, get_event_sink_addr
 from ..camera import find_camera
 from ..config import GestureConfig, PipelineConfig, TrackingConfig
-from ..dwell import DwellAccumulator
+from ..dwell import CameraDwell
 from ..engine import EngineError
 from ..event_proxy import (
     CAMERA_FRAME_EVENT,
     POSITION_EVENT,
+    RAW_POSITION_EVENT,
     pack_event,
     unpack_event_message,
 )
 from ..fov import FovMeasurement
 from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
+from ..inference import RawPositionAggregator
 from ..messages import TargetEvent
 from ..screen import describe_screen
 from .schemas import (
@@ -78,6 +80,21 @@ CALIBRATION_PIPELINE = dict(
     tracking=TrackingConfig(model="base", weights=(1, 1, 0), smoothing=0),
     gestures=GestureConfig(enabled=False),
 )
+
+
+def _calibration_position_filter():
+    """
+    A camera's position filter as the calibration pipeline runs it (its
+    mixer weights, no jitter filter), for measuring dwell per camera.
+    """
+    tracking = CALIBRATION_PIPELINE["tracking"]
+    return RawPositionAggregator(
+        mixer_kwargs=dict(
+            weights=list(tracking.weights),
+            adaptive_thresh=tracking.smoothing or False,
+        )
+    )
+
 
 # Camera measurement pipeline: the camera alone
 FOV_PIPELINE = dict(
@@ -343,7 +360,9 @@ async def tracking_calibration(websocket: WebSocket):
     server: {type: "state", state: "acquiring" | "ready"}
     client: {type: "reset", target}  a new target (index) appears: dwell
       starts over (ignoring gaze for a moment while the eyes move)
-    server: {type: "dwell", value, target}  per gaze sample, 0..1
+    server: {type: "dwell", value, target}  per gaze sample, 0..1: each
+      camera's dwell is measured on its own estimate, and the highest is
+      reported
     server: {type: "tracking", tracking}  whether a face is being tracked
     client: {type: "target", timestamp, origin, coord, vel}  every frame
     client: {type: "finish"}  all targets done
@@ -385,7 +404,7 @@ async def _tracking_protocol(session):
     session.start_receiving()
 
     # -- Dwell routine -------------------------------------------------------
-    accumulator = DwellAccumulator(**dwell_kwargs)
+    dwell = CameraDwell(_calibration_position_filter, **dwell_kwargs)
     target = -1  # no target shown yet: no dwell
     ignore_until = last_gaze = 0
     tracking = None
@@ -395,7 +414,7 @@ async def _tracking_protocol(session):
         bus_socket(zmq.SUB, get_event_pub_addr()) as gaze,
         bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
     ):
-        gaze.setsockopt(zmq.SUBSCRIBE, POSITION_EVENT)
+        gaze.setsockopt(zmq.SUBSCRIBE, RAW_POSITION_EVENT)
         while True:
             new_state, error = session.state()
             if new_state == "error":
@@ -404,15 +423,17 @@ async def _tracking_protocol(session):
                 state = new_state
                 await session.send(type="state", state=state)
 
-            # Gaze from the base model (FilteredPosition, cm)
+            # Each camera's gaze from the base model (RawPosition, cm)
             value = None
             while await gaze.poll(0):
                 msg_type, msg = (await gaze.recv_multipart())[:2]
-                pos = unpack_event_message(msg_type, msg)
+                raw_pos = unpack_event_message(msg_type, msg)
                 now = time.monotonic()
                 last_gaze = now
-                if target >= 0 and now >= ignore_until:
-                    value = accumulator(pos.timestamp / 1000, pos.mixed_pos)
+                measure = target >= 0 and now >= ignore_until
+                measured = dwell.add(raw_pos, measure=measure)
+                if measured is not None:
+                    value = measured
             if value is not None:
                 await session.send(type="dwell", value=value, target=target)
 
@@ -431,7 +452,7 @@ async def _tracking_protocol(session):
                     break
                 if kind == "reset" and state == "ready":
                     target = int(msg["target"])
-                    accumulator.reset()
+                    dwell.reset()
                     ignore_until = time.monotonic() + RESET_TIME
                     await session.send(type="dwell", value=0.0, target=target)
                 elif kind == "target" and state == "ready":

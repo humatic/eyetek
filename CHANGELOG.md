@@ -24,10 +24,13 @@ what's planned.
   isn't connected is skipped, as long as one is.
 - One calibration calibrates every tracking camera at once: the targets
   are shown once, and a model is trained per camera, each on what that
-  camera saw, and made its camera's active calibration. The session
-  (`/api/v1/sessions/tracking-calibration`) takes `cameras` and reports
-  `calibrations`; the engine's finetune job takes the camera UIDs and
-  results in `{"calibrations": [...]}`.
+  camera saw, and made its camera's active calibration. Dwell is measured
+  on each camera's own estimate, and the highest is reported, so a target
+  completes once any camera's gaze holds still: before calibration, the
+  cameras' estimates sit apart, and their fused position never holds
+  still. The session (`/api/v1/sessions/tracking-calibration`) takes
+  `cameras` and reports `calibrations`; the engine's finetune job takes the
+  camera UIDs and results in `{"calibrations": [...]}`.
 
 ### Changed
 
