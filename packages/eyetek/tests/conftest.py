@@ -2,6 +2,14 @@ import gc
 
 import pytest
 
+from hypothesis import settings
+
+
+# The same examples on every run and every machine, so that a failure can
+# always be reproduced
+settings.register_profile("eyetek", derandomize=True, database=None)
+settings.load_profile("eyetek")
+
 
 @pytest.fixture
 def collect_semaphores():

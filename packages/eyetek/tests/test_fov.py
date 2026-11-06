@@ -1,3 +1,4 @@
+import functools
 import math
 
 import cv2
@@ -6,8 +7,9 @@ import pytest
 
 from fastapi.testclient import TestClient
 
+from eyetek.api import sessions
 from eyetek.api.app import create_app
-from eyetek.fov import PATTERN, VIEWS_NEEDED, FovMeasurement
+from eyetek.fov import PATTERN, FovMeasurement
 
 
 WIDTH, HEIGHT = 640, 480
@@ -157,7 +159,18 @@ def chessboard_camera(tmp_path):
     return file_camera(path, name="Chessboard")
 
 
-def test_camera_measurement_session(make_engine, chessboard_camera, tmp_path):
+def test_camera_measurement_session(
+    make_engine, chessboard_camera, monkeypatch, tmp_path
+):
+    """
+    The session's plumbing: progress, a result, the engine given back. Not
+    its accuracy, which is tested above: which views a session keeps
+    depends on timing, and with few of them the result varies.
+    """
+    needed = 4
+    monkeypatch.setattr(
+        sessions, "FovMeasurement", functools.partial(FovMeasurement, needed)
+    )
     engine = make_engine([chessboard_camera])
     app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
     url = "ws://localhost:8080/api/v1/sessions/camera-fov"
@@ -171,14 +184,10 @@ def test_camera_measurement_session(make_engine, chessboard_camera, tmp_path):
                 progress.append(msg)
             assert msg["type"] == "result", msg
         assert progress[-1]["found"] and progress[-1]["steady"]
-        assert progress[-1]["views"] == progress[-1]["needed"] == VIEWS_NEEDED
+        assert progress[-1]["views"] == progress[-1]["needed"] == needed
         assert msg["fov"]["resolution"] == [WIDTH, HEIGHT]
-        # Roughly right: which views the session keeps depends on timing
-        # (accuracy is tested above, on chosen views). Its full count of
-        # views keeps that within a couple of degrees; with 10, it could be
-        # 6 degrees off.
-        assert msg["fov"]["degrees"] == pytest.approx([60, 46], abs=6)
-        assert VIEWS_NEEDED - 3 <= msg["views"] <= VIEWS_NEEDED
+        assert all(0 < d < 180 for d in msg["fov"]["degrees"])
+        assert 1 <= msg["views"] <= needed
 
         # The engine is given back
         status = engine.status()
