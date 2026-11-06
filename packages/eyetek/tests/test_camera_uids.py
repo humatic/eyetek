@@ -34,6 +34,12 @@ def sysfs(tmp_path, monkeypatch):
         pytest.skip("a fake Linux sysfs can't be made on Windows")
     root = tmp_path / "sys"
     monkeypatch.setattr(camera_module, "SYSFS", str(root))
+    # OpenCV only names the V4L2 backend where it's built in (Linux)
+    monkeypatch.setattr(
+        camera_module,
+        "getBackendName",
+        lambda code: "V4L2" if code == V4L2 else getBackendName(code),
+    )
 
     def attach(node, device, index=0):
         device_dir = root / "devices" / device
