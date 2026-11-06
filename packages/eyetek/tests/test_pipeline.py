@@ -212,24 +212,6 @@ def test_reported_gestures(registry):
     assert none.cameras == [CAM0]
 
 
-def test_pose_landmarking_runs_only_where_used(registry):
-    # Face gestures and the default mode need no pose landmarks
-    p = resolve(registry, gestures=dict(enabled=True, cameras=["2"]))
-    assert p.pose and p.pose_cameras == []
-    landmark_kwargs = p.instance_kwargs()["landmark_kwargs"]
-    assert landmark_kwargs == dict(face=True, pose=True, pose_cameras=[])
-    # The body joystick's pose landmarks, on the tracking cameras
-    joystick = dict(landmarks="shoulders")
-    p = resolve(registry, tracking=dict(mode="body", joystick=joystick))
-    assert p.pose_cameras == [CAM0.camera_uid]
-    # Extra cameras are watched with everything
-    p = resolve(registry, extra_cameras=["2"])
-    assert p.pose_cameras == [CAM2.camera_uid]
-    # Unless pose landmarking is off altogether
-    p = resolve(registry, extra_cameras=["2"], pose=False)
-    assert not p.pose and p.pose_cameras == []
-
-
 def test_extra_cameras_stream_but_dont_track(registry):
     p = resolve(registry, extra_cameras=["2", "Missing camera", "0"])
     assert p.extra_cameras == [CAM2, CAM0]  # the missing one is skipped
@@ -275,9 +257,7 @@ def test_instance_kwargs(registry):
     )
     kwargs = p.instance_kwargs()
     assert kwargs["cameras"] == [CAM0]
-    assert kwargs["landmark_kwargs"] == dict(
-        face=True, pose=False, pose_cameras=[]
-    )
+    assert kwargs["landmark_kwargs"] == dict(face=True, pose=False)
     assert kwargs["broadcast_video"] is True
     mixer = kwargs["inference_kwargs"]["filter_kwargs"]["mixer_kwargs"]
     assert mixer == dict(weights=[0, 0, 1], adaptive_thresh=False)

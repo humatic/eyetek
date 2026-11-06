@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from .assets import get_base_model_path
 from .camera import find_camera, list_opencv_cameras
 from .camera_specs import camera_specs_from_system
-from .gestures import Gesture, get_gesture_group
 from .registry import BASE_MODEL_ID
 from .settings import system_info
 from .tracking import track_mode
@@ -40,9 +39,6 @@ class ResolvedPipeline:
     gesture_model_paths: list = field(default_factory=list)
     face: bool = True
     pose: bool = True
-    # Cameras pose landmarking runs on, when `pose` (UIDs): those whose
-    # pose anything uses, so that the others don't pay for it
-    pose_cameras: list = field(default_factory=list)
     broadcast_video: bool = False
     plugins: list = field(default_factory=list)
     joystick: dict | None = None  # the body joystick's settings, if used
@@ -101,11 +97,7 @@ class ResolvedPipeline:
                 )
         return dict(
             cameras=self.cameras,
-            landmark_kwargs=dict(
-                face=self.face,
-                pose=self.pose,
-                pose_cameras=list(self.pose_cameras),
-            ),
+            landmark_kwargs=dict(face=self.face, pose=self.pose),
             inference_kwargs=dict(
                 model_paths=dict(self.model_paths),
                 cameras=[c.camera_uid for c in self.tracking_cameras],
@@ -137,25 +129,6 @@ def _find_cameras(specs, cameras, what):
     if not found:
         raise PipelineError(f"{what} not connected: {', '.join(specs)}")
     return list(found.values())
-
-
-def _pose_gestures(registry, model_ids, reported):
-    """Whether any gesture that may be reported needs pose landmarks."""
-    for model_id in model_ids:
-        try:
-            trained = registry.get("gesture", model_id).gestures
-        except KeyError:
-            continue
-        for name in trained:
-            if reported and name not in reported:
-                continue
-            try:
-                gesture = Gesture[name]
-            except KeyError:
-                continue
-            if get_gesture_group(gesture).source == "pose":
-                return True
-    return False
 
 
 def resolve_pipeline(config, registry, settings=None, cameras=None):
@@ -269,19 +242,6 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         except ValueError:
             logger.warning("Extra camera not connected: %s", spec)
 
-    # Pose landmarking only where something uses it: the body joystick's
-    # pose landmarks (tracking cameras), pose gestures (gesture cameras),
-    # and watching the extra cameras
-    pose_cameras = set()
-    if config.pose:
-        pose_cameras |= {c.camera_uid for c in extra_cameras}
-        if joystick is not None and joystick["landmarks"] != "face":
-            pose_cameras |= {c.camera_uid for c in tracking_cameras}
-        if gesture_paths and _pose_gestures(
-            registry, gesture_ids, [str(g) for g in reported or []]
-        ):
-            pose_cameras |= {c.camera_uid for c in gesture_cameras}
-
     resolved = ResolvedPipeline(
         tracking_cameras=tracking_cameras,
         gesture_cameras=gesture_cameras,
@@ -298,7 +258,6 @@ def resolve_pipeline(config, registry, settings=None, cameras=None):
         gesture_model_paths=gesture_paths,
         face=config.face,
         pose=config.pose,
-        pose_cameras=sorted(pose_cameras),
         broadcast_video=config.broadcast_video,
         plugins=list(config.plugins),
     )

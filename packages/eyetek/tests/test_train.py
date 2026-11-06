@@ -129,6 +129,26 @@ def test_evaluate_runs(make_recording, tmp_path):
         assert r["px_mean"] == pytest.approx(r["dist_mean"] * 96 / 2.54)
 
 
+def test_evaluate_older_calibrations_through_the_default_run(
+    make_recording, tmp_path
+):
+    # As a calibration from before runs were routed per camera: its camera's
+    # run was never trained, the default run was
+    rec = make_recording("record_1", cameras={CAM_A: None, CAM_B: None})
+    out = str(tmp_path / "base.pt")
+    train_base_model([rec], out, epochs=1, batch_size=200)
+    model = load_model(out, device="cpu")
+    with torch.no_grad():
+        model.system.screen_eqn.weight[1] = 0  # camera A's run
+    model.system.set_default_run_id(2)
+    runs = load_runs(rec, exclude_moving=True, require_landmarks=True)
+    results = evaluate_runs(model, runs)
+    assert [(r["camera_uid"], r["run_id"]) for r in results] == [
+        (CAM_A, 2),
+        (CAM_B, 2),
+    ]
+
+
 def test_cli_train_and_evaluate(make_recording, tmp_path, capsys):
     rec = make_recording("record_1")
     out = str(tmp_path / "base.pt")

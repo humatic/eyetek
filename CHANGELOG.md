@@ -40,12 +40,8 @@ what's planned.
   detect gestures (`gesture_cameras`), and the calibration each tracking
   camera uses (`models`, by camera UID; `"base"` for none), replacing
   `tracking_camera_uid`, `gesture_camera_uid` and `model_id`.
-- Pose landmarking only runs on the cameras something uses it on: the
-  tracking cameras in the Body mode (or with Body assist) when the lean is
-  measured with pose landmarks, the gesture cameras when a shoulder
-  gesture may be reported, and the extra cameras. The Monitor page shows
-  pose landmarks only there. The pose landmarker's segmentation masks,
-  never used, are no longer computed.
+- The pose landmarker's segmentation masks, never used, are no longer
+  computed.
 
 ### Fixed
 

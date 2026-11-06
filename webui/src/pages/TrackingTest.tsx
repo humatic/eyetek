@@ -258,7 +258,10 @@ export function TrackingTestPage() {
           <>
             <FaceHint tracking={tracking} />
             <p className="text-muted-foreground">
-              Steer the circle onto each target and hold it there. {count > 0 && `${count} done.`}
+              {joystickOnly
+                ? "Body mode: lean to move the circle onto each target, and hold it there. It doesn't use the calibration."
+                : "Steer the circle onto each target and hold it there."}{" "}
+              {count > 0 && `${count} done.`}
             </p>
           </>
         ) : failed ? (

@@ -47,14 +47,20 @@ def test_video_streams_frames_with_landmarks(setup, video_camera):
     url = f"{WS}/api/v1/video?camera={uid}&landmarks=face,pose&fps=30"
     with client.websocket_connect(url) as ws:
         header, jpeg = parse(ws.receive_bytes())
-        header2, _ = parse(ws.receive_bytes())
+        headers = [parse(ws.receive_bytes())[0] for _ in range(12)]
 
     assert header["camera"] == uid
     assert header["width"] > 0 and header["height"] > 0
     # The synthetic video shows no one, so no landmarks are found
     assert header["face"] is None and header["pose"] is None
     assert jpeg[:2] == b"\xff\xd8"  # a JPEG
-    assert header2["timestamp"] > header["timestamp"]
+    # Frames keep up with the camera (20 fps, 50 ms apart), each with both
+    # kinds of landmarks. A kind that never arrived would hold every frame
+    # back until 15 were waiting: one frame every 750 ms.
+    timestamps = [h["timestamp"] for h in [header, *headers]]
+    gaps = sorted(b - a for a, b in zip(timestamps, timestamps[1:]))
+    assert all(gap > 0 for gap in gaps)
+    assert gaps[len(gaps) // 2] < 300, gaps
 
 
 def test_video_refuses_unknown_landmarks(setup, video_camera):

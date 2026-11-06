@@ -80,11 +80,15 @@ def evaluate_runs(model, run_arr, camera_specs=None, fused=False):
                 "%s: no fixations for camera %s", name, run.camera_uid
             )
             continue
+        spec = camera_specs.get(_validate_cam_uid(run.camera_uid))
         try:
             run_id = system.run_registry.find(bytes.fromhex(run.run_uid))
             trained = True
+            if system.is_untrained_run(run_id):
+                # A calibration made before runs were routed per camera
+                # trained the default run, which inference uses instead
+                run_id = system.resolve_camera_run(run.camera_uid, spec=spec)
         except ValueError:
-            spec = camera_specs.get(_validate_cam_uid(run.camera_uid))
             run_id = system.resolve_camera_run(run.camera_uid, spec=spec)
             trained = False
 
