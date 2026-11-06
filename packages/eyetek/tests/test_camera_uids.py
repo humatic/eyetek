@@ -4,6 +4,7 @@ Camera UIDs: on Linux they follow the camera's USB port, not its
 """
 
 import os
+import sys
 
 import cv2_enumerate_cameras as cv_enum_cams
 import pytest
@@ -27,6 +28,10 @@ INSTANCE = dict(instance_uid="inst1")
 @pytest.fixture
 def sysfs(tmp_path, monkeypatch):
     """A fake /sys; attach(node, device path under devices/) adds a node."""
+    if sys.platform == "win32":
+        # Its names hold colons (e.g. 1-7:1.0), which Windows refuses; the
+        # code it tests only runs on Linux
+        pytest.skip("a fake Linux sysfs can't be made on Windows")
     root = tmp_path / "sys"
     monkeypatch.setattr(camera_module, "SYSFS", str(root))
 
