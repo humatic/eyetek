@@ -762,29 +762,39 @@ class Engine(MultiprocMixin):
             return
         self._refresh_pipeline()
 
-    def finetune(self, recording_path, camera_uid, dwell_time,
+    def finetune(self, recording_path, camera_uids, dwell_time,
                  settings=None, activate=True, label=None):  # fmt: skip
         """
         Start a job that fine-tunes the base model on a dwell calibration
-        recording. On success the calibration is registered (with `label`,
-        and made the camera's active one if `activate`, in the profile that
-        was active when the job started); its info is the job's result.
+        recording, once per camera (a UID, or a list of them). On success
+        each calibration is registered (with `label`, and made its camera's
+        active one if `activate`, in the profile that was active when the
+        job started); the job's result is {"calibrations": [their infos]},
+        in the cameras' order.
         """
+        if isinstance(camera_uids, str):
+            camera_uids = [camera_uids]
+        camera_uids = list(camera_uids)
         out_dir = self.registry.model_dir("tracking")
         profile_id = self.settings.active_profile_id
 
-        def on_done(model_path):
-            info = self.registry.register(
-                "tracking",
-                model_path,
-                camera_uid=camera_uid,
-                label=label,
-                settings=settings,
-                recording=os.path.basename(recording_path),
-            )
-            if activate:
-                self._activate_model("tracking", camera_uid, info, profile_id)
-            return info.model_dump()
+        def on_done(model_paths):
+            infos = []
+            for camera_uid, model_path in zip(camera_uids, model_paths):
+                info = self.registry.register(
+                    "tracking",
+                    model_path,
+                    camera_uid=camera_uid,
+                    label=label,
+                    settings=settings,
+                    recording=os.path.basename(recording_path),
+                )
+                if activate:
+                    self._activate_model(
+                        "tracking", camera_uid, info, profile_id
+                    )
+                infos.append(info.model_dump())
+            return dict(calibrations=infos)
 
         return self.jobs.submit(
             "finetune",
@@ -792,11 +802,11 @@ class Engine(MultiprocMixin):
             dict(
                 data_path=recording_path,
                 out_dir=out_dir,
-                camera_uid=camera_uid,
+                camera_uids=camera_uids,
                 dwell_time=dwell_time,
             ),
             params=dict(
-                camera_uid=camera_uid,
+                camera_uids=camera_uids,
                 recording=recording_path,
                 profile=profile_id,
             ),

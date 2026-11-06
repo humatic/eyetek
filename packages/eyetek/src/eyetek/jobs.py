@@ -231,20 +231,33 @@ class JobManager:
 # These run in the job's subprocess, so they import the heavy modules there.
 
 
-def finetune_tracking(progress, data_path, out_dir, camera_uid, dwell_time):
-    """Fine-tune the base gaze model on a dwell calibration recording."""
+def finetune_tracking(progress, data_path, out_dir, camera_uids, dwell_time):
+    """
+    Fine-tune the base gaze model on a dwell calibration recording, once
+    per camera (each on what that camera saw): the models' paths, in the
+    cameras' order.
+    """
     from .model.finetuner import DwellDataFilter, finetune_model
 
-    def callback(result, **kwargs):
-        progress(result.epoch + 1, result.max_epochs)
+    paths = []
+    for i, camera_uid in enumerate(camera_uids):
 
-    return finetune_model(
-        data_path,
-        out_dir,
-        data_filter=DwellDataFilter(window_dur=dwell_time),
-        camera_uids=[camera_uid],
-        callback=callback,
-    )
+        def callback(result, **kwargs):
+            progress(
+                i * result.max_epochs + result.epoch + 1,
+                len(camera_uids) * result.max_epochs,
+            )
+
+        paths.append(
+            finetune_model(
+                data_path,
+                out_dir,
+                data_filter=DwellDataFilter(window_dur=dwell_time),
+                camera_uids=[camera_uid],
+                callback=callback,
+            )
+        )
+    return paths
 
 
 def train_gestures(progress, camera_uid, recordings, gesture_dir, out_dir):

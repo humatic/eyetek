@@ -150,10 +150,12 @@ Changes apply right away, also while tracking runs.
 A calibration teaches Eyetek where you sit, relative to the camera and the
 screen. Without one, Eyetek uses a generic model, which is much less
 accurate. Calibrate once per camera and seat. Calibrate again when you move
-the camera, the screen, or where you sit.
+a camera, the screen, or where you sit. With several tracking cameras, one
+calibration does them all at once, each camera getting its own.
 
 1. Open **Tracking → New calibration**.
 2. Choose the options, or keep the defaults:
+    - **Cameras**: the tracking cameras, unless you leave some out.
     - **Dwell sensitivity**: how steadily your eyes must hold on each
       target. If targets won't complete, try a more lenient setting.
     - **Rounds**: each round shows a target in every corner. More rounds

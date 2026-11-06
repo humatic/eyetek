@@ -22,6 +22,12 @@ what's planned.
   **Tracking → Cameras** and **Gestures → Cameras** in the web app are
   lists of switches, one per connected camera. A tracking camera that
   isn't connected is skipped, as long as one is.
+- One calibration calibrates every tracking camera at once: the targets
+  are shown once, and a model is trained per camera, each on what that
+  camera saw, and made its camera's active calibration. The session
+  (`/api/v1/sessions/tracking-calibration`) takes `cameras` and reports
+  `calibrations`; the engine's finetune job takes the camera UIDs and
+  results in `{"calibrations": [...]}`.
 
 ### Changed
 

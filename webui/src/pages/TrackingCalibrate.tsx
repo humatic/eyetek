@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { calibrateTracking, type SessionController, type TrainingProgress } from "@/api/sessions"
-import { CameraSelect } from "@/components/CameraSelect"
+import { CameraChecklist } from "@/components/CameraSelect"
 import { SettingRow, TrainingCard } from "@/components/common"
 import { SubflowPage } from "@/components/SubflowPage"
 import { Button } from "@/components/ui/button"
@@ -28,10 +28,12 @@ export function TrackingCalibratePage() {
   const { meta } = useServer()
   const { settings } = useSettings()
   const { data: cameras } = useData(api.cameras, [])
-  const [cameraUid, setCameraUid] = useState<string>()
-  const camera =
-    cameras?.find((c) => c.camera_uid === cameraUid) ??
-    (settings && cameras ? trackingCameras(settings.tracking.cameras, cameras)[0] : undefined)
+  // The cameras to calibrate: the tracking cameras, unless chosen here
+  const [chosenUids, setChosenUids] = useState<string[]>()
+  const selected =
+    chosenUids?.filter((uid) => cameras?.some((c) => c.camera_uid === uid)) ??
+    (settings && cameras ? trackingCameras(settings.tracking.cameras, cameras).map((c) => c.camera_uid) : [])
+  const names = (cameras ?? []).filter((c) => selected.includes(c.camera_uid)).map((c) => c.name)
 
   const [preset, setPreset] = useState("default")
   const [rounds, setRounds] = useState(1)
@@ -49,9 +51,9 @@ export function TrackingCalibratePage() {
 
   // One session per start: camera, dwell routine, training
   useEffect(() => {
-    if (!session || !camera) return
+    if (!session || !selected.length) return
     const controller = calibrateTracking({
-      camera: camera.camera_uid,
+      cameras: selected,
       settings: { repeat: rounds, dwell_preset: preset, fullscreen },
       screen: getScreenGeometry(),
       onState: (state) => setCameraReady(state === "ready"),
@@ -118,11 +120,16 @@ export function TrackingCalibratePage() {
 
   if (phase === "training" || phase === "saved") {
     return (
-      <SubflowPage backTo="/tracking" backLabel="Tracking" title="New calibration" description={camera?.name}>
+      <SubflowPage backTo="/tracking" backLabel="Tracking" title="New calibration" description={names.join(", ")}>
         <TrainingCard
           progress={training}
           saved={phase === "saved"}
-          savedText="It's now the active calibration for this camera."
+          savedTitle={selected.length > 1 ? "Calibrations saved" : "Calibration saved"}
+          savedText={
+            selected.length > 1
+              ? "Each camera now uses its new calibration."
+              : "It's now the active calibration for this camera."
+          }
         />
       </SubflowPage>
     )
@@ -135,7 +142,7 @@ export function TrackingCalibratePage() {
       title="New calibration"
       description="Teaches Eyetek where you sit relative to the camera and screen."
       footer={
-        <Button size="lg" onClick={start} disabled={!camera}>
+        <Button size="lg" onClick={start} disabled={!selected.length}>
           <Play aria-hidden />
           Start
         </Button>
@@ -143,8 +150,18 @@ export function TrackingCalibratePage() {
     >
       <Card>
         <CardContent className="divide-y">
-          <SettingRow label="Camera" htmlFor="camera">
-            <CameraSelect id="camera" cameras={cameras} value={camera?.camera_uid} onChange={setCameraUid} />
+          <SettingRow
+            label="Cameras"
+            htmlFor="cameras"
+            description="Calibrated together, each getting its own calibration."
+          >
+            <CameraChecklist
+              id="cameras"
+              cameras={cameras}
+              selected={selected}
+              onChange={setChosenUids}
+              atLeastOne
+            />
           </SettingRow>
           <SettingRow
             label="Dwell sensitivity"

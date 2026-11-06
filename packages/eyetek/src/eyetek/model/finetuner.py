@@ -178,14 +178,30 @@ class DwellDataFilter(BaseDataFilter):
         return segments
 
     def _extract_fpos(self, run_data):
-        fpos_data = run_data.raw.data["positions"]
-        fpos_ts = fpos_data.get("pos_ts", None)
-        fpos_pos = fpos_data.get("mixed_pos", None)
-        if fpos_ts is None or fpos_pos is None:
-            raise ValueError("Filtered position data missing")
-        assert len(fpos_ts) == len(fpos_pos)
-        idx = np.argsort(fpos_ts)
-        return fpos_ts[idx], fpos_pos[idx]
+        """
+        The positions the dwell is found in, with their timestamps, in
+        order: the camera's own estimates (the eyes' average, as the
+        calibration pipeline mixes them), so that each camera's dwell is
+        judged by what it saw; for recordings without them, the filtered
+        positions fused from every camera.
+        """
+        raw = run_data.raw.data
+        camera = (raw.get("cameras") or {}).get(run_data.camera_uid) or {}
+        ts = camera.get("raw_ts")
+        eye_l = camera.get("raw_eye_l_screen")
+        eye_r = camera.get("raw_eye_r_screen")
+        if ts is not None and eye_l is not None and eye_r is not None:
+            pos = (np.asarray(eye_l) + np.asarray(eye_r)) / 2
+        else:
+            fpos_data = raw.get("positions") or {}
+            ts = fpos_data.get("pos_ts", None)
+            pos = fpos_data.get("mixed_pos", None)
+            if ts is None or pos is None:
+                raise ValueError("Position data missing")
+        ts = np.asarray(ts)
+        assert len(ts) == len(pos)
+        idx = np.argsort(ts, kind="stable")
+        return ts[idx], pos[idx]
 
     def _distance_to_median(self, X):
         assert X.ndim == 2 and X.shape[1] == 2
@@ -396,10 +412,17 @@ def finetune_model(
 
     # Save model
     if os.path.isdir(out_model_path):
-        # Auto-name the output model
+        # Auto-name the output model (a name not taken: several cameras'
+        # models may be made within the same second)
         loss_str = str(int(100 * loss)).zfill(4)
-        model_name = f"model_{int(time.time())}_{loss_str}.pt"
-        out_model_path = os.path.join(out_model_path, model_name)
+        seconds = int(time.time())
+        while True:
+            model_name = f"model_{seconds}_{loss_str}.pt"
+            path = os.path.join(out_model_path, model_name)
+            if not os.path.exists(path):
+                break
+            seconds += 1
+        out_model_path = path
     model.save(out_model_path, loss=loss)
 
     return out_model_path

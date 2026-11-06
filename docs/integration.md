@@ -692,8 +692,10 @@ The web app calibrates over two WebSocket sessions, which other apps can
 drive with screens of their own: `/api/v1/sessions/tracking-calibration`
 and `/api/v1/sessions/gesture-calibration`. The client draws the targets
 and streams their positions; the server records, trains, and activates the
-new model in the active profile. The `start` message can ask for the new
-model to be left inactive (`"activate": false`), and give it a `label`.
+new models in the active profile (a tracking calibration covers every
+tracking camera at once, with a model per camera). The `start` message can
+ask for the new models to be left inactive (`"activate": false`), and give
+them a `label`.
 `/meta` has what such screens need: each gesture's sweep `direction` and
 `instruction` (e.g. "Smile broadly"), and the sessions' default settings
 and the ranges they accept (`tracking_calibration`,

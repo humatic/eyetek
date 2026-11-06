@@ -120,20 +120,21 @@ function openSession<Saved>(
   }
 }
 
-// One tracking calibration: dwell on each target in turn, then training
+// One tracking calibration of the cameras (default: the tracking cameras):
+// dwell on each target in turn, then training a model per camera
 export function calibrateTracking(options: {
-  camera?: string | null
+  cameras?: string[]
   settings: { repeat: number; dwell_preset: string; fullscreen: boolean }
   screen: Record<string, unknown>
   onDwell?: (report: { value: number; target: number }) => void
-  onSaved?: (calibration: Schemas["ModelInfo"]) => void
+  onSaved?: (calibrations: Schemas["ModelInfo"][]) => void
 } & SessionCallbacks): SessionController & { reset(target: number): void } {
-  const { camera, settings, screen, ...callbacks } = options
+  const { cameras, settings, screen, ...callbacks } = options
   const session = openSession(
     "/sessions/tracking-calibration",
-    { camera: camera ?? undefined, settings, screen },
+    { cameras, settings, screen },
     callbacks,
-    "calibration",
+    "calibrations",
   )
   return { ...session, reset: (target: number) => session.send({ type: "reset", target }) }
 }

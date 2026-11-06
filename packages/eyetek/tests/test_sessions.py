@@ -15,18 +15,22 @@ from starlette.websockets import WebSocketDisconnect
 
 from eyetek import engine as engine_module
 from eyetek.api.app import create_app
+from eyetek.camera import file_camera
 from eyetek.config import PipelineConfig
 
 
 WS = "ws://localhost:8080"
 
 
-def fake_finetune(progress, data_path, out_dir, camera_uid, dwell_time):
-    progress(1, 2)
-    progress(2, 2)
-    path = os.path.join(out_dir, "model_1790000000_0123.pt")
-    open(path, "wb").close()
-    return path
+def fake_finetune(progress, data_path, out_dir, camera_uids, dwell_time):
+    # A model per camera, as the real training makes them
+    paths = []
+    for i, camera_uid in enumerate(camera_uids):
+        progress(i + 1, len(camera_uids))
+        path = os.path.join(out_dir, f"model_{1790000000 + i}_0123.pt")
+        open(path, "wb").close()
+        paths.append(path)
+    return paths
 
 
 def fake_train_gestures(progress, camera_uid, recordings, gesture_dir,
@@ -122,8 +126,8 @@ def test_tracking_calibration(setup, video_camera):
 
     training = [m for m in messages if m["type"] == "training"]
     assert training[0] == dict(type="training", step=0, total=None)
-    assert dict(type="training", step=2, total=2) in training
-    calibration = messages[-1]["calibration"]
+    assert dict(type="training", step=1, total=1) in training
+    [calibration] = messages[-1]["calibrations"]
     assert calibration["id"] == "model_1790000000_0123.pt"
     assert calibration["camera_uid"] == uid
 
@@ -148,7 +152,65 @@ def test_tracking_calibration(setup, video_camera):
     assert extra["screen"]["physicalDotsPerInch"] == 110
     assert extra["screen"]["physicalDotsPerInchSource"] == "card"
     assert extra["client"] == dict(profile="p1")
+    assert [c["camera_uid"] for c in extra["cameras"]] == [uid]
     assert os.path.isfile(os.path.join(calib_dir, record, "targets.npz"))
+
+
+@pytest.fixture
+def two_camera_setup(make_engine, video_camera, monkeypatch, tmp_path):
+    monkeypatch.setattr(engine_module, "finetune_tracking", fake_finetune)
+    second = file_camera(video_camera.path, name="Test video 2")
+    engine = make_engine([video_camera, second])
+    app = create_app(engine, webui_dir=str(tmp_path / "no-ui"))
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        yield engine, client, [video_camera, second]
+
+
+def test_calibration_covers_every_tracking_camera(two_camera_setup):
+    engine, client, cameras = two_camera_setup
+    uids = [c.camera_uid for c in cameras]
+    engine.settings.update(dict(tracking=dict(cameras=uids)))
+
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start"))  # the tracking cameras
+        receive_until(ws, "state")  # acquiring
+        receive_until(ws, "state")  # ready
+        assert engine.status().pipeline.tracking_cameras == uids
+        ws.send_json(dict(type="reset", target=0))
+        send_targets(ws, 10)
+        ws.send_json(dict(type="finish"))
+        messages = receive_until(ws, "saved")
+
+    # A calibration per camera, each now its camera's active one
+    calibrations = messages[-1]["calibrations"]
+    assert [c["camera_uid"] for c in calibrations] == uids
+    assert len({c["id"] for c in calibrations}) == 2
+    assert dict(type="training", step=2, total=2) in messages
+    expected = {uid: c["id"] for uid, c in zip(uids, calibrations)}
+    assert engine.settings.get().tracking.calibrations == expected
+    status = engine.start_pipeline()
+    assert status.pipeline.models == expected
+
+    # Both cameras were recorded
+    calib_dir = engine.registry.model_dir("tracking")
+    [record] = recordings(calib_dir)
+    with open(os.path.join(calib_dir, record, "record.json")) as f:
+        meta = json.load(f)
+    assert [c["camera_uid"] for c in meta["extra"]["cameras"]] == uids
+    assert [c["camera_uid"] for c in meta["cameras"]] == uids
+
+    # Or only the cameras asked for
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start", cameras=["Test video 2"]))
+        receive_until(ws, "state")
+        receive_until(ws, "state")
+        assert engine.status().pipeline.tracking_cameras == uids[1:]
+        ws.send_json(dict(type="reset", target=0))
+        send_targets(ws, 10)
+        ws.send_json(dict(type="finish"))
+        calibrations = receive_until(ws, "saved")[-1]["calibrations"]
+    assert [c["camera_uid"] for c in calibrations] == uids[1:]
 
 
 def test_calibration_can_leave_the_active_model_alone(setup, video_camera):
@@ -161,7 +223,7 @@ def test_calibration_can_leave_the_active_model_alone(setup, video_camera):
         ws.send_json(dict(type="reset", target=0))
         send_targets(ws, 10)
         ws.send_json(dict(type="finish"))
-        calibration = receive_until(ws, "saved")[-1]["calibration"]
+        [calibration] = receive_until(ws, "saved")[-1]["calibrations"]
     assert calibration["label"] == "Desk"
     assert engine.settings.get().tracking.calibrations == {}
 
@@ -387,6 +449,8 @@ def test_cancel_discards_everything(setup):
         (dict(type="start", settings=dict(dwell_preset="x")), "dwell_preset"),
         (dict(type="start", settings=dict(repeat=99)), "repeat"),
         (dict(type="start", camera="Nope"), "not connected"),
+        (dict(type="start", cameras=["Nope"]), "not connected"),
+        (dict(type="start", cameras="Nope"), '"cameras"'),
         (dict(type="start", activate="no"), '"activate"'),
         (dict(type="start", label=3), '"label"'),
     ],

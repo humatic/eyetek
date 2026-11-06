@@ -4,7 +4,7 @@ the targets (the web app, or another app's own screens):
 
 - tracking calibration: the user fixates a series of targets; dwell on each
   is measured from the base model's gaze, and the recording is fine-tuned
-  into a calibrated model for the camera
+  into a calibrated model per camera (every tracking camera at once)
 - gesture calibration: the user performs a gesture in time with a target
   sweeping out and back; the recording retrains the camera's gesture model,
   or is kept for training later (with other gestures recorded meanwhile)
@@ -186,24 +186,37 @@ class Session:
         except ValueError:
             raise InvalidInput(f"Camera not connected: {spec}")
 
-    async def run_pipeline(self, camera, config, extra_cameras=()):
+    def find_cameras(self, specs):
         """
-        Claim the engine, and run a pipeline with the camera (and the
-        extra cameras, streamed and landmarked but not tracked).
+        Cameras by spec (a list, without repeats); default the tracking
+        cameras from the settings, else the first camera.
         """
+        if specs is None:
+            specs = self.engine.effective_settings().tracking.cameras
+        if not specs:
+            return [self.find_camera(None)]
+        if not isinstance(specs, list):
+            raise InvalidInput('"cameras" must be a list of cameras')
+        cameras = []
+        for spec in specs:
+            camera = self.find_camera(spec)
+            if camera not in cameras:
+                cameras.append(camera)
+        return cameras
+
+    async def run_pipeline(self, cameras, config):
+        """Claim the engine, and run a pipeline tracking with the cameras."""
         engine = self.engine
         self.claim = await asyncio.to_thread(engine.claim, self.owner)
-        config = PipelineConfig(
-            extra_cameras=[c.camera_uid for c in extra_cameras], **config
-        )
+        config = PipelineConfig(**config)
         config.tracking = config.tracking.model_copy(
-            update=dict(cameras=[camera.camera_uid])
+            update=dict(cameras=[c.camera_uid for c in cameras])
         )
         await asyncio.to_thread(engine.apply, config, self.claim)
 
-    async def begin(self, camera, kind, extra, extra_cameras=()):
+    async def begin(self, cameras, kind, extra):
         """Run the calibration pipeline, and start recording."""
-        await self.run_pipeline(camera, CALIBRATION_PIPELINE, extra_cameras)
+        await self.run_pipeline(cameras, CALIBRATION_PIPELINE)
         self.recording = await asyncio.to_thread(
             self.engine.start_recording, kind, extra, None, self.claim
         )
@@ -316,16 +329,17 @@ def _tracking_settings(start):
 @router.websocket("/sessions/tracking-calibration")
 async def tracking_calibration(websocket: WebSocket):
     """
-    One tracking calibration:
+    One tracking calibration, of every tracking camera at once:
 
-    client: {type: "start", camera?, settings?, screen?, extra?, activate?,
+    client: {type: "start", cameras?, settings?, screen?, extra?, activate?,
              label?}
-      settings: {repeat, dwell_preset, fullscreen}; camera defaults to the
-      default camera; screen is what the client knows about its screen
-      and window, e.g. {screen: {width, height}} in its own pixels (see
+      cameras: those to calibrate (default: the settings' tracking
+      cameras, else the first camera); settings: {repeat, dwell_preset,
+      fullscreen}; screen is what the client knows about its screen and
+      window, e.g. {screen: {width, height}} in its own pixels (see
       describe_screen); extra is saved with the recording; activate (default
-      true) makes the calibration the camera's active one; label is saved
-      with it
+      true) makes each calibration its camera's active one; label is saved
+      with them
     server: {type: "state", state: "acquiring" | "ready"}
     client: {type: "reset", target}  a new target (index) appears: dwell
       starts over (ignoring gaze for a moment while the eyes move)
@@ -333,9 +347,9 @@ async def tracking_calibration(websocket: WebSocket):
     server: {type: "tracking", tracking}  whether a face is being tracked
     client: {type: "target", timestamp, origin, coord, vel}  every frame
     client: {type: "finish"}  all targets done
-    server: {type: "training", step, total}  ...
-    server: {type: "saved", calibration}  now the camera's active one
-      (unless activate is false)
+    server: {type: "training", step, total}  over every camera's model
+    server: {type: "saved", calibrations}  one per camera, in order, now
+      the cameras' active ones (unless activate is false)
     client: {type: "cancel"} (or disconnecting) discards everything
     server: {type: "error", detail}
     """
@@ -351,7 +365,10 @@ async def _tracking_protocol(session):
         raise InvalidInput('Expected a "start" message')
     settings, dwell_kwargs = _tracking_settings(start)
     options = _model_options(start)
-    camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
+    specs = start.get("cameras")
+    if specs is None and start.get("camera") is not None:
+        specs = [start["camera"]]
+    cameras = await asyncio.to_thread(session.find_cameras, specs)
 
     await session.send(type="state", state="acquiring")
     screen = describe_screen(
@@ -360,11 +377,11 @@ async def _tracking_protocol(session):
     extra = dict(
         screen=screen,
         settings=dict(settings, **dwell_kwargs),
-        camera=camera._asdict(),
+        cameras=[camera._asdict() for camera in cameras],
         client=start.get("extra"),
         source="eyetek-api",
     )
-    await session.begin(camera, "calib", extra)
+    await session.begin(cameras, "calib", extra)
     session.start_receiving()
 
     # -- Dwell routine -------------------------------------------------------
@@ -428,15 +445,18 @@ async def _tracking_protocol(session):
     job = await asyncio.to_thread(
         session.engine.finetune,
         recording.path,
-        camera.camera_uid,
+        [camera.camera_uid for camera in cameras],
         dwell_kwargs["dwell_time"],
         extra["settings"],
         **options,
     )
-    calibration = await session.wait_for_job(job)
+    calibrations = (await session.wait_for_job(job))["calibrations"]
     session.saved = True
-    logger.info("Saved tracking calibration %s", calibration["id"])
-    await session.send(type="saved", calibration=calibration)
+    logger.info(
+        "Saved tracking calibrations %s",
+        ", ".join(c["id"] for c in calibrations),
+    )
+    await session.send(type="saved", calibrations=calibrations)
 
 
 def _target(msg):
@@ -476,13 +496,8 @@ def _recording_cameras(session, start):
     else:
         if not isinstance(specs, list) or not specs:
             raise InvalidInput('"cameras" must be a list of cameras')
-        cameras = []
-        for spec in specs:
-            try:
-                cameras.append(find_camera(spec, cameras=connected))
-            except ValueError:
-                raise InvalidInput(f"Camera not connected: {spec}")
-    # The tracking cameras lead (the first's positions are recorded too)
+        cameras = session.find_cameras(specs)
+    # The tracking cameras lead
     leading = session.engine.effective_settings().tracking.cameras
     cameras.sort(
         key=lambda camera: next(
@@ -544,7 +559,7 @@ async def _recording_protocol(session):
         client=start.get("extra"),
         source="eyetek-api",
     )
-    await session.begin(cameras[0], "record", extra, cameras[1:])
+    await session.begin(cameras, "record", extra)
     session.start_receiving()
 
     last_seen = 0
@@ -694,7 +709,7 @@ async def _gesture_protocol(session):
         client=start.get("extra"),
         source="eyetek-api",
     )
-    await session.begin(camera, "gesture", extra)
+    await session.begin([camera], "gesture", extra)
     session.start_receiving()
 
     last_seen = 0
@@ -803,7 +818,7 @@ async def _fov_protocol(session):
     camera = await asyncio.to_thread(session.find_camera, start.get("camera"))
 
     await session.send(type="state", state="acquiring")
-    await session.run_pipeline(camera, FOV_PIPELINE)
+    await session.run_pipeline([camera], FOV_PIPELINE)
     session.start_receiving()
 
     measurement = FovMeasurement()
