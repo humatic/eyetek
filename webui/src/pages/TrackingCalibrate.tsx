@@ -4,7 +4,7 @@ import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
-import { calibrateTracking, type SessionController, type TrainingProgress } from "@/api/sessions"
+import { calibrateTracking, type CameraTurn, type SessionController, type TrainingProgress } from "@/api/sessions"
 import { CameraChecklist } from "@/components/CameraSelect"
 import { SettingRow, TrainingCard } from "@/components/common"
 import { SubflowPage } from "@/components/SubflowPage"
@@ -43,6 +43,8 @@ export function TrackingCalibratePage() {
   const [cameraReady, setCameraReady] = useState(false)
   const [tracking, setTracking] = useState(true)
   const [training, setTraining] = useState<TrainingProgress | null>(null)
+  // The camera whose targets are shown, with several calibrated in turn
+  const [turn, setTurn] = useState<CameraTurn | null>(null)
 
   const dwellRef = useRef<DwellReport | null>(null)
   const controllerRef = useRef<(SessionController & { reset(target: number): void }) | null>(null)
@@ -56,6 +58,12 @@ export function TrackingCalibratePage() {
       cameras: selected,
       settings: { repeat: rounds, dwell_preset: preset, fullscreen },
       screen: getScreenGeometry(),
+      onCamera: (next) => {
+        setCameraReady(false)
+        setTracking(true)
+        dwellRef.current = null
+        setTurn(next)
+      },
       onState: (state) => setCameraReady(state === "ready"),
       onDwell: (report) => (dwellRef.current = report),
       onTracking: setTracking,
@@ -85,6 +93,7 @@ export function TrackingCalibratePage() {
     setCameraReady(false)
     setTracking(true)
     setTraining(null)
+    setTurn(null)
     dwellRef.current = null
     setPhase("dwell")
     setSession((s) => s + 1)
@@ -99,19 +108,29 @@ export function TrackingCalibratePage() {
   }
 
   if (phase === "dwell") {
+    // With several cameras, the targets once per camera: a fresh stage for
+    // each camera's turn, which starts when the server says so
+    const index = turn?.index ?? 0
+    const several = turn !== null && turn.total > 1
+    const heading = several
+      ? `Camera ${index + 1} of ${turn.total}: ${turn.camera.name}.` + (index > 0 ? " Stay seated as you are." : "")
+      : undefined
     return (
       <DwellStage
+        key={index}
+        heading={heading}
         targets={targets}
         cameraReady={cameraReady}
         tracking={tracking}
-        wantFullscreen={fullscreen}
+        wantFullscreen={fullscreen && index === 0}
         dwellRef={dwellRef}
-        onTargetShown={(index) => controllerRef.current?.reset(index)}
+        onTargetShown={(target) => controllerRef.current?.reset(target)}
         onFrame={({ coord, origin }) => pushRef.current?.(coord, origin)}
         onDone={() => {
+          controllerRef.current?.finish()
+          if (turn && index + 1 < turn.total) return // the next camera's turn
           exitFullscreen()
           setPhase("training")
-          controllerRef.current?.finish()
         }}
         onCancel={cancel}
       />
@@ -153,7 +172,7 @@ export function TrackingCalibratePage() {
           <SettingRow
             label="Cameras"
             htmlFor="cameras"
-            description="Calibrated together, each getting its own calibration."
+            description="With several, each is calibrated in turn, and gets its own calibration."
           >
             <CameraChecklist
               id="cameras"
@@ -217,8 +236,10 @@ export function TrackingCalibratePage() {
           <p className="font-medium">How it works</p>
           <p className="text-muted-foreground">
             Sit as you normally would. A circle appears in each corner of the screen: look at the cross in its
-            center until the circle shrinks away. Training takes a few seconds afterwards, and the new calibration
-            is used right away.
+            center until the circle shrinks away.
+            {selected.length > 1 &&
+              ` With ${selected.length} cameras, the circles appear once for each camera in turn: stay seated as you are between them.`}{" "}
+            Training takes a few seconds afterwards, and the new calibration is used right away.
           </p>
         </CardContent>
       </Card>

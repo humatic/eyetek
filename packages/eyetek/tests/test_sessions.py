@@ -22,11 +22,11 @@ from eyetek.config import PipelineConfig
 WS = "ws://localhost:8080"
 
 
-def fake_finetune(progress, data_path, out_dir, camera_uids, dwell_time):
-    # A model per camera, as the real training makes them
+def fake_finetune(progress, recordings, out_dir, dwell_time):
+    # A model per camera, each from its own recording, as the real training
     paths = []
-    for i, camera_uid in enumerate(camera_uids):
-        progress(i + 1, len(camera_uids))
+    for i, camera_uid in enumerate(recordings):
+        progress(i + 1, len(recordings))
         path = os.path.join(out_dir, f"model_{1790000000 + i}_0123.pt")
         open(path, "wb").close()
         paths.append(path)
@@ -112,6 +112,10 @@ def test_tracking_calibration(setup, video_camera):
                 extra=dict(profile="p1"),
             )
         )
+        turn = ws.receive_json()
+        assert turn["type"] == "camera"
+        assert (turn["index"], turn["total"]) == (0, 1)
+        assert turn["camera"]["camera_uid"] == uid
         assert ws.receive_json() == dict(type="state", state="acquiring")
         receive_until(ws, "state")  # ready
         status = engine.status()
@@ -152,7 +156,7 @@ def test_tracking_calibration(setup, video_camera):
     assert extra["screen"]["physicalDotsPerInch"] == 110
     assert extra["screen"]["physicalDotsPerInchSource"] == "card"
     assert extra["client"] == dict(profile="p1")
-    assert [c["camera_uid"] for c in extra["cameras"]] == [uid]
+    assert extra["camera"]["camera_uid"] == uid
     assert os.path.isfile(os.path.join(calib_dir, record, "targets.npz"))
 
 
@@ -166,7 +170,22 @@ def two_camera_setup(make_engine, video_camera, monkeypatch, tmp_path):
         yield engine, client, [video_camera, second]
 
 
-def test_calibration_covers_every_tracking_camera(two_camera_setup):
+def calibrate_turn(ws, engine, uid):
+    """One camera's turn: its targets, then finish."""
+    turn = receive_until(ws, "camera")[-1]
+    assert turn["camera"]["camera_uid"] == uid
+    receive_until(ws, "state")  # acquiring
+    receive_until(ws, "state")  # ready
+    # The camera is alone in the pipeline, and being recorded
+    assert engine.status().pipeline.tracking_cameras == [uid]
+    assert engine.status().recording.ready
+    ws.send_json(dict(type="reset", target=0))
+    send_targets(ws, 10)
+    ws.send_json(dict(type="finish"))
+    return turn
+
+
+def test_several_cameras_are_calibrated_in_turn(two_camera_setup):
     engine, client, cameras = two_camera_setup
     uids = [c.camera_uid for c in cameras]
     engine.settings.update(dict(tracking=dict(cameras=uids)))
@@ -174,43 +193,57 @@ def test_calibration_covers_every_tracking_camera(two_camera_setup):
     url = WS + "/api/v1/sessions/tracking-calibration"
     with client.websocket_connect(url) as ws:
         ws.send_json(dict(type="start"))  # the tracking cameras
-        receive_until(ws, "state")  # acquiring
-        receive_until(ws, "state")  # ready
-        assert engine.status().pipeline.tracking_cameras == uids
-        ws.send_json(dict(type="reset", target=0))
-        send_targets(ws, 10)
-        ws.send_json(dict(type="finish"))
+        turns = [calibrate_turn(ws, engine, uid) for uid in uids]
         messages = receive_until(ws, "saved")
+    assert [(t["index"], t["total"]) for t in turns] == [(0, 2), (1, 2)]
 
-    # A calibration per camera, each now its camera's active one
+    # A calibration per camera, each from its own recording, each now its
+    # camera's active one
     calibrations = messages[-1]["calibrations"]
     assert [c["camera_uid"] for c in calibrations] == uids
     assert len({c["id"] for c in calibrations}) == 2
     assert dict(type="training", step=2, total=2) in messages
+    calib_dir = engine.registry.model_dir("tracking")
+    records = sorted(recordings(calib_dir))
+    assert len(records) == 2
+    for record, uid in zip(records, uids):
+        with open(os.path.join(calib_dir, record, "record.json")) as f:
+            meta = json.load(f)
+        assert [c["camera_uid"] for c in meta["cameras"]] == [uid]
+        assert meta["extra"]["camera"]["camera_uid"] == uid
+    assert [c["meta"]["recording"] for c in calibrations] == records
     expected = {uid: c["id"] for uid, c in zip(uids, calibrations)}
     assert engine.settings.get().tracking.calibrations == expected
     status = engine.start_pipeline()
     assert status.pipeline.models == expected
-
-    # Both cameras were recorded
-    calib_dir = engine.registry.model_dir("tracking")
-    [record] = recordings(calib_dir)
-    with open(os.path.join(calib_dir, record, "record.json")) as f:
-        meta = json.load(f)
-    assert [c["camera_uid"] for c in meta["extra"]["cameras"]] == uids
-    assert [c["camera_uid"] for c in meta["cameras"]] == uids
+    assert status.session is None
 
     # Or only the cameras asked for
     with client.websocket_connect(url) as ws:
         ws.send_json(dict(type="start", cameras=["Test video 2"]))
-        receive_until(ws, "state")
-        receive_until(ws, "state")
-        assert engine.status().pipeline.tracking_cameras == uids[1:]
-        ws.send_json(dict(type="reset", target=0))
-        send_targets(ws, 10)
-        ws.send_json(dict(type="finish"))
+        calibrate_turn(ws, engine, uids[1])
         calibrations = receive_until(ws, "saved")[-1]["calibrations"]
     assert [c["camera_uid"] for c in calibrations] == uids[1:]
+
+
+def test_cancelling_a_later_turn_discards_every_recording(two_camera_setup):
+    engine, client, cameras = two_camera_setup
+    uids = [c.camera_uid for c in cameras]
+    url = WS + "/api/v1/sessions/tracking-calibration"
+    with client.websocket_connect(url) as ws:
+        ws.send_json(dict(type="start", cameras=uids))
+        calibrate_turn(ws, engine, uids[0])
+        receive_until(ws, "camera")  # the second camera's turn
+        receive_until(ws, "state")  # acquiring
+        ws.send_json(dict(type="cancel"))
+    # Even though the client left in the middle of the switch to the
+    # second camera
+    deadline = time.monotonic() + 30
+    while engine.status().session is not None:
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    assert recordings(engine.registry.model_dir("tracking")) == []
+    assert engine.settings.get().tracking.calibrations == {}
 
 
 def test_calibration_can_leave_the_active_model_alone(setup, video_camera):
@@ -490,8 +523,7 @@ def test_busy_engine_is_reported(setup):
         url = WS + "/api/v1/sessions/tracking-calibration"
         with client.websocket_connect(url) as ws:
             ws.send_json(dict(type="start"))
-            receive_until_error = [ws.receive_json() for _ in range(2)]
-        error = receive_until_error[-1]
+            error = ws.receive_json()  # before any camera's turn
         assert error["type"] == "error" and "busy" in error["detail"]
     finally:
         engine.release(claim)

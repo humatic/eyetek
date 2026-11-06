@@ -47,6 +47,7 @@ interface Props {
   onDone: () => void
   onCancel: (reason: "cancelled" | "hidden") => void
   radius?: number
+  heading?: string // above the instructions, e.g. which camera's turn it is
 }
 
 export function DwellStage({
@@ -60,6 +61,7 @@ export function DwellStage({
   onDone,
   onCancel,
   radius = 72,
+  heading,
 }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
@@ -189,6 +191,7 @@ export function DwellStage({
       {phase === "intro" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
           <div className="pointer-events-auto flex max-w-xl flex-col items-center gap-6 text-center">
+            {heading && <p className="text-lg font-medium text-primary">{heading}</p>}
             <p className="text-3xl font-semibold leading-tight">
               Look at the center of each circle until it pops.
             </p>

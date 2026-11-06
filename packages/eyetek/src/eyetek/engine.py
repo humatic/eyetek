@@ -762,19 +762,18 @@ class Engine(MultiprocMixin):
             return
         self._refresh_pipeline()
 
-    def finetune(self, recording_path, camera_uids, dwell_time,
-                 settings=None, activate=True, label=None):  # fmt: skip
+    def finetune(self, recordings, dwell_time, settings=None,
+                 activate=True, label=None):  # fmt: skip
         """
-        Start a job that fine-tunes the base model on a dwell calibration
-        recording, once per camera (a UID, or a list of them). On success
-        each calibration is registered (with `label`, and made its camera's
-        active one if `activate`, in the profile that was active when the
-        job started); the job's result is {"calibrations": [their infos]},
-        in the cameras' order.
+        Start a job that fine-tunes the base model on dwell calibration
+        recordings, {camera UID: recording path}: each camera on its own.
+        On success each calibration is registered (with `label`, and made
+        its camera's active one if `activate`, in the profile that was
+        active when the job started); the job's result is {"calibrations":
+        [their infos]}, in the recordings' order.
         """
-        if isinstance(camera_uids, str):
-            camera_uids = [camera_uids]
-        camera_uids = list(camera_uids)
+        recordings = dict(recordings)
+        camera_uids = list(recordings)
         out_dir = self.registry.model_dir("tracking")
         profile_id = self.settings.active_profile_id
 
@@ -787,7 +786,7 @@ class Engine(MultiprocMixin):
                     camera_uid=camera_uid,
                     label=label,
                     settings=settings,
-                    recording=os.path.basename(recording_path),
+                    recording=os.path.basename(recordings[camera_uid]),
                 )
                 if activate:
                     self._activate_model(
@@ -800,14 +799,13 @@ class Engine(MultiprocMixin):
             "finetune",
             finetune_tracking,
             dict(
-                data_path=recording_path,
+                recordings=recordings,
                 out_dir=out_dir,
-                camera_uids=camera_uids,
                 dwell_time=dwell_time,
             ),
             params=dict(
                 camera_uids=camera_uids,
-                recording=recording_path,
+                recordings=recordings,
                 profile=profile_id,
             ),
             on_done=on_done,

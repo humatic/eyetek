@@ -22,18 +22,15 @@ what's planned.
   **Tracking → Cameras** and **Gestures → Cameras** in the web app are
   lists of switches, one per connected camera. A tracking camera that
   isn't connected is skipped, as long as one is.
-- One calibration calibrates every tracking camera at once: the targets
-  are shown once, and a model is trained per camera, each on what that
-  camera saw, and made its camera's active calibration. Dwell is measured
-  on each camera's own estimate, and the lowest is reported, so a target
-  completes once every camera sees the gaze hold still (a camera that
-  doesn't see the face isn't dwelling, and the "looking for your face" hint
-  shows): before calibration, the cameras' estimates sit apart, and their
-  fused position never holds still. Training then finds each target's
-  dwell in each camera's own estimate. The session
-  (`/api/v1/sessions/tracking-calibration`) takes `cameras` and reports
-  `calibrations`; the engine's finetune job takes the camera UIDs and
-  results in `{"calibrations": [...]}`.
+- One calibration calibrates every tracking camera, one after another:
+  the targets appear once for each camera, which runs alone with a
+  recording of its own, exactly as when it's calibrated by itself. Then a
+  model is trained for each camera from its own recording, and made its
+  active calibration. The session (`/api/v1/sessions/tracking-calibration`)
+  takes `cameras`, announces each camera's turn (`camera`), takes a
+  `finish` after each camera's targets, and reports `calibrations`; the
+  engine's finetune job takes each camera's recording and results in
+  `{"calibrations": [...]}`.
 
 ### Changed
 

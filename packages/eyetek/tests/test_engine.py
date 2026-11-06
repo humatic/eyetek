@@ -380,11 +380,11 @@ def test_public_engine_keeps_the_bus_and_video_on_loopback(
 # Stand-ins for the training targets (run in the job's subprocess)
 
 
-def fake_finetune(progress, data_path, out_dir, camera_uids, dwell_time):
-    # A model per camera, as the real training makes them
+def fake_finetune(progress, recordings, out_dir, dwell_time):
+    # A model per camera, each from its own recording, as the real training
     paths = []
-    for i, camera_uid in enumerate(camera_uids):
-        progress(i + 1, len(camera_uids))
+    for i, camera_uid in enumerate(recordings):
+        progress(i + 1, len(recordings))
         path = os.path.join(out_dir, f"model_{1790000000 + i}_0123.pt")
         open(path, "wb").close()
         paths.append(path)
@@ -409,7 +409,7 @@ def test_finetune_registers_and_activates(
     engine = make_engine([video_camera])
     uid = video_camera.camera_uid
     job = engine.finetune(
-        str(tmp_path / "record_1"), [uid], 2.5, settings=dict(repeat=1)
+        {uid: str(tmp_path / "record_1")}, 2.5, settings=dict(repeat=1)
     )
     job = engine.jobs.wait(job.id, timeout=60)
     assert job.state == "succeeded", job.error
@@ -424,12 +424,20 @@ def test_finetune_registers_and_activates(
     status = engine.apply(PipelineConfig())
     assert status.pipeline.models == {uid: result["id"]}
 
-    # Several cameras at once: a model each, all activated
-    job = engine.finetune(str(tmp_path / "record_2"), [uid, "other"], 2.5)
+    # Several cameras: a model each, from its own recording, all activated
+    recordings = {
+        uid: str(tmp_path / "record_2"),
+        "other": str(tmp_path / "record_3"),
+    }
+    job = engine.finetune(recordings, 2.5)
     job = engine.jobs.wait(job.id, timeout=60)
     assert job.state == "succeeded", job.error
     results = job.result["calibrations"]
     assert [r["camera_uid"] for r in results] == [uid, "other"]
+    assert [r["meta"]["recording"] for r in results] == [
+        "record_2",
+        "record_3",
+    ]
     assert job.params["camera_uids"] == [uid, "other"]
     calibrations = engine.settings.get().tracking.calibrations
     assert calibrations == {uid: results[0]["id"], "other": results[1]["id"]}
@@ -443,7 +451,7 @@ def test_training_can_leave_the_active_model_alone(
     engine = make_engine([video_camera])
     uid = video_camera.camera_uid
     job = engine.finetune(
-        str(tmp_path / "record_1"), uid, 2.5, activate=False, label="Desk"
+        {uid: str(tmp_path / "record_1")}, 2.5, activate=False, label="Desk"
     )
     job = engine.jobs.wait(job.id, timeout=60)
     assert job.state == "succeeded", job.error
@@ -457,9 +465,9 @@ def test_training_can_leave_the_active_model_alone(
     assert settings.gestures.models == {}
 
 
-def slow_finetune(progress, data_path, out_dir, camera_uids, dwell_time):
+def slow_finetune(progress, recordings, out_dir, dwell_time):
     time.sleep(3)
-    return fake_finetune(progress, data_path, out_dir, camera_uids, dwell_time)
+    return fake_finetune(progress, recordings, out_dir, dwell_time)
 
 
 def test_training_activates_in_its_own_profile(
@@ -470,7 +478,7 @@ def test_training_activates_in_its_own_profile(
     uid = video_camera.camera_uid
     engine.create_profile("Alex")
     engine.activate_profile("alex")
-    job = engine.finetune(str(tmp_path / "record_1"), uid, 2.5)
+    job = engine.finetune({uid: str(tmp_path / "record_1")}, 2.5)
     assert job.params["profile"] == "alex"
     engine.activate_profile("default")  # while it trains
     job = engine.jobs.wait(job.id, timeout=60)

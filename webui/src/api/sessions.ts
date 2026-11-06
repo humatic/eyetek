@@ -34,6 +34,13 @@ export interface TrainingProgress {
   total: number | null
 }
 
+// Whose turn it is, when a calibration calibrates several cameras in turn
+export interface CameraTurn {
+  index: number
+  total: number
+  camera: Schemas["CameraModel"]
+}
+
 interface SessionCallbacks {
   onState?: (state: "acquiring" | "ready") => void
   onTracking?: (tracking: boolean) => void
@@ -54,6 +61,7 @@ function openSession<Saved>(
     onDwell?: (report: { value: number; target: number }) => void
     onSaved?: (saved: Saved) => void
     onRecorded?: (recording: Schemas["GestureRecording"]) => void
+    onCamera?: (turn: CameraTurn) => void
     onProgress?: (progress: FovProgress) => void
     onResult?: (result: FovResult) => void
   },
@@ -88,6 +96,9 @@ function openSession<Saved>(
       case "training":
         callbacks.onTraining?.({ step: data.step, total: data.total })
         break
+      case "camera":
+        callbacks.onCamera?.(data)
+        break
       case "saved":
         end(() => callbacks.onSaved?.(data[savedKey]))
         break
@@ -120,12 +131,14 @@ function openSession<Saved>(
   }
 }
 
-// One tracking calibration of the cameras (default: the tracking cameras):
-// dwell on each target in turn, then training a model per camera
+// One tracking calibration of the cameras (default: the tracking cameras),
+// each in turn (onCamera): dwell on each target, finish, and the next
+// camera's turn; after the last, training a model per camera
 export function calibrateTracking(options: {
   cameras?: string[]
   settings: { repeat: number; dwell_preset: string; fullscreen: boolean }
   screen: Record<string, unknown>
+  onCamera?: (turn: CameraTurn) => void
   onDwell?: (report: { value: number; target: number }) => void
   onSaved?: (calibrations: Schemas["ModelInfo"][]) => void
 } & SessionCallbacks): SessionController & { reset(target: number): void } {

@@ -151,7 +151,7 @@ A calibration teaches Eyetek where you sit, relative to the camera and the
 screen. Without one, Eyetek uses a generic model, which is much less
 accurate. Calibrate once per camera and seat. Calibrate again when you move
 a camera, the screen, or where you sit. With several tracking cameras, one
-calibration does them all at once, each camera getting its own.
+calibration does them all, one camera after another, each getting its own.
 
 1. Open **Tracking → New calibration**.
 2. Choose the options, or keep the defaults:
@@ -163,7 +163,9 @@ calibration does them all at once, each camera getting its own.
     - **Fullscreen**: use the whole screen (recommended).
 3. Select **Start**, and sit as you normally would. Once the camera is
    ready, a circle appears in each corner of the screen in turn. Look at
-   the cross in its center until the circle shrinks away.
+   the cross in its center until the circle shrinks away. With several
+   cameras, the circles then appear again for the next camera, whose name
+   shows before they start: stay seated as you are.
 4. Eyetek trains the calibration, which takes a few seconds. It's used
    right away.
 

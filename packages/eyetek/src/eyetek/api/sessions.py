@@ -4,7 +4,9 @@ the targets (the web app, or another app's own screens):
 
 - tracking calibration: the user fixates a series of targets; dwell on each
   is measured from the base model's gaze, and the recording is fine-tuned
-  into a calibrated model per camera (every tracking camera at once)
+  into a calibrated model for the camera; with several cameras, each is
+  calibrated in turn (alone, with a recording of its own), and trained on
+  its own recording
 - gesture calibration: the user performs a gesture in time with a target
   sweeping out and back; the recording retrains the camera's gesture model,
   or is kept for training later (with other gestures recorded meanwhile)
@@ -34,18 +36,17 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from ..addresses import get_event_pub_addr, get_event_sink_addr
 from ..camera import find_camera
 from ..config import GestureConfig, PipelineConfig, TrackingConfig
-from ..dwell import CameraDwell
+from ..dwell import DwellAccumulator
 from ..engine import EngineError
 from ..event_proxy import (
     CAMERA_FRAME_EVENT,
     POSITION_EVENT,
-    RAW_POSITION_EVENT,
     pack_event,
     unpack_event_message,
 )
 from ..fov import FovMeasurement
 from ..gestures import CALIBRATION_DIRECTIONS, COMBINED_GESTURES, Gesture
-from ..inference import CALIBRATION_WEIGHTS, calibration_position_filter
+from ..inference import CALIBRATION_WEIGHTS
 from ..messages import TargetEvent
 from ..screen import describe_screen
 from .schemas import (
@@ -144,7 +145,7 @@ class Session:
         self.engine = engine
         self.owner = owner
         self.claim = None
-        self.recording = None
+        self.recordings = []  # this session's, newest last
         self.job = None
         self.saved = False
         self.incoming = asyncio.Queue()
@@ -209,22 +210,36 @@ class Session:
                 cameras.append(camera)
         return cameras
 
+    async def claim_engine(self):
+        """Claim the engine, unless already; EngineBusy if another has."""
+        if self.claim is None:
+            self.claim = await asyncio.to_thread(self.engine.claim, self.owner)
+
     async def run_pipeline(self, cameras, config):
-        """Claim the engine, and run a pipeline tracking with the cameras."""
+        """
+        Claim the engine (unless already), and run a pipeline tracking with
+        the cameras.
+        """
         engine = self.engine
-        self.claim = await asyncio.to_thread(engine.claim, self.owner)
+        await self.claim_engine()
         config = PipelineConfig(**config)
         config.tracking = config.tracking.model_copy(
             update=dict(cameras=[c.camera_uid for c in cameras])
         )
         await asyncio.to_thread(engine.apply, config, self.claim)
 
+    @property
+    def recording(self):
+        """The newest recording, if any."""
+        return self.recordings[-1] if self.recordings else None
+
     async def begin(self, cameras, kind, extra):
         """Run the calibration pipeline, and start recording."""
         await self.run_pipeline(cameras, CALIBRATION_PIPELINE)
-        self.recording = await asyncio.to_thread(
+        recording = await asyncio.to_thread(
             self.engine.start_recording, kind, extra, None, self.claim
         )
+        self.recordings.append(recording)
 
     def state(self):
         """acquiring, ready, or error (with the engine's message)."""
@@ -237,9 +252,13 @@ class Session:
             return "ready", None
         return "acquiring", None
 
+    async def stop_recording(self):
+        """Stop recording, keeping the engine; returns the recording."""
+        return await asyncio.to_thread(self.engine.stop_recording, self.claim)
+
     async def finish_recording(self):
         """Stop recording and give the engine back; returns the recording."""
-        info = await asyncio.to_thread(self.engine.stop_recording, self.claim)
+        info = await self.stop_recording()
         await self.release()
         return info
 
@@ -274,15 +293,17 @@ class Session:
         if self.claim is not None:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(engine.stop_recording, self.claim)
-            await self.release()
         if self.job is not None:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(engine.jobs.cancel, self.job.id)
-        if self.recording is not None and not self.saved:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(
-                    engine.discard_recording, self.recording
-                )
+        if not self.saved:
+            for recording in self.recordings:
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(
+                        engine.discard_recording, recording
+                    )
+        # Last: once the engine is free, the session is all cleaned up
+        await self.release()
         with contextlib.suppress(Exception):
             await self.websocket.close()
 
@@ -300,7 +321,10 @@ async def _run_session(websocket, session, protocol):
         logger.exception("%s failed", session.owner.capitalize())
         await session.send(type="error", detail=str(e) or type(e).__name__)
     finally:
-        await session.cleanup()
+        # Even if this task is cancelled (e.g. the server stops it as the
+        # client goes away mid-switch), the engine is given back, and the
+        # recordings discarded
+        await asyncio.shield(asyncio.ensure_future(session.cleanup()))
 
 
 # --- Tracking calibration --------------------------------------------------
@@ -334,26 +358,28 @@ def _tracking_settings(start):
 @router.websocket("/sessions/tracking-calibration")
 async def tracking_calibration(websocket: WebSocket):
     """
-    One tracking calibration, of every tracking camera at once:
+    One tracking calibration of one or more cameras. With several, each is
+    calibrated in turn, alone in the pipeline and with a recording of its
+    own: the client shows the targets once per camera.
 
     client: {type: "start", cameras?, settings?, screen?, extra?, activate?,
              label?}
-      cameras: those to calibrate (default: the settings' tracking
-      cameras, else the first camera); settings: {repeat, dwell_preset,
-      fullscreen}; screen is what the client knows about its screen and
-      window, e.g. {screen: {width, height}} in its own pixels (see
-      describe_screen); extra is saved with the recording; activate (default
-      true) makes each calibration its camera's active one; label is saved
-      with them
-    server: {type: "state", state: "acquiring" | "ready"}
-    client: {type: "reset", target}  a new target (index) appears: dwell
-      starts over (ignoring gaze for a moment while the eyes move)
-    server: {type: "dwell", value, target}  per gaze sample, 0..1: each
-      camera's dwell is measured on its own estimate, and the lowest is
-      reported (every camera must dwell)
-    server: {type: "tracking", tracking}  whether every camera sees a face
-    client: {type: "target", timestamp, origin, coord, vel}  every frame
-    client: {type: "finish"}  all targets done
+      cameras: those to calibrate, in order (default: the settings'
+      tracking cameras, else the first camera); settings: {repeat,
+      dwell_preset, fullscreen}; screen is what the client knows about its
+      screen and window, e.g. {screen: {width, height}} in its own pixels
+      (see describe_screen); extra is saved with the recordings; activate
+      (default true) makes each calibration its camera's active one; label
+      is saved with them
+    For each camera:
+      server: {type: "camera", index, total, camera}  this camera's turn
+      server: {type: "state", state: "acquiring" | "ready"}
+      client: {type: "reset", target}  a new target (index) appears: dwell
+        starts over (ignoring gaze for a moment while the eyes move)
+      server: {type: "dwell", value, target}  per gaze sample, 0..1
+      server: {type: "tracking", tracking}  whether a face is being tracked
+      client: {type: "target", timestamp, origin, coord, vel}  every frame
+      client: {type: "finish"}  this camera's targets are done
     server: {type: "training", step, total}  over every camera's model
     server: {type: "saved", calibrations}  one per camera, in order, now
       the cameras' active ones (unless activate is false)
@@ -376,98 +402,47 @@ async def _tracking_protocol(session):
     if specs is None and start.get("camera") is not None:
         specs = [start["camera"]]
     cameras = await asyncio.to_thread(session.find_cameras, specs)
-
-    await session.send(type="state", state="acquiring")
     screen = describe_screen(
         start.get("screen"), session.engine.settings.get().screen
     )
-    extra = dict(
-        screen=screen,
-        settings=dict(settings, **dwell_kwargs),
-        cameras=[camera._asdict() for camera in cameras],
-        client=start.get("extra"),
-        source="eyetek-api",
-    )
-    await session.begin(cameras, "calib", extra)
-    session.start_receiving()
+    settings = dict(settings, **dwell_kwargs)
+    await session.claim_engine()  # a busy engine fails before any turn
 
-    # -- Dwell routine -------------------------------------------------------
-    uids = [camera.camera_uid for camera in cameras]
-    dwell = CameraDwell(
-        calibration_position_filter,
-        cameras=uids,
-        stale_after=TRACKING_TIMEOUT,
-        **dwell_kwargs,
-    )
-    target = -1  # no target shown yet: no dwell
-    ignore_until = 0
-    last_gaze = {}  # camera UID -> when its last position arrived
-    tracking = None
-    state = "acquiring"
-
-    with (
-        bus_socket(zmq.SUB, get_event_pub_addr()) as gaze,
-        bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
-    ):
-        gaze.setsockopt(zmq.SUBSCRIBE, RAW_POSITION_EVENT)
-        while True:
-            new_state, error = session.state()
-            if new_state == "error":
-                raise EngineError(error)
-            if new_state != state:
-                state = new_state
-                await session.send(type="state", state=state)
-
-            # Each camera's gaze from the base model (RawPosition, cm)
-            value = None
-            while await gaze.poll(0):
-                msg_type, msg = (await gaze.recv_multipart())[:2]
-                raw_pos = unpack_event_message(msg_type, msg)
-                now = time.monotonic()
-                last_gaze[raw_pos.camera] = now
-                measure = target >= 0 and now >= ignore_until
-                measured = dwell.add(raw_pos, measure=measure)
-                if measured is not None:
-                    value = measured
-            if value is not None:
-                await session.send(type="dwell", value=value, target=target)
-
-            # Targets only complete while every camera sees the face
-            now = time.monotonic()
-            now_tracking = all(
-                now - last_gaze.get(uid, 0) < TRACKING_TIMEOUT for uid in uids
-            )
-            if state == "ready" and now_tracking != tracking:
-                tracking = now_tracking
-                await session.send(type="tracking", tracking=tracking)
-
-            finished = False
-            for msg in await session.messages(timeout=0.02):
-                kind = msg and msg.get("type")
-                if msg is None or kind == "cancel":
-                    return  # discarded in cleanup
-                if kind == "finish":
-                    finished = True
-                    break
-                if kind == "reset" and state == "ready":
-                    target = int(msg["target"])
-                    dwell.reset()
-                    ignore_until = time.monotonic() + RESET_TIME
-                    await session.send(type="dwell", value=0.0, target=target)
-                elif kind == "target" and state == "ready":
-                    await sink.send_multipart(pack_event(_target(msg)))
-            if finished:
-                break
+    # Each camera in turn, as if calibrated on its own
+    recordings = {}  # camera UID -> recording path
+    for index, camera in enumerate(cameras):
+        await session.send(
+            type="camera",
+            index=index,
+            total=len(cameras),
+            camera=camera._asdict(),
+        )
+        await session.send(type="state", state="acquiring")
+        extra = dict(
+            screen=screen,
+            settings=settings,
+            camera=camera._asdict(),
+            client=start.get("extra"),
+            source="eyetek-api",
+        )
+        await session.begin([camera], "calib", extra)
+        if index == 0:
+            session.start_receiving()
+        if not await _dwell_routine(session, dwell_kwargs):
+            return  # cancelled: discarded in cleanup
+        last = index == len(cameras) - 1
+        if last:
+            await session.send(type="training", step=0, total=None)
+        recording = await session.stop_recording()
+        recordings[camera.camera_uid] = recording.path
+    await session.release()
 
     # -- Training ------------------------------------------------------------
-    await session.send(type="training", step=0, total=None)
-    recording = await session.finish_recording()
     job = await asyncio.to_thread(
         session.engine.finetune,
-        recording.path,
-        [camera.camera_uid for camera in cameras],
+        recordings,
         dwell_kwargs["dwell_time"],
-        extra["settings"],
+        settings,
         **options,
     )
     calibrations = (await session.wait_for_job(job))["calibrations"]
@@ -477,6 +452,63 @@ async def _tracking_protocol(session):
         ", ".join(c["id"] for c in calibrations),
     )
     await session.send(type="saved", calibrations=calibrations)
+
+
+async def _dwell_routine(session, dwell_kwargs):
+    """
+    The targets of one camera's calibration: dwell on each, measured on the
+    pipeline's position, until the client finishes (True) or cancels or
+    goes away (False).
+    """
+    accumulator = DwellAccumulator(**dwell_kwargs)
+    target = -1  # no target shown yet: no dwell
+    ignore_until = last_gaze = 0
+    tracking = None
+    state = "acquiring"
+
+    with (
+        bus_socket(zmq.SUB, get_event_pub_addr()) as gaze,
+        bus_socket(zmq.PUB, get_event_sink_addr()) as sink,
+    ):
+        gaze.setsockopt(zmq.SUBSCRIBE, POSITION_EVENT)
+        while True:
+            new_state, error = session.state()
+            if new_state == "error":
+                raise EngineError(error)
+            if new_state != state:
+                state = new_state
+                await session.send(type="state", state=state)
+
+            # Gaze from the base model (FilteredPosition, cm)
+            value = None
+            while await gaze.poll(0):
+                msg_type, msg = (await gaze.recv_multipart())[:2]
+                pos = unpack_event_message(msg_type, msg)
+                now = time.monotonic()
+                last_gaze = now
+                if target >= 0 and now >= ignore_until:
+                    value = accumulator(pos.timestamp / 1000, pos.mixed_pos)
+            if value is not None:
+                await session.send(type="dwell", value=value, target=target)
+
+            now_tracking = time.monotonic() - last_gaze < TRACKING_TIMEOUT
+            if state == "ready" and now_tracking != tracking:
+                tracking = now_tracking
+                await session.send(type="tracking", tracking=tracking)
+
+            for msg in await session.messages(timeout=0.02):
+                kind = msg and msg.get("type")
+                if msg is None or kind == "cancel":
+                    return False
+                if kind == "finish":
+                    return True
+                if kind == "reset" and state == "ready":
+                    target = int(msg["target"])
+                    accumulator.reset()
+                    ignore_until = time.monotonic() + RESET_TIME
+                    await session.send(type="dwell", value=0.0, target=target)
+                elif kind == "target" and state == "ready":
+                    await sink.send_multipart(pack_event(_target(msg)))
 
 
 def _target(msg):

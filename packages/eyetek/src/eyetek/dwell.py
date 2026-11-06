@@ -312,10 +312,6 @@ class DwellAccumulator:
         self._filter = DwellFilter(**dwell_kwargs)
         self._value = 0
 
-    @property
-    def value(self):
-        return float(self._value)
-
     def __call__(self, t, xy):
 
         stability = self._filter(t, xy)
@@ -337,88 +333,6 @@ class DwellAccumulator:
 
     def reset(self):
         self._value = 0
-
-
-class CameraDwell:
-    """
-    Dwell measured on each camera's own positions, reported as the lowest
-    camera's: every camera must be dwelling. With several cameras, their
-    fused position can't measure it: before calibration each camera's
-    estimate sits somewhere else, so the fused position jumps between them
-    and never holds still. Each camera's raw positions go through a filter
-    of its own (`make_filter()`, a callable taking a RawPosition and
-    returning a FilteredPosition, as the pipeline filters a single
-    camera's), whose mixed position is measured. With one camera, this is
-    the dwell of the pipeline's own position.
-
-    The `cameras` (UIDs) are expected: one that hasn't sent a position yet,
-    or none for `stale_after` seconds while another has, isn't dwelling
-    (it doesn't see the face).
-    """
-
-    def __init__(self, make_filter, cameras=(), stale_after=1.0,
-                 **dwell_kwargs):  # fmt: skip
-        self._make_filter = make_filter
-        self._dwell_kwargs = dwell_kwargs
-        self._expected = list(cameras)
-        self._stale_after = stale_after
-        self._cameras = {}  # camera UID -> (filter, accumulator)
-        self._last_seen = {}  # camera UID -> its newest timestamp (s)
-
-    def _camera(self, camera_uid):
-        camera = self._cameras.get(camera_uid)
-        if camera is None:
-            camera = (
-                self._make_filter(),
-                DwellAccumulator(**self._dwell_kwargs),
-            )
-            self._cameras[camera_uid] = camera
-        return camera
-
-    def dwelling(self, camera_uid):
-        """A camera's dwell, 0..1 (0 if it doesn't see the face)."""
-        if not self._seen_recently(camera_uid):
-            return 0.0
-        return self._cameras[camera_uid][1].value
-
-    def _seen_recently(self, camera_uid):
-        seen = self._last_seen.get(camera_uid)
-        if seen is None:
-            return False
-        return max(self._last_seen.values()) - seen <= self._stale_after
-
-    def _uids(self):
-        uids = list(self._expected)
-        uids += [uid for uid in self._cameras if uid not in uids]
-        return uids
-
-    @property
-    def value(self):
-        """The lowest camera's dwell, 0..1."""
-        return min((self.dwelling(uid) for uid in self._uids()), default=0.0)
-
-    def add(self, raw_pos, measure=True):
-        """
-        Take in a camera's raw position. The position filters see every
-        one; the dwell is measured only if `measure` (e.g. not while the
-        eyes move to a new target). Returns the dwell, or None if not
-        measuring.
-        """
-        position_filter, accumulator = self._camera(raw_pos.camera)
-        position = position_filter(raw_pos)
-        self._last_seen[raw_pos.camera] = max(
-            raw_pos.timestamp / 1000,
-            self._last_seen.get(raw_pos.camera, float("-inf")),
-        )
-        if not measure:
-            return None
-        accumulator(position.timestamp / 1000, position.mixed_pos)
-        return self.value
-
-    def reset(self):
-        """Every camera's dwell starts over (a new target)."""
-        for _, accumulator in self._cameras.values():
-            accumulator.reset()
 
 
 def _test():
