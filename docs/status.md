@@ -77,7 +77,5 @@ Planned next:
 - **A release on PyPI**, so that `pip install eyetek` works.
 - **Trying macOS and Windows with real webcams**, and documenting
   starting Eyetek at login there.
-- **Multi-camera setups**: several webcams combined for steadier tracking,
-  or one for tracking and another for gestures.
 
 <!-- Add planned work here; move it to the changelog when it ships. -->

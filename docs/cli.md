@@ -58,8 +58,9 @@ Eyetek 0.7.0 at http://127.0.0.1:8080
 Pipeline: stopped
 ```
 
-While tracking runs, it also shows the calibration in use and the cameras,
-and any recording, calibration session or training job.
+While tracking runs, it also shows the cameras, what each does and each
+tracking camera's calibration, and any recording, calibration session or
+training job.
 
 | Option | |
 |---|---|

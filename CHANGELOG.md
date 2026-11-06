@@ -6,7 +6,7 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
-## Unreleased
+## 0.10.0 (2026-11-06)
 
 ### Added
 
@@ -26,11 +26,10 @@ what's planned.
   the targets appear once for each camera, which runs alone with a
   recording of its own, exactly as when it's calibrated by itself. Then a
   model is trained for each camera from its own recording, and made its
-  active calibration. The session (`/api/v1/sessions/tracking-calibration`)
-  takes `cameras`, announces each camera's turn (`camera`), takes a
-  `finish` after each camera's targets, and reports `calibrations`; the
-  engine's finetune job takes each camera's recording and results in
-  `{"calibrations": [...]}`.
+  active calibration. **Tracking → New calibration** in the web app has a
+  **Cameras** checklist in place of the single camera choice, starting
+  with the tracking cameras; with several, each camera's name shows
+  before its targets.
 - With several tracking cameras, each camera's estimate counts more where
   its calibration is more accurate. A calibration's error at each corner
   of the screen is measured on its own recording (once, then kept in the
@@ -50,6 +49,21 @@ what's planned.
   detect gestures (`gesture_cameras`), and the calibration each tracking
   camera uses (`models`, by camera UID; `"base"` for none), replacing
   `tracking_camera_uid`, `gesture_camera_uid` and `model_id`.
+- The tracking calibration session
+  (`/api/v1/sessions/tracking-calibration`) calibrates a list of cameras.
+  Its `start` takes `cameras` (a single `camera` still works), it sends a
+  `camera` message before each camera's targets, even with only one, and
+  takes a `finish` after them. Its `saved` message has `calibrations`, a
+  list, replacing `calibration`. A tracking finetune job's `result` is
+  `{"calibrations": [...]}` rather than the calibration itself, and its
+  `params` have `camera_uids` and `recordings` (by camera UID), replacing
+  `camera_uid` and `recording`.
+- `eyetek status` shows each camera's roles on that camera's line, with
+  the calibration each tracking camera uses (`Camera: Name (uid):
+  tracking, model ID; gestures`, `model base` for none). The `Pipeline:`
+  line no longer names a model.
+- In the Body tracking mode, **Tracking → Test** says that leaning moves
+  the circle, and that the calibration isn't used.
 - The pose landmarker's segmentation masks, never used, are no longer
   computed.
 
@@ -66,7 +80,13 @@ what's planned.
   changes once: the first time Eyetek sees it, whatever was stored under
   its former UIDs (settings in every profile, calibrations, gesture models
   and recordings) moves to the new one. Windows and macOS UIDs don't
-  change.
+  change. A client that kept a Linux camera's former UID, in a pipeline
+  config's `tracking.cameras` or `gestures.cameras` or in settings it
+  sends, needs the new one, from `/api/v1/cameras` or `eyetek cameras`.
+- `eyetek evaluate-tracking` measured a calibration made before Eyetek
+  0.9 through its camera's run, which that calibration never trained, so
+  its figures were wrong. Now it measures the default run, which tracking
+  uses for such calibrations.
 - A gesture camera that wasn't a tracking camera also fed the position: its
   estimates were combined with the tracking camera's. Now only the
   tracking cameras do.

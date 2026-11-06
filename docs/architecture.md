@@ -110,8 +110,13 @@ token with `--public`, and the JSON relay only sends.
 
 1. **Capture** (`camera.py`): the camera worker reads frames with OpenCV,
    asking for 640×480 MJPG, and timestamps each at capture. Each camera
-   has a UID, a hash of its name, backend, USB IDs and device path, and of
-   the installation's ID (stored in the data folder as `.instance-id`).
+   has a UID, a hash of its name, backend, USB IDs and where it's
+   attached, and of the installation's ID (stored in the data folder as
+   `.instance-id`). On Linux that's read from sysfs: its USB port, else
+   its place in sysfs, so that the UID doesn't follow the order cameras
+   appear in. Elsewhere it's the device path, which already identifies
+   the camera (on Windows its serial number, else its port; on macOS its
+   USB location).
    Calibrations and gesture models refer to their camera by it.
 2. **Landmarks** (`landmarker.py`, `mediapipe.py`): MediaPipe's Face
    Landmarker finds 478 face landmarks, blendshapes (e.g. how far each eye

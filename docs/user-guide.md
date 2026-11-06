@@ -263,9 +263,9 @@ gestures you want first, then train once.
 ### Choose and test gestures
 
 - **Detect gestures** turns gesture recognition on or off.
-- **Camera** chooses which camera watches for gestures. It's usually the
-  tracking camera, but it can be a second one. (Setups with several cameras
-  are still largely untested.)
+- **Cameras** chooses which cameras watch for gestures, with a switch per
+  connected camera. With every switch off, the tracking cameras watch.
+  (Setups with several cameras are still little tested with real webcams.)
 - **Report**, next to each trained gesture, chooses which gestures Eyetek
   sends to apps.
 - **Test gestures** shows a tile for each reported gesture. A tile lights
@@ -288,9 +288,9 @@ record sessions.
   the video: red points on the face, green points on the body. If none
   appear, Eyetek can't see you well; see [Tips for good
   results](#tips-for-good-results).
-- **Cameras** lists the connected cameras. The tracking camera always
-  streams while tracking runs, and so does the gesture camera if it's
-  another one. Turn on **Stream** for any other camera to watch and record
+- **Cameras** lists the connected cameras. The tracking cameras always
+  stream while tracking runs, and so do the gesture cameras when gestures
+  are on. Turn on **Stream** for any other camera to watch and record
   it too. These extra cameras don't affect tracking or gestures, and stay
   on until you turn them off. **Details** opens what's known about a
   camera (see [Camera details](#camera-details)).
