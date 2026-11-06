@@ -34,6 +34,7 @@ from .camera import list_opencv_cameras
 from .common import (
     MultiprocMixin,
     get_now_ms,
+    get_platform_info,
     get_record_dir,
     mp_context,
 )
@@ -53,8 +54,10 @@ from .settings import (
     ProfileNotFound,
     SettingsStore,
     apply_overrides,
+    rename_camera_uids,
     system_info,
 )
+from .uid_migration import find_renames, migrate_camera_uids
 
 
 logger = logging.getLogger(__name__)
@@ -256,6 +259,9 @@ class Engine(MultiprocMixin):
         self.registry = registry or ModelRegistry()
         self._list_cameras = list_cameras or list_opencv_cameras
         self.jobs = None  # created on start (needs the log queue)
+        # Cameras whose former UIDs have been looked for (see uid_migration)
+        self._uids_checked = set()
+        self._uid_lock = threading.Lock()
 
         self._lock = threading.RLock()
         self._emit_lock = threading.Lock()
@@ -311,6 +317,13 @@ class Engine(MultiprocMixin):
         # Stop the pipeline and recording before the bus goes away (the
         # exit stack unwinds in reverse order)
         self.add_finalizer(self._shutdown)
+
+        # Data stored under the connected cameras' former UIDs moves to
+        # their present ones
+        try:
+            self.list_cameras()
+        except Exception:
+            logger.exception("Couldn't list the cameras")
 
     def _shutdown(self):
         logger.debug("Shutting down engine")
@@ -372,7 +385,46 @@ class Engine(MultiprocMixin):
 
     def list_cameras(self):
         """Cameras the pipeline can use."""
-        return self._list_cameras()
+        return self._cameras()[0]
+
+    def _cameras(self):
+        """
+        The cameras the pipeline can use, and {former UID: present UID} for
+        those just found to have data under former UIDs, which has been
+        moved to their present ones (see uid_migration).
+        """
+        cameras = self._list_cameras()
+        return cameras, self._migrate_camera_uids(cameras)
+
+    def _migrate_camera_uids(self, cameras):
+        with self._uid_lock:
+            new = {c.camera_uid for c in cameras} - self._uids_checked
+            if not new:
+                return {}
+            self._uids_checked |= new
+            try:
+                instance_uid = get_platform_info()["instance_uid"]
+                renames = {
+                    old: present
+                    for old, present in find_renames(
+                        cameras, instance_uid
+                    ).items()
+                    if present in new
+                }
+                changed = migrate_camera_uids(
+                    renames,
+                    self.settings,
+                    self.registry,
+                    [
+                        self.registry.model_dir("tracking"),
+                        self.registry.model_dir("gesture"),
+                        get_record_dir(),
+                    ],
+                )
+            except Exception:
+                logger.exception("Couldn't move data to new camera UIDs")
+                return {}
+            return renames if changed else {}
 
     @property
     def is_streaming(self):
@@ -503,13 +555,14 @@ class Engine(MultiprocMixin):
         Run `config`, resolving what it leaves out from `settings` (default:
         the effective settings).
         """
+        cameras, renamed = self._cameras()
         if settings is None:
             settings = self.effective_settings()
+        elif renamed:
+            # Read before the cameras' data moved to their new UIDs
+            settings = rename_camera_uids(settings, renamed)
         resolved = resolve_pipeline(
-            config,
-            self.registry,
-            settings,
-            cameras=self._list_cameras(),
+            config, self.registry, settings, cameras=cameras
         )
         running = self._pipeline.state in ("starting", "running")
         if running and resolved == self._resolved:

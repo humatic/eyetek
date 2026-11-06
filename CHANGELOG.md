@@ -48,6 +48,18 @@ what's planned.
 
 ### Fixed
 
+- On Linux, camera UIDs could change when several cameras were connected:
+  they were made from the camera's `/dev/videoN` device, whose number
+  follows the order cameras are plugged in or found at startup. Booting
+  with another camera unplugged, or plugging them in another order, could
+  turn a camera into a new one, without its calibrations, gesture models
+  or settings. Now they're made from the camera's USB port instead, so a
+  camera keeps its UID however many other cameras are connected; moved to
+  another port, it's another camera. Each Linux camera's UID therefore
+  changes once: the first time Eyetek sees it, whatever was stored under
+  its former UIDs (settings in every profile, calibrations, gesture models
+  and recordings) moves to the new one. Windows and macOS UIDs don't
+  change.
 - A gesture camera that wasn't a tracking camera also fed the position: its
   estimates were combined with the tracking camera's. Now only the
   tracking cameras do.

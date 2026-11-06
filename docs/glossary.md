@@ -19,7 +19,11 @@ tracking`, `/api/v1/models/tracking`).
 
 **Camera UID**: the ID Eyetek gives each camera, from the camera and the
 instance ID (below). Calibrations and gesture models belong to a camera
-through it. `eyetek cameras` lists it.
+through it. `eyetek cameras` lists it. It's the same each time the camera
+is connected, whatever other cameras are connected and in whatever order.
+On Linux and macOS it includes the USB port: the same camera plugged into
+another port is another camera, to calibrate again. On Windows it includes
+the camera's serial number if it has one, else its port.
 
 **Combined gesture**: a gesture that fires when any of its parts does,
 such as *Blink either* (blink left or blink right). It has no recording of

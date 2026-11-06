@@ -481,6 +481,55 @@ def _set_aside(path, error, what):
     os.replace(path, backup)
 
 
+def _renamed_list(specs, mapping):
+    out = []
+    for spec in specs:
+        spec = mapping.get(spec, spec)
+        if spec not in out:
+            out.append(spec)
+    return out
+
+
+def _renamed_keys(by_uid, mapping):
+    out = dict(by_uid)
+    for old, new in mapping.items():
+        if old in out:
+            value = out.pop(old)
+            out.setdefault(new, value)  # the new UID's own entry wins
+    return out
+
+
+def rename_camera_uids(settings, mapping):
+    """
+    The settings with cameras' UIDs renamed, {old UID: new UID}: in the
+    camera lists, and the mappings by camera UID. Cameras named otherwise
+    (by name, path or index) are left as they are.
+    """
+    tracking = settings.tracking.model_copy(
+        update=dict(
+            cameras=_renamed_list(settings.tracking.cameras, mapping),
+            calibrations=_renamed_keys(
+                settings.tracking.calibrations, mapping
+            ),
+        )
+    )
+    gestures = settings.gestures.model_copy(
+        update=dict(
+            cameras=_renamed_list(settings.gestures.cameras, mapping),
+            models=_renamed_keys(settings.gestures.models, mapping),
+        )
+    )
+    return settings.model_copy(
+        update=dict(
+            tracking=tracking,
+            gestures=gestures,
+            extra_cameras=_renamed_list(settings.extra_cameras, mapping),
+            cameras=_renamed_keys(settings.cameras, mapping),
+        ),
+        deep=True,
+    )
+
+
 def system_info(settings, camera_uids):
     """
     What's known about the physical setup, for a recording: the screen and
@@ -622,6 +671,22 @@ class SettingsStore:
             settings = Settings.model_validate(_merge(data, patch))
             self._store(settings, profile_id)
             return self._settings_of(profile_id).model_copy(deep=True)
+
+    def rename_cameras(self, mapping):
+        """
+        Rename cameras' UIDs, {old UID: new UID}, in every profile's
+        settings and the machine's (see rename_camera_uids). Returns the
+        ids of the profiles that changed.
+        """
+        changed = []
+        with self._lock:
+            for profile_id in [DEFAULT_PROFILE_ID, *self._profiles]:
+                settings = self._settings_of(profile_id)
+                renamed = rename_camera_uids(settings, mapping)
+                if renamed != settings:
+                    self._store(renamed, profile_id)
+                    changed.append(profile_id)
+        return changed
 
     def set_active_calibration(self, camera_uid, model_id, profile_id=None):
         patch = {camera_uid: model_id}

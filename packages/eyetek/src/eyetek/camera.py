@@ -6,6 +6,8 @@ import logging
 import math
 import numpy as np
 import os
+import re
+import sys
 
 # import rich
 import time
@@ -75,28 +77,124 @@ def create_camera_uid(**kwargs):
     return camera_uid
 
 
+# Where Linux describes its devices (a module setting, for tests)
+SYSFS = "/sys"
+
+# A Linux video device node
+_VIDEO_NODE_RE = re.compile(r"^/dev/(video\d+)$")
+# A USB interface's sysfs name: bus-ports:config.interface (e.g. 1-7.2:1.0)
+_USB_INTERFACE_RE = re.compile(r"^\d+-([\d.]+:\d+\.\d+)$")
+_USB_BUS_RE = re.compile(r"^usb\d+$")
+
+# Device numbers the former Linux UIDs are looked for at (see
+# legacy_camera_uids)
+LEGACY_VIDEO_NODES = 64
+
+
+def linux_port_identity(dev_path):
+    """
+    Where a Linux video device (/dev/videoN) is attached, independent of N,
+    which follows the order devices appear in: for a USB camera, its USB
+    port (the controller's PCI address and the chain of hub ports, without
+    the bus number) and interface; else the device's place in sysfs; then
+    the node's index on the device. None if it isn't a video device node,
+    or sysfs doesn't know it.
+    """
+    m = _VIDEO_NODE_RE.match(dev_path or "")
+    if not m:
+        return None
+    node = os.path.join(SYSFS, "class", "video4linux", m.group(1))
+    devices = os.path.join(os.path.realpath(SYSFS), "devices") + os.sep
+    device = os.path.realpath(os.path.join(node, "device"))
+    if not device.startswith(devices):
+        return None
+    parts = device[len(devices) :].split(os.sep)
+    identity = "sysfs:" + "/".join(parts)
+    buses = [i for i, part in enumerate(parts) if _USB_BUS_RE.match(part)]
+    usb = _USB_INTERFACE_RE.match(parts[-1])
+    if buses and usb:
+        controller = "/".join(parts[: buses[-1]])
+        identity = f"usb:{controller}:{usb.group(1)}"
+    try:
+        with open(os.path.join(node, "index")) as f:
+            index = f.read().strip()
+    except OSError:
+        index = "0"
+    return f"{identity}#{index}"
+
+
+def _uid_path(path, backend_name):
+    """
+    The path that identifies a camera in its UID: on Linux, where it's
+    attached (see linux_port_identity), so that its UID doesn't change with
+    the order cameras are plugged in or found at boot; moved to another USB
+    port, it's another camera. Elsewhere the path itself, which is stable:
+    Windows' device path holds the camera's serial number (else its port),
+    and macOS' unique ID its USB location.
+    """
+    if sys.platform.startswith("linux") and backend_name == "V4L2":
+        identity = linux_port_identity(path)
+        if identity:
+            return identity
+    return path
+
+
 def get_camera_uid(cv_cam_info, platform_info):
     """
     Return a hex string that uniquely identifies a specific camera within the
-    current application instance. If the camera is USB, this identifier should
-    remain consistent regardless of which USB port it's plugged into. However,
-    if the camera is utilized by another application instance, then its
-    identifier will be different.
+    current application instance: the same each time it's connected to the
+    same port, however many other cameras are connected, and in whatever
+    order. If the camera is utilized by another application instance, then
+    its identifier will be different.
     """
     assert isinstance(cv_cam_info, cv_enum_cams.CameraInfo)
     assert isinstance(platform_info, dict)
 
     # Generate unique hex string from key values representing the camera
+    backend_name = getBackendName(cv_cam_info.backend)
     camera_uid = create_camera_uid(
         name=cv_cam_info.name,
-        backend_name=getBackendName(cv_cam_info.backend),
+        backend_name=backend_name,
         vid=cv_cam_info.vid,  # could be None
         pid=cv_cam_info.pid,  # could be None
-        path=cv_cam_info.path,  # needed when vid==pid (e.g. Arducam)
+        # Tells identical cameras apart (when vid==pid, e.g. Arducam)
+        path=_uid_path(cv_cam_info.path, backend_name),
         instance_uid=platform_info["instance_uid"],
     )
 
     return camera_uid
+
+
+def legacy_camera_uids(camera, instance_uid):
+    """
+    The UIDs a Linux camera (CameraInfo) had before they followed its USB
+    port, when they hashed its /dev/videoN path, so changed with the order
+    cameras appeared in: {UID: device path} for each device number it could
+    have had, starting with its present one. Empty when its UID didn't
+    change (other systems, or a camera sysfs doesn't place).
+    """
+    if not _VIDEO_NODE_RE.match(camera.path or ""):
+        return {}
+
+    def uid_at(path):
+        return create_camera_uid(
+            name=camera.name,
+            backend_name=camera.backend_name,
+            vid=camera.vid,
+            pid=camera.pid,
+            path=path,
+            instance_uid=instance_uid,
+        )
+
+    if uid_at(camera.path) == camera.camera_uid:
+        return {}  # not a port-based UID
+    paths = [camera.path] + [
+        f"/dev/video{n}" for n in range(LEGACY_VIDEO_NODES)
+    ]
+    uids = {}
+    for path in paths:
+        uids.setdefault(uid_at(path), path)
+    return uids
 
 
 def list_opencv_cameras(log=False, filter_dups=True):
