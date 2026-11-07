@@ -14,7 +14,12 @@ from eyetek_client import (
     parse_event,
     px_per_cm,
 )
-from eyetek_client._base import Connection, Requests, error_for
+from eyetek_client._base import (
+    DEFAULT_EVENT_TYPES,
+    Connection,
+    Requests,
+    error_for,
+)
 from eyetek_client.models import ScreenSettings
 
 
@@ -59,6 +64,8 @@ def test_parse_event():
     )
     assert isinstance(event, PositionEvent)
     assert event.mixed_pos == (1.0, 2.0)
+    # Settings events must be asked for, as old servers don't know them
+    assert "settings" not in DEFAULT_EVENT_TYPES
     # Unknown types (from newer servers) pass through as dicts
     assert parse_event(dict(type="new", x=1)) == dict(type="new", x=1)
     with pytest.raises(EyetekError):

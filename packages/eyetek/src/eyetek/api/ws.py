@@ -70,7 +70,8 @@ async def events(websocket: WebSocket, types: str | None = None):
     """
     Stream events as JSON messages (see the event schemas). `types` is a
     comma-separated list of event types; default: position, gesture,
-    status and job. The current status is sent first.
+    status and job. The current status is sent first when status events
+    are asked for, and the current settings when settings events are.
     """
     names = [t.strip() for t in (types or "").split(",") if t.strip()]
     names = set(names or DEFAULT_EVENT_TYPES)
@@ -90,6 +91,9 @@ async def events(websocket: WebSocket, types: str | None = None):
         if engine is not None and "status" in names:
             status = engine.status().model_dump(mode="json")
             await websocket.send_json(dict(type="status", status=status))
+        if engine is not None and "settings" in names:
+            settings = engine.settings.get().model_dump(mode="json")
+            await websocket.send_json(dict(type="settings", settings=settings))
 
         async def forward():
             while True:

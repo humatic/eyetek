@@ -80,3 +80,7 @@ def test_engine_events_pass_through():
     data = dict(type="job", job=dict(id="x"))
     event = bus_to_event(ep.ENGINE_EVENT, m.EngineEvent(data).pack())
     assert event == data
+    data = dict(type="settings", settings=dict(version=6))
+    event = bus_to_event(ep.ENGINE_EVENT, m.EngineEvent(data).pack())
+    assert event == data
+    assert EVENT_TYPES["settings"] is ep.ENGINE_EVENT

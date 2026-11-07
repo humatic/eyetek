@@ -292,6 +292,31 @@ def test_status_events_reach_the_bus(make_engine, video_camera):
     assert states[0] == "starting" and states[-1] == "running"
 
 
+def test_settings_events_reach_the_bus(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    with ZmqManager() as zmq_mgr:
+        socket = subscribe_events(zmq_mgr, filters=[ENGINE_EVENT])
+        time.sleep(0.5)  # let the subscription propagate
+        # A change to the settings in use; another profile's own settings
+        # changing isn't one, until that profile becomes active
+        engine.settings.update(dict(tracking=dict(mode="head")))
+        engine.create_profile("Alex")
+        engine.settings.update(dict(tracking=dict(mode="eyes")), "alex")
+        engine.activate_profile("alex")
+        events = []
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and len(events) < 2:
+            if socket.poll(200):
+                event = bus_to_event(*socket.recv_multipart())
+                if event["type"] == "settings":
+                    events.append(event)
+    modes = [e["settings"]["tracking"]["mode"] for e in events]
+    assert modes == ["head", "eyes"]
+    assert events[-1]["settings"] == engine.settings.get().model_dump(
+        mode="json"
+    )
+
+
 def test_stopping_ends_active_gestures(make_engine, video_camera):
     """
     A gesture active when tracking stops ends (INACTIVE), so that apps

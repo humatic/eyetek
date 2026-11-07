@@ -201,7 +201,7 @@ class Eyetek:
     def update_settings(self, patch):
         """
         Merge a partial settings dict (None removes a model id entry).
-        Tracking and gesture settings go to the active profile.
+        Tracking, gesture and mouse settings go to the active profile.
         """
         return self._send(Requests.update_settings(patch))
 

@@ -331,8 +331,8 @@ export interface paths {
         };
         /**
          * Get Settings
-         * @description The settings in use: the machine's, with the active profile's tracking
-         *     and gesture settings.
+         * @description The settings in use: the machine's, with the active profile's
+         *     tracking, gesture and mouse settings.
          */
         get: operations["get_settings"];
         put?: never;
@@ -342,10 +342,10 @@ export interface paths {
         head?: never;
         /**
          * Update Settings
-         * @description Merge a partial settings object. Tracking and gesture settings are
-         *     saved in the active profile; the others are the machine's, which every
-         *     profile shares. In the calibrations and models maps, null removes a
-         *     camera's entry.
+         * @description Merge a partial settings object. Tracking, gesture and mouse settings
+         *     are saved in the active profile; the others are the machine's, which
+         *     every profile shares. In the calibrations and models maps, null removes
+         *     a camera's entry.
          */
         patch: operations["update_settings"];
         trace?: never;
@@ -365,8 +365,8 @@ export interface paths {
         put?: never;
         /**
          * Create Profile
-         * @description Add a profile: its own tracking and gesture settings, starting as a
-         *     copy of another profile's. It isn't made active.
+         * @description Add a profile: its own tracking, gesture and mouse settings, starting
+         *     as a copy of another profile's. It isn't made active.
          */
         post: operations["create_profile"];
         delete?: never;
@@ -406,8 +406,8 @@ export interface paths {
         };
         /**
          * Get Profile Settings
-         * @description The settings with a profile's tracking and gesture settings, whether or
-         *     not it's the active profile.
+         * @description The settings with a profile's tracking, gesture and mouse settings,
+         *     whether or not it's the active profile.
          */
         get: operations["get_profile_settings"];
         put?: never;
@@ -419,7 +419,7 @@ export interface paths {
          * Update Profile Settings
          * @description Merge a partial settings object into a profile's, whether or not it's
          *     the active profile; returns its settings. As with PATCH /settings, the
-         *     settings other than tracking and gestures are the machine's.
+         *     settings other than tracking, gestures and mouse are the machine's.
          */
         patch: operations["update_profile_settings"];
         trace?: never;
@@ -907,6 +907,7 @@ export interface components {
             tracking_calibration: components["schemas"]["TrackingCalibrationMeta"];
             gesture_calibration: components["schemas"]["GestureCalibrationMeta"];
             target_recording: components["schemas"]["TargetRecordingMeta"];
+            mouse: components["schemas"]["MouseMeta"];
         };
         /** ModelInfo */
         ModelInfo: {
@@ -965,6 +966,159 @@ export interface components {
         ModelUpdate: {
             /** Label */
             label?: string | null;
+        };
+        /**
+         * MouseAction
+         * @description What a gesture can trigger.
+         * @enum {string}
+         */
+        MouseAction: "left_click" | "double_click" | "right_click" | "middle_click" | "scroll" | "pause" | "settings";
+        /**
+         * MouseActionMeta
+         * @description An action of Eyetek Mouse that a gesture can trigger.
+         */
+        MouseActionMeta: {
+            id: components["schemas"]["MouseAction"];
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /**
+             * Kind
+             * @description click: fires when the gesture starts; hold: lasts as long as the gesture does (a button stays down, so a short gesture clicks and a long one drags); special: controls the mouse itself.
+             * @enum {string}
+             */
+            kind: "click" | "hold" | "special";
+        };
+        /**
+         * MouseBindings
+         * @description The gesture that triggers each of the mouse's actions, or null for none.
+         *     A gesture triggers at most one action. The actions and what they do are
+         *     listed by /meta (`mouse.actions`).
+         */
+        MouseBindings: {
+            /**
+             * @description The left button is down while the gesture lasts: a short gesture clicks, a long one drags.
+             * @default PUCKER
+             */
+            left_click: components["schemas"]["GestureName"] | null;
+            /**
+             * @description Two left clicks where you point.
+             * @default SMILE
+             */
+            double_click: components["schemas"]["GestureName"] | null;
+            /**
+             * @description The right button is down while the gesture lasts.
+             * @default BLINK_EITHER
+             */
+            right_click: components["schemas"]["GestureName"] | null;
+            /** @description The middle button is down while the gesture lasts. */
+            middle_click: components["schemas"]["GestureName"] | null;
+            /** @description While the gesture lasts, looking above or below where it started scrolls up or down. */
+            scroll: components["schemas"]["GestureName"] | null;
+            /**
+             * @description Stops the mouse from moving and clicking until the gesture is made again. Held, it opens the mouse's menu.
+             * @default BROWS_UP
+             */
+            pause: components["schemas"]["GestureName"] | null;
+            /** @description Opens the mouse's settings in the web app. The menu offers them too. */
+            settings: components["schemas"]["GestureName"] | null;
+        };
+        /**
+         * MouseCursorSettings
+         * @description The circle the mouse draws where the user points, with a crosshair at
+         *     its center.
+         */
+        MouseCursorSettings: {
+            /**
+             * Diameter Mm
+             * @description Diameter on the screen, in mm. A click lands within it, on the likeliest control.
+             * @default 25
+             */
+            diameter_mm: number;
+            /**
+             * Opacity
+             * @description How opaque the circle is, from 0 (invisible) to 1.
+             * @default 0.35
+             */
+            opacity: number;
+            /**
+             * Color
+             * @description The circle's color, as a CSS hex color (#rrggbb).
+             * @default #cd33e6
+             */
+            color: string;
+            /**
+             * Crosshair
+             * @description Draw a small crosshair at the circle's center.
+             * @default true
+             */
+            crosshair: boolean;
+        };
+        /**
+         * MouseMeta
+         * @description What the mouse settings (`mouse`) can hold: the actions a gesture can
+         *     trigger (the fields of `bindings`), and the defaults.
+         */
+        MouseMeta: {
+            /** Actions */
+            actions: components["schemas"]["MouseActionMeta"][];
+            defaults: components["schemas"]["MouseSettings"];
+        };
+        /**
+         * MouseSettings
+         * @description The settings of Eyetek Mouse, a desktop app to come (a separate package,
+         *     built on the API) that moves the system's pointer where the user points
+         *     and clicks with gestures. Each profile has its own.
+         */
+        MouseSettings: {
+            bindings: components["schemas"]["MouseBindings"];
+            cursor: components["schemas"]["MouseCursorSettings"];
+            /**
+             * Follow
+             * @description When the pointer moves: always, following the circle (so hovering works), or only when a click fires.
+             * @default always
+             * @enum {string}
+             */
+            follow: "always" | "click";
+            targeting: components["schemas"]["MouseTargetingSettings"];
+            /**
+             * Monitor
+             * @description The monitor tracking was calibrated on, by name; null for the main one.
+             */
+            monitor: string | null;
+            /**
+             * Lost After Ms
+             * @description Without a position for this long (ms), the circle shows that the face is lost, and clicks are ignored.
+             * @default 1000
+             */
+            lost_after_ms: number;
+        };
+        /**
+         * MouseTargetingSettings
+         * @description Where a click lands.
+         */
+        MouseTargetingSettings: {
+            /**
+             * Mode
+             * @description snap: on the likeliest control within the circle (a button, link or field, found through the system's accessibility tree, else from the screen's pixels); exact: on the crosshair.
+             * @default snap
+             * @enum {string}
+             */
+            mode: "snap" | "exact";
+            /**
+             * Zoom
+             * @description When a click first magnifies what's under the circle, to pick within it: never, when the control is unsure, or always.
+             * @default when_unsure
+             * @enum {string}
+             */
+            zoom: "never" | "when_unsure" | "always";
+            /**
+             * Magnification
+             * @description How much the zoom magnifies.
+             * @default 3
+             */
+            magnification: number;
         };
         /**
          * PipelineConfig
@@ -1150,10 +1304,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 5
+             * @default 6
              * @constant
              */
-            version: 5;
+            version: 6;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
@@ -1162,6 +1316,7 @@ export interface components {
             autostart: boolean;
             tracking: components["schemas"]["TrackingSettings"];
             gestures: components["schemas"]["GestureSettings"];
+            mouse: components["schemas"]["MouseSettings"];
             /**
              * Extra Cameras
              * @description More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
@@ -1630,8 +1785,25 @@ export interface components {
             ];
         };
         /**
+         * SettingsEvent
+         * @description The settings in use changed: the machine's, with the active profile's,
+         *     as GET /settings returns them. Sent when the saved settings change, and
+         *     when another profile becomes active; and first on an event stream that
+         *     asks for settings events.
+         */
+        SettingsEvent: {
+            /**
+             * Type
+             * @default settings
+             * @constant
+             */
+            type: "settings";
+            settings: components["schemas"]["Settings"];
+        };
+        /**
          * StatusEvent
-         * @description The server's status changed (sent first on every event stream).
+         * @description The server's status changed (sent first on an event stream that asks
+         *     for status events, as the default types do).
          */
         StatusEvent: {
             /**

@@ -5,8 +5,9 @@ and what's known about the physical setup (the screen's size, each camera's
 field of view). Stored as JSON in the app directory.
 
 Profiles let several people (or setups) share one machine: each profile has
-its own tracking and gesture settings, while the physical setup, extra
-cameras and startup belong to the machine, and all profiles share them.
+its own tracking, gesture and mouse settings, while the physical setup,
+extra cameras and startup belong to the machine, and all profiles share
+them.
 Exactly one profile is active, the Default one unless chosen otherwise; the
 settings are the machine's plus the active profile's. The Default profile's
 settings live in the settings file, with the machine's; each other profile
@@ -18,6 +19,7 @@ load a file from a newer version, or save over one: that would lose what
 the newer Eyetek saved.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -29,7 +31,13 @@ import unicodedata
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from . import __version__
 from .common import get_app_dir
@@ -42,6 +50,8 @@ from .config import (
     StrictModel,
     TrackingConfig,
 )
+from .gestures.types import COMBINED_GESTURES, Gesture
+from .mouse import MOUSE_ACTIONS, MouseAction
 from .tracking import DEFAULT_TRACK_MODE, TrackModeId
 
 
@@ -50,17 +60,17 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 
-SETTINGS_VERSION = 5
+SETTINGS_VERSION = 6
 
 PROFILES_DIR_NAME = "profiles"
 
-PROFILE_FILE_VERSION = 4
+PROFILE_FILE_VERSION = 5
 
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
 
 # The settings each profile has its own of; the rest are the machine's
-PROFILE_SECTIONS = ("tracking", "gestures")
+PROFILE_SECTIONS = ("tracking", "gestures", "mouse")
 
 PROFILE_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 PROFILE_ID_MAX_LENGTH = 64
@@ -68,6 +78,9 @@ PROFILE_NAME_MAX_LENGTH = 100
 
 # Angles of view a webcam can plausibly have, in degrees
 FOV_RANGE = (10, 170)
+
+# A CSS hex color, #rrggbb
+HEX_COLOR = r"^#[0-9A-Fa-f]{6}$"
 
 
 class JoystickSettings(JoystickConfig):
@@ -114,6 +127,174 @@ class GestureSettings(StrictModel):
     models: dict[str, str] = Field(
         default_factory=dict,
         description="Active gesture model id per camera UID.",
+    )
+
+
+def _action_description(action):
+    return MOUSE_ACTIONS[action].description
+
+
+def _gesture_label(gesture):
+    """E.g. "Blink either", as the web app names it."""
+    return gesture.name.replace("_", " ").capitalize()
+
+
+class MouseBindings(StrictModel):
+    """
+    The gesture that triggers each of the mouse's actions, or null for none.
+    A gesture triggers at most one action. The actions and what they do are
+    listed by /meta (`mouse.actions`).
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    left_click: GestureName | None = Field(
+        default=GestureName.PUCKER,
+        description=_action_description(MouseAction.LEFT_CLICK),
+    )
+    double_click: GestureName | None = Field(
+        default=GestureName.SMILE,
+        description=_action_description(MouseAction.DOUBLE_CLICK),
+    )
+    right_click: GestureName | None = Field(
+        default=GestureName.BLINK_EITHER,
+        description=_action_description(MouseAction.RIGHT_CLICK),
+    )
+    middle_click: GestureName | None = Field(
+        default=None,
+        description=_action_description(MouseAction.MIDDLE_CLICK),
+    )
+    scroll: GestureName | None = Field(
+        default=None,
+        description=_action_description(MouseAction.SCROLL),
+    )
+    pause: GestureName | None = Field(
+        default=GestureName.BROWS_UP,
+        description=_action_description(MouseAction.PAUSE),
+    )
+    settings: GestureName | None = Field(
+        default=None,
+        description=_action_description(MouseAction.SETTINGS),
+    )
+
+    @model_validator(mode="after")
+    def _check(self):
+        # A combined gesture fires with its parts (e.g. Blink either with
+        # Blink left), so it claims them too
+        claimed = {}  # gesture -> the bound gesture that claims it
+        for name in self.model_dump().values():
+            if name is None:
+                continue
+            gesture = Gesture[name]
+            for g in (gesture, *COMBINED_GESTURES.get(gesture, ())):
+                other = claimed.get(g)
+                if other == gesture:
+                    raise ValueError("A gesture can trigger only one action")
+                if other is not None:
+                    raise ValueError(
+                        "A gesture can trigger only one action, and "
+                        f"{_gesture_label(other)} fires with "
+                        f"{_gesture_label(gesture)}"
+                    )
+                claimed[g] = gesture
+        return self
+
+
+# One field per action, so that the schema carries each one's default
+assert set(MouseBindings.model_fields) == {a.value for a in MouseAction}
+
+
+class MouseCursorSettings(StrictModel):
+    """
+    The circle the mouse draws where the user points, with a crosshair at
+    its center.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    diameter_mm: float = Field(
+        default=25,
+        gt=0,
+        le=300,
+        description="Diameter on the screen, in mm. A click lands within "
+        "it, on the likeliest control.",
+    )
+    opacity: float = Field(
+        default=0.35,
+        ge=0,
+        le=1,
+        description="How opaque the circle is, from 0 (invisible) to 1.",
+    )
+    color: str = Field(
+        default="#cd33e6",
+        pattern=HEX_COLOR,
+        description="The circle's color, as a CSS hex color (#rrggbb).",
+    )
+    crosshair: bool = Field(
+        default=True,
+        description="Draw a small crosshair at the circle's center.",
+    )
+
+    @field_validator("color")
+    @classmethod
+    def _lowercase(cls, color):
+        return color.lower()
+
+
+class MouseTargetingSettings(StrictModel):
+    """Where a click lands."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    mode: Literal["snap", "exact"] = Field(
+        default="snap",
+        description="snap: on the likeliest control within the circle (a "
+        "button, link or field, found through the system's accessibility "
+        "tree, else from the screen's pixels); exact: on the crosshair.",
+    )
+    zoom: Literal["never", "when_unsure", "always"] = Field(
+        default="when_unsure",
+        description="When a click first magnifies what's under the circle, "
+        "to pick within it: never, when the control is unsure, or always.",
+    )
+    magnification: float = Field(
+        default=3,
+        ge=1.5,
+        le=8,
+        description="How much the zoom magnifies.",
+    )
+
+
+class MouseSettings(StrictModel):
+    """
+    The settings of Eyetek Mouse, a desktop app to come (a separate package,
+    built on the API) that moves the system's pointer where the user points
+    and clicks with gestures. Each profile has its own.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    bindings: MouseBindings = Field(default_factory=MouseBindings)
+    cursor: MouseCursorSettings = Field(default_factory=MouseCursorSettings)
+    follow: Literal["always", "click"] = Field(
+        default="always",
+        description="When the pointer moves: always, following the circle "
+        "(so hovering works), or only when a click fires.",
+    )
+    targeting: MouseTargetingSettings = Field(
+        default_factory=MouseTargetingSettings
+    )
+    monitor: str | None = Field(
+        default=None,
+        description="The monitor tracking was calibrated on, by name; null "
+        "for the main one.",
+    )
+    lost_after_ms: int = Field(
+        default=1000,
+        ge=100,
+        le=10000,
+        description="Without a position for this long (ms), the circle "
+        "shows that the face is lost, and clicks are ignored.",
     )
 
 
@@ -192,13 +373,14 @@ class CameraSettings(StrictModel):
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[5] = SETTINGS_VERSION
+    version: Literal[6] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
     )
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)
+    mouse: MouseSettings = Field(default_factory=MouseSettings)
     extra_cameras: list[str] = Field(
         default_factory=list,
         description="More cameras to stream while tracking runs, e.g. to "
@@ -326,6 +508,9 @@ def _migrate(data):
     if data.get("version") == 4:
         # Version 5: each role takes a list of cameras
         data = _camera_lists(dict(data, version=5))
+    if data.get("version") == 5:
+        # Version 6 added the mouse settings
+        data = dict(data, version=6)
     return data
 
 
@@ -341,6 +526,9 @@ def _migrate_profile(data):
     if isinstance(data, dict) and data.get("version") == 3:
         # Version 4: each role takes a list of cameras
         data = _camera_lists(dict(data, version=4))
+    if isinstance(data, dict) and data.get("version") == 4:
+        # Version 5 added the mouse settings
+        data = dict(data, version=5)
     return data
 
 
@@ -361,10 +549,11 @@ class ProfileData(StrictModel):
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[4] = PROFILE_FILE_VERSION
+    version: Literal[5] = PROFILE_FILE_VERSION
     name: str
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)
+    mouse: MouseSettings = Field(default_factory=MouseSettings)
 
 
 class ProfileInfo(ResponseModel):
@@ -553,17 +742,28 @@ class SettingsStore:
     profile's, saved to the settings file and the profile's file. Raises
     SettingsTooNew if one of the files is from a newer Eyetek; invalid ones
     are set aside, and the defaults used instead.
+
+    `on_change`, if set, is called with the new settings whenever the
+    settings in use (what get() returns) change: by a save, or because
+    another profile became active, also when a change fails after saving
+    part of it. It's called from the changing thread, outside the store's
+    lock (so it may read or change the settings), and one change at a time,
+    in the order they were made.
     """
 
-    def __init__(self, path=None, profiles_dir=None):
+    def __init__(self, path=None, profiles_dir=None, on_change=None):
         self._path = path or os.path.join(get_app_dir(), SETTINGS_FILE_NAME)
         self._profiles_dir = profiles_dir or os.path.join(
             os.path.dirname(os.path.abspath(self._path)), PROFILES_DIR_NAME
         )
         self._lock = threading.Lock()
+        # Held from a change until on_change is told, so that it's told of
+        # changes in their order (reentrant: on_change may change them)
+        self._notify_lock = threading.RLock()
         self._settings = self._load()  # the settings file's
         self._profiles = self._load_profiles()  # id -> ProfileData
         self._active = DEFAULT_PROFILE_ID
+        self.on_change = on_change
 
     @property
     def path(self):
@@ -613,6 +813,37 @@ class SettingsStore:
         os.makedirs(self._profiles_dir, exist_ok=True)
         _save_json(self._profile_path(profile_id), data)
 
+    # --- Changes ------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def _changing(self):
+        """
+        Around a change, with the lock held: afterwards, once the lock is
+        released, tells on_change if the settings in use changed.
+        """
+        before = after = None
+        with self._notify_lock:
+            try:
+                with self._lock:
+                    before = self._settings_of(self._active)
+                    try:
+                        yield
+                    finally:
+                        # Also after a failure: part may be saved
+                        after = self._settings_of(self._active)
+            finally:
+                if before is not None and after != before:
+                    self._changed(after.model_copy(deep=True))
+
+    def _changed(self, settings):
+        if self.on_change is None:
+            return
+        try:
+            self.on_change(settings)
+        except Exception:
+            # The change is saved; a listener's trouble is its own
+            logger.exception("A settings change listener failed")
+
     # --- Settings -----------------------------------------------------------
 
     def _settings_of(self, profile_id):
@@ -655,17 +886,17 @@ class SettingsStore:
             settings = settings.model_copy(deep=True)
         else:
             settings = Settings.model_validate(settings)
-        with self._lock:
+        with self._changing():
             self._store(settings, self._active)
             return self._settings_of(self._active).model_copy(deep=True)
 
     def update(self, patch, profile_id=None):
         """
-        Merge a (partial) dict into the settings and save them. Tracking and
-        gesture settings go to the active profile, or to `profile_id`'s if
-        given. Returns that profile's settings.
+        Merge a (partial) dict into the settings and save them. Tracking,
+        gesture and mouse settings go to the active profile, or to
+        `profile_id`'s if given. Returns that profile's settings.
         """
-        with self._lock:
+        with self._changing():
             profile_id = profile_id or self._active
             data = self._settings_of(profile_id).model_dump(mode="json")
             settings = Settings.model_validate(_merge(data, patch))
@@ -679,7 +910,7 @@ class SettingsStore:
         ids of the profiles that changed.
         """
         changed = []
-        with self._lock:
+        with self._changing():
             for profile_id in [DEFAULT_PROFILE_ID, *self._profiles]:
                 settings = self._settings_of(profile_id)
                 renamed = rename_camera_uids(settings, mapping)
@@ -796,7 +1027,7 @@ class SettingsStore:
 
     def delete_profile(self, profile_id):
         """Delete a profile; if it's the active one, Default becomes so."""
-        with self._lock:
+        with self._changing():
             if profile_id == DEFAULT_PROFILE_ID:
                 raise ProfileError("The Default profile can't be deleted")
             self._profile(profile_id)  # raises if there's none
@@ -810,7 +1041,7 @@ class SettingsStore:
 
     def activate(self, profile_id):
         """Make a profile the active one."""
-        with self._lock:
+        with self._changing():
             if profile_id != DEFAULT_PROFILE_ID:
                 self._profile(profile_id)  # raises if there's none
             self._active = profile_id

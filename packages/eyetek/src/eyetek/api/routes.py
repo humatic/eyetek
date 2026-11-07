@@ -265,8 +265,8 @@ def cancel_job(job_id: str, engine: EngineDep) -> JobInfo:
 @router.get("/settings")
 def get_settings(engine: EngineDep) -> Settings:
     """
-    The settings in use: the machine's, with the active profile's tracking
-    and gesture settings.
+    The settings in use: the machine's, with the active profile's
+    tracking, gesture and mouse settings.
     """
     return engine.settings.get()
 
@@ -276,10 +276,10 @@ def update_settings(
     engine: EngineDep, patch: Annotated[dict, Body()]
 ) -> Settings:
     """
-    Merge a partial settings object. Tracking and gesture settings are
-    saved in the active profile; the others are the machine's, which every
-    profile shares. In the calibrations and models maps, null removes a
-    camera's entry.
+    Merge a partial settings object. Tracking, gesture and mouse settings
+    are saved in the active profile; the others are the machine's, which
+    every profile shares. In the calibrations and models maps, null removes
+    a camera's entry.
     """
     try:
         return engine.settings.update(patch)
@@ -301,8 +301,8 @@ def list_profiles(engine: EngineDep) -> list[ProfileInfo]:
 @router.post("/profiles")
 def create_profile(req: CreateProfile, engine: EngineDep) -> ProfileInfo:
     """
-    Add a profile: its own tracking and gesture settings, starting as a
-    copy of another profile's. It isn't made active.
+    Add a profile: its own tracking, gesture and mouse settings, starting
+    as a copy of another profile's. It isn't made active.
     """
     return engine.create_profile(req.name, req.id, req.copy_from)
 
@@ -328,8 +328,8 @@ def delete_profile(profile_id: str, engine: EngineDep) -> None:
 @router.get("/profiles/{profile_id}/settings")
 def get_profile_settings(profile_id: str, engine: EngineDep) -> Settings:
     """
-    The settings with a profile's tracking and gesture settings, whether or
-    not it's the active profile.
+    The settings with a profile's tracking, gesture and mouse settings,
+    whether or not it's the active profile.
     """
     return engine.settings.settings_of(profile_id)
 
@@ -341,7 +341,7 @@ def update_profile_settings(
     """
     Merge a partial settings object into a profile's, whether or not it's
     the active profile; returns its settings. As with PATCH /settings, the
-    settings other than tracking and gestures are the machine's.
+    settings other than tracking, gestures and mouse are the machine's.
     """
     try:
         return engine.settings.update(patch, profile_id)

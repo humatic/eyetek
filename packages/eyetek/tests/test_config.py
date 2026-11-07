@@ -8,6 +8,7 @@ from eyetek.config import GestureConfig, PipelineConfig, TrackingConfig
 from eyetek.settings import (
     PROFILE_FILE_VERSION,
     SETTINGS_VERSION,
+    MouseSettings,
     ProfileError,
     ProfileNotFound,
     Settings,
@@ -377,6 +378,186 @@ def test_version_1_profiles_report_every_gesture_with_null(tmp_path):
     assert store.get().gestures.gestures is None
 
 
+def test_version_5_settings_gain_mouse_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(dict(version=5, tracking=dict(mode="eyes"))))
+    store = SettingsStore(path)
+    settings = store.get()
+    assert settings.version == SETTINGS_VERSION
+    assert settings.tracking.mode == "eyes"
+    assert settings.mouse == MouseSettings()
+    assert settings.mouse.bindings.left_click == "PUCKER"
+    assert settings.mouse.cursor.diameter_mm == 25
+    store.update(dict(mouse=dict(cursor=dict(diameter_mm=30))))
+    assert read_json(path)["version"] == SETTINGS_VERSION
+    assert SettingsStore(path).get().mouse.cursor.diameter_mm == 30
+
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    data = dict(version=4, name="Alex", tracking=dict(mode="head"))
+    (profiles / "alex.json").write_text(json.dumps(data))
+    store = SettingsStore(path)
+    store.activate("alex")
+    assert store.get().mouse == MouseSettings()
+    assert store.get().tracking.mode == "head"
+    store.update(dict(mouse=dict(follow="click")))
+    assert read_json(profiles / "alex.json")["version"] == PROFILE_FILE_VERSION
+    store = SettingsStore(path)
+    store.activate("alex")
+    assert store.get().mouse.follow == "click"
+
+
+def test_mouse_settings(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    mouse = store.get().mouse
+    assert mouse.bindings.model_dump() == dict(
+        left_click="PUCKER",
+        double_click="SMILE",
+        right_click="BLINK_EITHER",
+        middle_click=None,
+        scroll=None,
+        pause="BROWS_UP",
+        settings=None,
+    )
+
+    # A null binding stays null (it means no gesture), and colors are
+    # normalized to lowercase
+    patch = dict(
+        bindings=dict(left_click=None, middle_click="PUCKER"),
+        cursor=dict(color="#ABCDEF"),
+    )
+    mouse = store.update(dict(mouse=patch)).mouse
+    assert mouse.bindings.left_click is None
+    assert mouse.bindings.middle_click == "PUCKER"
+    assert mouse.cursor.color == "#abcdef"
+    assert SettingsStore(tmp_path / "settings.json").get().mouse == mouse
+
+    # Bindings can trade places in one change; a combined gesture's parts
+    # can be bound once it isn't
+    swap = dict(left_click="SMILE", double_click="PUCKER", middle_click=None)
+    mouse = store.update(dict(mouse=dict(bindings=swap))).mouse
+    assert (mouse.bindings.left_click, mouse.bindings.double_click) == (
+        "SMILE",
+        "PUCKER",
+    )
+    parts = dict(right_click="BLINK_RIGHT", middle_click="BLINK_LEFT")
+    mouse = store.update(dict(mouse=dict(bindings=parts))).mouse
+    assert mouse.bindings.middle_click == "BLINK_LEFT"
+
+    # Each profile has its own
+    store.create_profile("Alex")
+    store.activate("alex")
+    assert store.get().mouse == mouse
+    store.update(dict(mouse=dict(follow="click")))
+    assert store.get().mouse.follow == "click"
+    store.activate("default")
+    assert store.get().mouse.follow == "always"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        dict(bindings=dict(left_click="SMILE")),  # SMILE double-clicks
+        # Blink either (right click) fires with Blink left
+        dict(bindings=dict(middle_click="BLINK_LEFT")),
+        dict(bindings=dict(left_click="WAVE")),
+        dict(bindings=dict(nope="SMILE")),
+        dict(cursor=dict(diameter_mm=0)),
+        dict(cursor=dict(opacity=1.5)),
+        dict(cursor=dict(color="purple")),
+        dict(cursor=dict(color="#abc")),
+        dict(follow="sometimes"),
+        dict(targeting=dict(zoom="maybe")),
+        dict(targeting=dict(magnification=1)),
+        dict(lost_after_ms=0),
+    ],
+)
+def test_invalid_mouse_settings_are_rejected(tmp_path, patch):
+    store = SettingsStore(tmp_path / "settings.json")
+    with pytest.raises(ValidationError):
+        store.update(dict(mouse=patch))
+    assert store.get().mouse == MouseSettings()
+
+
+def test_on_change_tells_about_the_settings_in_use(tmp_path):
+    changes = []
+    store = SettingsStore(tmp_path / "settings.json", on_change=changes.append)
+    store.update(dict(tracking=dict(mode="head", cameras=["Old"])))
+    assert [s.tracking.mode for s in changes] == ["head"]
+    store.update(dict(tracking=dict(mode="head")))  # nothing changes
+    with pytest.raises(ValidationError):
+        store.update(dict(tracking=dict(mode="x")))
+    assert len(changes) == 1
+
+    # Another profile's own settings aren't in use, but the machine's
+    # settings are everyone's
+    store.create_profile("Alex")
+    store.update(dict(tracking=dict(mode="eyes")), "alex")
+    assert len(changes) == 1
+    store.update(dict(autostart=True), "alex")
+    assert len(changes) == 2 and changes[-1].autostart
+
+    # Another profile becoming active, with other settings; cameras renamed
+    store.activate("alex")
+    assert len(changes) == 3 and changes[-1].tracking.mode == "eyes"
+    store.activate("alex")
+    assert len(changes) == 3
+    store.rename_cameras({"Old": "New"})
+    assert len(changes) == 4 and changes[-1].tracking.cameras == ["New"]
+    store.delete_profile("alex")
+    assert len(changes) == 5 and changes[-1].tracking.mode == "head"
+
+    # Replacing the settings; another profile with the same settings
+    store.set(store.get().model_copy(update=dict(autostart=False)))
+    assert len(changes) == 6 and not changes[-1].autostart
+    store.set(store.get())
+    store.create_profile("Same")
+    store.activate("same")
+    store.activate("default")
+    assert len(changes) == 6
+
+    # The listener gets its own copy, and its trouble is its own
+    changes[-1].tracking.mode = "body"
+    assert store.get().tracking.mode == "head"
+    store.on_change = lambda settings: 1 / 0
+    assert (
+        store.update(dict(tracking=dict(mode="eyes"))).tracking.mode == "eyes"
+    )
+    assert store.get().tracking.mode == "eyes"
+
+
+def test_on_change_may_change_the_settings(tmp_path):
+    # It's called outside the store's lock, in the order of the changes
+    seen = []
+    store = SettingsStore(tmp_path / "settings.json")
+
+    def listener(settings):
+        seen.append(settings.tracking.mode)
+        if settings.tracking.mode == "head":
+            store.update(dict(tracking=dict(smoothing=1.0)))
+
+    store.on_change = listener
+    store.update(dict(tracking=dict(mode="head")))
+    assert seen == ["head", "head"]
+    assert store.get().tracking.smoothing == 1.0
+
+
+def test_on_change_tells_about_a_change_that_failed_half_way(tmp_path):
+    changes = []
+    path = tmp_path / "settings.json"
+    store = SettingsStore(path, on_change=changes.append)
+    store.create_profile("Alex")
+    store.activate("alex")
+    changes.clear()
+    # A newer Eyetek wrote the settings file since: the profile's part of
+    # the change is saved, the machine's isn't
+    path.write_text(json.dumps(dict(version=SETTINGS_VERSION + 1)))
+    with pytest.raises(SettingsTooNew):
+        store.update(dict(tracking=dict(mode="head"), autostart=True))
+    assert store.get().tracking.mode == "head"
+    assert [s.tracking.mode for s in changes] == ["head"]
+
+
 FOV = dict(resolution=[640, 480], degrees=[54.4, 41.9], source="chessboard")
 
 
@@ -463,7 +644,7 @@ def test_profiles_keep_their_own_settings(tmp_path):
     # On disk: the profile's file holds only its own settings
     data = read_json(tmp_path / "profiles" / "alex.json")
     assert data["name"] == "Alex" and data["tracking"]["mode"] == "eyes"
-    assert set(data) == {"version", "name", "tracking", "gestures"}
+    assert set(data) == {"version", "name", "tracking", "gestures", "mouse"}
     assert read_json(tmp_path / "settings.json")["tracking"]["mode"] == "head"
 
     # Profiles are there after a restart, with the Default one active
