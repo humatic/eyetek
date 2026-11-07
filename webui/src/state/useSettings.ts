@@ -1,18 +1,17 @@
-// The server's saved settings (the machine's, with the active profile's).
-// Changes save at once and, while tracking runs, apply right away
-// (re-applying the settings only restarts what changed). They load again
-// when another profile becomes active.
+// The server's saved settings (the machine's, with the active profile's),
+// kept current by the event stream (see ServerProvider), so they load again
+// when another profile becomes active. Changes save at once and, while
+// tracking runs, apply right away (re-applying the settings only restarts
+// what changed).
 
 import { useCallback, useState } from "react"
 import { toast } from "sonner"
 
 import { api, type Settings } from "@/api/client"
 import { useServer } from "@/state/server"
-import { useData } from "@/state/useData"
 
 export function useSettings() {
-  const { status } = useServer()
-  const { data: settings, setData } = useData(api.settings, [status?.profile.id])
+  const { status, settings, setSettings } = useServer()
   const [saving, setSaving] = useState(false)
   const running = status?.pipeline.state === "running" || status?.pipeline.state === "starting"
 
@@ -21,7 +20,7 @@ export function useSettings() {
       setSaving(true)
       try {
         const saved: Settings = await api.updateSettings(patch)
-        setData(saved)
+        setSettings(saved) // ahead of its event
         if (running) await api.start()
         return saved
       } catch (e) {
@@ -30,7 +29,7 @@ export function useSettings() {
         setSaving(false)
       }
     },
-    [running, setData],
+    [running, setSettings],
   )
 
   return { settings, update, saving }

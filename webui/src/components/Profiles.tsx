@@ -1,4 +1,4 @@
-// Profiles: each has its own tracking and gesture settings, while the rest
+// Profiles: each has its own tracking, gesture and mouse settings, while the rest
 // (the screen, the cameras' details, extra cameras, startup) belong to this
 // computer. The header shows the active profile and switches it; the System
 // page manages them; "All profiles" marks the settings every profile shares.
@@ -125,9 +125,10 @@ export function ProfilesCard() {
       <CardHeader>
         <CardTitle className="text-xl">Profiles</CardTitle>
         <CardDescription>
-          Each profile has its own tracking and gesture settings: the camera, mode, steadiness, active calibration and
-          gestures. The screen size, the cameras' details, extra cameras and startup belong to this computer, and every
-          profile shares them, as it does calibrations and gesture recordings.
+          Each profile has its own tracking, gesture and mouse settings: the camera, mode, steadiness, active
+          calibration, gestures, and the mouse's gestures, cursor and clicking. The screen size, the cameras' details,
+          extra cameras and startup belong to this computer, and every profile shares them, as it does calibrations and
+          gesture recordings.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">

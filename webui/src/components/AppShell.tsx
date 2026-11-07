@@ -1,7 +1,7 @@
 // Page frame: header with the navigation, the active profile, and the
 // server's connection state.
 
-import { Crosshair, Hand, LayoutDashboard, Server, Video } from "lucide-react"
+import { Crosshair, Hand, LayoutDashboard, MousePointer2, Server, Video } from "lucide-react"
 import type { ReactNode } from "react"
 import { NavLink, useLocation } from "react-router"
 
@@ -16,6 +16,7 @@ const NAV = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/tracking", label: "Tracking", icon: Crosshair },
   { to: "/gestures", label: "Gestures", icon: Hand },
+  { to: "/mouse", label: "Mouse", icon: MousePointer2 },
   { to: "/monitor", label: "Monitor", icon: Video },
   { to: "/system", label: "System", icon: Server },
 ]
@@ -55,8 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Logo className="size-8" />
             Eyetek
           </NavLink>
-          {/* Phones: a row of tabs under the logo, icon above label */}
-          <nav aria-label="Main" className="order-last grid w-full grid-cols-5 gap-1 sm:order-none sm:flex sm:w-auto">
+          {/* Phones: a row of tabs under the logo, icon above label; six fit
+              a 375px-wide screen with small labels and little padding */}
+          <nav aria-label="Main" className="order-last grid w-full grid-cols-6 gap-1 sm:order-none sm:flex sm:w-auto">
             {NAV.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
@@ -64,7 +66,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 end={end}
                 className={({ isActive }) =>
                   cn(
-                    "flex h-14 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    "flex h-14 flex-col items-center justify-center gap-1 rounded-md px-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                     "sm:h-11 sm:flex-row sm:gap-2 sm:px-3 sm:text-base",
                     isActive && "bg-accent font-medium text-accent-foreground",
                   )
