@@ -173,7 +173,7 @@ separate setups apart. Inside:
 
 | Path | Contents |
 |---|---|
-| `settings.json` | What's known about the screen and cameras, extra cameras, startup, and the Default profile's camera, tracking mode, gestures and active models |
+| `settings.json` | What's known about the screen and cameras, extra cameras, startup, and the Default profile's camera, tracking mode, gestures, mouse settings and active models |
 | `profiles/` | Each other [profile](user-guide.md#profiles)'s settings |
 | `.instance-id` | This installation's ID, part of every camera's ID |
 | `calib/` | Tracking calibrations, and the recordings they were made from |

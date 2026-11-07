@@ -69,6 +69,7 @@ today are:
 | `target` | When an app sends one | An on-screen target (e.g. during calibration) |
 | `stream` | When an app sends one | A sample of an external data stream |
 | `status` | When the server's state changes | Tracking, recording, session and job status |
+| `settings` | When the saved settings change, or another profile becomes active | The settings in use: the machine's, with the active profile's |
 | `job` | As training jobs progress | A job's progress and result |
 
 A position event:
@@ -332,9 +333,10 @@ A few rules follow from that:
   its own folders only. A copy elsewhere is invisible to Eyetek and its
   web app, and goes out of date as soon as the user calibrates again.
 - **Keep per-user settings in profiles.** A profile per user (or per
-  setup) holds their camera, mode, steadiness, calibration and gestures.
-  Your app stores the profile's ID; Eyetek writes the profile, including
-  the changes made in its web app while the profile is active.
+  setup) holds their camera, mode, steadiness, calibration, gestures and
+  mouse settings. Your app stores the profile's ID; Eyetek writes the
+  profile, including the changes made in its web app while the profile is
+  active.
 - **Make models where Eyetek keeps them.** Your app can calibrate with
   its own screens ([custom calibration screens](#custom-calibration-screens)):
   the new model lands in Eyetek's data folder, and becomes the camera's
@@ -352,12 +354,14 @@ A few rules follow from that:
 
 ### Profiles
 
-A profile is a named set of tracking and gesture settings: the camera, the
-mode, steadiness, each camera's active calibration and gesture model, and
-which gestures to report. The rest of the settings (the screen's size,
-what's known about each camera, extra cameras, and startup) belong to the
-machine, and every profile shares them, as it does calibrations, gesture
-models and recordings.
+A profile is a named set of tracking, gesture and mouse settings: the
+camera, the mode, steadiness, each camera's active calibration and gesture
+model, which gestures to report, and the settings of Eyetek Mouse, a
+desktop app to come (`mouse`: the gestures that click, the cursor, where
+clicks land, and the monitor). The rest of the settings (the screen's
+size, what's known about each camera, extra cameras, and startup) belong
+to the machine, and every profile shares them, as it does calibrations,
+gesture models and recordings.
 
 One profile is active at a time: the Default one, unless the user or an
 app chooses another (in the web app's header, with `eyetek serve --profile
@@ -468,8 +472,8 @@ first, then open the web app in a new browser tab:
   if it runs with `--public`, which requires a token. Add it to the link
   once (`http://192.168.1.20:8080/tracking?token=...`); the browser then
   remembers it.
-- **Pages**: `/` (overview), `/tracking`, `/gestures`, `/monitor`,
-  `/system`.
+- **Pages**: `/` (overview), `/tracking`, `/gestures`, `/mouse`,
+  `/monitor`, `/system`.
 
 
 ## Python client reference
@@ -486,7 +490,7 @@ context manager, or call `close()`. Return types are models from
 | `is_running()` | `bool` | Whether a server answers at the URL, without raising |
 | `info()` | `Info` | Versions, platform and model device |
 | `status()` | `EngineStatus` | The current state: tracking, recording, session, jobs |
-| `meta()` | `Meta` | Gestures, tracking modes and calibration options |
+| `meta()` | `Meta` | Gestures, tracking modes, calibration options, and the mouse's actions and default settings |
 | `cameras()` | `list[CameraModel]` | Connected cameras |
 | `pipeline()` | `PipelineStatus` | What tracking runs |
 | `start(overrides=..., client=...)` | `EngineStatus` | Starts tracking with the settings, or applies changed ones; optionally with [settings of your own](#settings-of-your-own) for this run |
@@ -494,7 +498,7 @@ context manager, or call `close()`. Return types are models from
 | `stop()` | `EngineStatus` | Stops tracking |
 | `wait_until_running(timeout=60, interval=0.25)` | `PipelineStatus` | Waits until the camera delivers frames; raises on error or timeout |
 | `settings()` | `Settings` | The settings: the machine's, with the active profile's |
-| `update_settings(patch)` | `Settings` | Merges a partial settings dict; tracking and gesture settings go to the active profile |
+| `update_settings(patch)` | `Settings` | Merges a partial settings dict; tracking, gesture and mouse settings go to the active profile |
 | `profiles()` | `list[ProfileInfo]` | Every [profile](#profiles), the Default one first |
 | `create_profile(name, profile_id=None, copy_from=None)` | `ProfileInfo` | Adds a profile, with another's settings (default: the Default profile's) |
 | `rename_profile(profile_id, name)`, `delete_profile(profile_id)` | `ProfileInfo`, `None` | Renames or deletes a profile |
@@ -512,7 +516,7 @@ context manager, or call `close()`. Return types are models from
 | `recording()` | `RecordingInfo` or `None` | The recording in progress |
 | `start_recording(kind="record", extra=None, plugins=None)` | `RecordingInfo` | Starts recording, with optional `extra` data saved alongside, and recorder `plugins` (import paths) |
 | `stop_recording()` | `RecordingInfo` or `None` | Stops recording |
-| `events(types=("position", "gesture", "status", "job"))` | iterator of events | Streams events until the loop breaks |
+| `events(types=("position", "gesture", "status", "job"))` | iterator of events | Streams events, as typed objects (`PositionEvent`, `GestureEvent`, `StatusEvent`, `SettingsEvent`, ...), until the loop breaks |
 | `ingest()` | `Ingest` | A connection for sending data (below) |
 
 `Ingest`, used as a context manager, has `send_target(origin, coord,
@@ -539,7 +543,8 @@ HTTP status (`status_code`). Its subclasses are `BadRequest` (400, 422),
 `ws://127.0.0.1:8080/api/v1/events?types=position,gesture` streams events
 as JSON text messages. `types` is a comma-separated list of the event types
 above; without it, the stream sends `position`, `gesture`, `status` and
-`job`. When `status` is among the types, the current status comes first.
+`job`. When `status` is among the types, the current status comes first,
+and when `settings` is, the current settings.
 
 `ws://127.0.0.1:8080/api/v1/ingest` takes messages from apps:
 
@@ -627,7 +632,7 @@ needs internet access), and its OpenAPI schema is committed as
 
 | Endpoints | Purpose |
 |---|---|
-| `GET /health`, `/info`, `/status`, `/meta` | Liveness; version and machine; current state; gestures, tracking modes and calibration options |
+| `GET /health`, `/info`, `/status`, `/meta` | Liveness; version and machine; current state; gestures, tracking modes, calibration options, and the mouse's actions and default settings |
 | `GET /cameras` | Connected cameras |
 | `GET`, `PUT /pipeline`; `POST /pipeline/start`, `/pipeline/stop` | What tracking runs; start it with the saved settings (and optional overrides), or stop it |
 | `GET`, `PATCH /settings` | The settings, the machine's and the active profile's (a partial object merges into them) |
@@ -745,6 +750,6 @@ these ways:
 
 > **The token doesn't cover the ZeroMQ event stream.** With `--public`,
 > anyone on the network can read Eyetek's events on port 15578 (positions,
-> gestures, status and the rest), though not send any. Eyetek's other ZeroMQ
-> ports, its internal bus and video broadcast, stay on `127.0.0.1`. Use
-> `--public` on trusted networks only.
+> gestures, status, settings and the rest), though not send any. Eyetek's
+> other ZeroMQ ports, its internal bus and video broadcast, stay on
+> `127.0.0.1`. Use `--public` on trusted networks only.

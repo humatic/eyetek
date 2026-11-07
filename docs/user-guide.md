@@ -10,7 +10,9 @@ apps that use it.
 - [Tracking](#tracking)
 - [Calibrate tracking](#calibrate-tracking)
 - [Test tracking](#test-tracking)
+- [Record targets](#record-targets)
 - [Gestures](#gestures)
+- [Mouse](#mouse)
 - [Monitor](#monitor)
 - [Tips for good results](#tips-for-good-results)
 - [Start Eyetek at login](#start-eyetek-at-login)
@@ -275,6 +277,59 @@ gestures you want first, then train once.
 ![Screenshot coming soon: testing gestures](images/gesture-test.png)
 
 
+## Mouse
+
+<!-- Screenshot to come: docs/images/mouse.png, once the page is final. -->
+
+The **Mouse** page holds the settings of Eyetek Mouse, a desktop app that
+moves the mouse pointer where you point and clicks with gestures. It isn't
+included in this version yet; meanwhile, Eyetek keeps its settings with
+your profile, ready for it. Eyetek itself doesn't move the pointer (see
+[How Eyetek works](#how-eyetek-works)).
+
+- **Gestures**: the gesture that triggers each action, or none. A gesture
+  can trigger only one action. To start with, Pucker left-clicks, Smile
+  double-clicks, Blink either right-clicks and Brows up pauses. A
+  combined gesture fires with its parts, so while *Blink either* has an
+  action, *Blink left* and *Blink right* can't have another. The page
+  says when a gesture you've chosen isn't trained or reported, or when
+  gestures are off, with a button to turn them on, report them, or go
+  and record them.
+    - **Left click**, **Right click** and **Middle click** hold the
+      button down while the gesture lasts: a short gesture clicks, a long
+      one drags.
+    - **Double click**: two left clicks where you point.
+    - **Scroll**: while the gesture lasts, looking above or below where it
+      started scrolls up or down.
+    - **Pause**: stops the mouse from moving and clicking until you make
+      the gesture again. Held, it opens the mouse's menu.
+    - **Settings**: opens this page. The mouse's menu offers it too.
+- **Cursor**: the circle the mouse draws where you point, with a preview:
+  its **Diameter** on the screen, in millimeters (a click lands within
+  it), its **Opacity** and **Color**, and whether a **Crosshair** marks
+  its center.
+- **Clicking**: how the pointer and clicks follow the circle.
+    - **Pointer follows**: *Always* keeps the system's pointer on the
+      circle, so hovering works; *On clicks* moves it only when a click
+      fires, so looking around doesn't open menus.
+    - **Click lands**: *On the likeliest control* clicks a button, link
+      or field within the circle (found through the system's
+      accessibility tree, else from the screen's pixels); *On the
+      crosshair* clicks the circle's center.
+    - **Zoom**: whether a click first magnifies what's under the circle,
+      for you to pick within it: *Never*, *When unsure* (when the control
+      is in doubt) or *Always*. **Magnification** sets how much.
+    - **Lost after**: without a position for this long, the circle shows
+      that your face is lost, and clicks are ignored.
+- **Screen**: the **Monitor** your tracking was calibrated on, by name
+  (empty for the main one), and the **Screen size**, which turns Eyetek's
+  centimeters into pixels and so sets the circle's size (96 pixels per
+  inch until it's set); **Set** takes you to where you measure it.
+- **Reset to defaults** puts every setting on the page back.
+
+Changes are saved right away, in the active profile.
+
+
 ## Monitor
 
 The **Monitor** page shows what the cameras see, live, while tracking
@@ -414,9 +469,10 @@ see [Security and remote access](integration.md#security-and-remote-access).
 ## Profiles
 
 Profiles let several people share one computer, each with their own
-tracking and gesture settings: the camera, mode, steadiness, active
-calibration, and gestures. The header shows the active profile; choose
-another there. Everything you change applies to the active profile.
+tracking, gesture and mouse settings: the camera, mode, steadiness, active
+calibration, gestures, and the [Mouse](#mouse) page's settings. The header
+shows the active profile; choose another there. Everything you change
+applies to the active profile.
 
 Some settings belong to the computer, and every profile shares them: the
 screen size, the cameras' details, extra cameras on the Monitor page, and

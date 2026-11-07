@@ -172,12 +172,28 @@ server and its clients, so a change to the API takes a few steps:
 
 1. Change the endpoints (`api/routes.py`, `api/ws.py`) or the models they
    use, and test them (`tests/test_api.py`).
-2. Regenerate the schema and the code generated from it:
+2. For a new event type, add it to `EVENT_TYPES` and `EventTypeName` in
+   `events.py` (an assert keeps them in step), give it a model in
+   `api/schemas.py`, and list that in `EVENT_MODELS` in `api/app.py`,
+   which puts the WebSocket events into the schema.
+3. For a change to the settings' shape, bump `SETTINGS_VERSION` and
+   `PROFILE_FILE_VERSION` in `settings.py` and the `version` literals of
+   `Settings` and `ProfileData`, add a step in `_migrate` and
+   `_migrate_profile` that brings older files up to date, and test that a
+   file of the previous version loads (`tests/test_config.py`).
+4. Regenerate the schema and the code generated from it:
    `just codegen`.
-3. Add the call to the Python client (`eyetek_client/_base.py`,
+5. Add the call to the Python client (`eyetek_client/_base.py`,
    `client.py` and `aio.py`), and to the web app's client
-   (`webui/src/api/client.ts`) if it uses it.
-4. Commit the regenerated files with the change.
+   (`webui/src/api/client.ts`) if it uses it. A new event type goes in
+   the client's `EVENT_MODELS` (`eyetek_client/_base.py`) and its exports
+   (`__init__.py`), and in `EventType` and `ServerEvent` in
+   `webui/src/api/events.ts`.
+6. Document the change in [`docs/integration.md`](integration.md) (the
+   events and endpoint tables) and in the
+   [changelog](https://github.com/humatic/eyetek/blob/main/CHANGELOG.md),
+   under *Unreleased*.
+7. Commit the regenerated files with the change.
 
 The tests fail when the committed schema is out of date, and CI fails when
 the generated code is. Response models derive from `ResponseModel`

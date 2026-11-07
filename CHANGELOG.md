@@ -6,6 +6,39 @@ the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
 what's planned.
 
 
+## Unreleased
+
+### Added
+
+- **Mouse** in the web app, a new page after Gestures, holds the settings
+  of **Eyetek Mouse**, a desktop app to come (a separate package, built on
+  the API) that moves the system's pointer where you point and clicks
+  with gestures; nothing moves the pointer yet. **Mouse → Gestures**
+  chooses the gesture for each action (left, double, right and middle
+  click, scroll, pause and settings; a gesture triggers at most one),
+  **Mouse → Cursor** the circle the mouse draws where you point (diameter,
+  opacity, color, crosshair), **Mouse → Clicking** when the pointer
+  follows the circle, where a click lands (the likeliest control within
+  the circle, or its crosshair), whether a click first zooms in and by how
+  much, and how long without a position counts as lost, and
+  **Mouse → Screen** the monitor tracking was calibrated on. Over the API,
+  it's the `mouse` section of the settings, kept per profile like
+  `tracking` and `gestures` (`bindings`, `cursor`, `follow`, `targeting`,
+  `monitor` and `lost_after_ms`), with the actions and the section's
+  defaults in `/meta` (`mouse`). The overview has a Mouse card.
+- `settings` events: the settings in use (the machine's with the active
+  profile's, as `GET /api/v1/settings` returns them), sent whenever the
+  saved settings change or another profile becomes active. Ask for them
+  by name over the WebSocket (the default types are unchanged), where the
+  current settings come first; the ZeroMQ relay forwards them like the
+  rest. Python client: `SettingsEvent`.
+
+### Changed
+
+- The settings file is version 6, and profiles version 5; older ones are
+  updated, gaining the `mouse` section with its defaults.
+
+
 ## 0.10.0 (2026-11-06)
 
 ### Added

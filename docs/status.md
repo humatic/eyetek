@@ -77,5 +77,8 @@ Planned next:
 - **A release on PyPI**, so that `pip install eyetek` works.
 - **Trying macOS and Windows with real webcams**, and documenting
   starting Eyetek at login there.
+- **Eyetek Mouse**, a desktop app that moves the mouse pointer and clicks
+  with your gaze and gestures. Its settings are already in the web app's
+  **Mouse** page.
 
 <!-- Add planned work here; move it to the changelog when it ships. -->
