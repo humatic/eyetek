@@ -28,8 +28,10 @@ from .paint import (
     draw_badge,
     draw_cursor,
     draw_flash,
+    draw_target,
     flash_box,
     rounded,
+    target_box,
 )
 
 
@@ -136,6 +138,23 @@ class Overlay(QWidget):
         )
         return (x, y) + tuple(point[2:])
 
+    def _target(self, view):
+        """The clicked control's outline, in this window's pixels."""
+        if view.target is None:
+            return None
+        x, y, w, h, age = view.target
+        x0, y0 = self._shift((x, y))
+        x1, y1 = self._shift((x + w, y + h))
+        return (x0, y0, x1 - x0, y1 - y0, age)
+
+    @staticmethod
+    def _shows_cursor(view):
+        """The circle is drawn here, except over the menu and the zoom
+        (which draw it themselves)."""
+        if view.mode == Mode.MENU or view.cursor is None:
+            return False
+        return view.zoom is None or not view.zoom.contains(view.cursor)
+
     def _radius(self):
         """The circle's radius, in this window's pixels."""
         screen = self._screen
@@ -172,7 +191,7 @@ class Overlay(QWidget):
         radius = self._radius()
         look = (config.color, config.opacity, config.crosshair, radius)
         scene = []
-        if view.mode != Mode.MENU and view.cursor is not None:
+        if self._shows_cursor(view):
             cursor = self._shift(view.cursor)
             state = (
                 view.lost or not view.running,
@@ -194,6 +213,14 @@ class Overlay(QWidget):
                     flash_box(flash, radius),
                 )
             )
+        target = self._target(view)
+        if target is not None:
+            scene.append(
+                (
+                    ("target", rounded(target[:4]), round(target[4], 2), look),
+                    target_box(target),
+                )
+            )
         whole = self.rect()
         scene = [item for item in scene if item[1].intersects(whole)]
         if self._message:
@@ -212,7 +239,10 @@ class Overlay(QWidget):
         painter = antialiased(self)
         try:
             radius = self._radius()
-            if view.mode != Mode.MENU and view.cursor is not None:
+            target = self._target(view)
+            if target is not None:
+                draw_target(painter, target, config)
+            if self._shows_cursor(view):
                 paused = view.mode == Mode.PAUSED or view.hands_off
                 draw_cursor(
                     painter,

@@ -66,6 +66,22 @@ def draw_flash(painter, flash, radius, config):
     painter.restore()
 
 
+def draw_target(painter, target, config):
+    """The outline of the control a click went to, fading."""
+    x, y, w, h, age = target
+    painter.save()
+    painter.setPen(QPen(color(config.color, 0.9 * (1 - age)), 2))
+    painter.setBrush(Qt.NoBrush)
+    painter.drawRoundedRect(QRectF(x - 2, y - 2, w + 4, h + 4), 4, 4)
+    painter.restore()
+
+
+def target_box(target):
+    x, y, w, h, _ = target
+    m = 2 + MARGIN_PX
+    return QRectF(x - m, y - m, w + 2 * m, h + 2 * m).toAlignedRect()
+
+
 def flash_box(flash, radius):
     """The box a flash is drawn in."""
     x, y, age = flash

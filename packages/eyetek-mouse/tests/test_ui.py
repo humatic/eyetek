@@ -168,3 +168,49 @@ def test_the_menu_repaints_only_what_changed(qt):
     region = menu.show_view(c.view(2.5), config, SCREEN)
     assert not region.isEmpty() and region.boundingRect() != menu.rect()
     assert region.boundingRect().contains(QRect(x, y, w, h))
+
+
+def test_the_clicked_control_is_outlined_and_the_zoom_draws(qt):
+    from eyetek_mouse.core.targeting import Target, zoom_layout
+    from eyetek_mouse.ui.zoom import ZoomWindow
+
+    ok = Target((150, 140, 60, 24), "button")
+    c = Controller(SCREEN, MouseConfig(), lambda anchor, radius: [ok])
+    c.set_connected(True)
+    c.set_tracking(True)
+    for i in range(60):
+        c.on_position(1000 + i * 16, (3.5, 3.8), 1.0 + i / 60)
+        c.tick(1.0 + i / 60)
+    c.on_gesture("PUCKER", True, 1800, 2.0)
+    view = c.view(2.0)
+    assert view.target[:4] == ok.rect
+    overlay = Overlay()
+    overlay.place(MONITOR)
+    region = overlay.show_view(view, MouseConfig(), SCREEN)
+    assert region.contains(QPoint(150, 140))  # its outline's corner
+    assert not overlay.grab().isNull()
+
+    zoom = ZoomWindow()
+    layout = zoom_layout((400, 300), 50, 3, (0, 0, 800, 600))
+    zoom.hint = "Pucker to click"
+    zoom.show_zoom(layout, None, SCREEN)  # no grab: still drawn
+    assert zoom.geometry().getRect() == (175, 75, 450, 450)
+    zoom.show_view(view, MouseConfig(), SCREEN)
+    assert not zoom.grab().isNull()
+    zoom.hide()
+
+
+def test_grabs_are_placed_as_each_qt_platform_takes_them(qt, monkeypatch):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QGuiApplication
+
+    from eyetek_mouse.ui import capture
+
+    class Screen:  # a monitor right of and above the main one
+        def geometry(self):
+            return QRect(1512, -200, 2560, 1440)
+
+    # xcb and windows: the screen's own coordinates; cocoa: global ones
+    assert capture.grab_origin(Screen(), (850, 350)) == (850, 350)
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda: "cocoa")
+    assert capture.grab_origin(Screen(), (850, 350)) == (2362, 150)

@@ -44,10 +44,16 @@ dependencies = [
     "pydantic>=2.6",
     # Qt for the cursor overlay, the menu and the tray icon
     "pyside6-essentials>=6.8",
+    # Finding controls in the screen's pixels
+    "numpy>=1.23",
     # X11's XTest extension (Linux on X11); Wayland uses /dev/uinput
     "python-xlib>=0.33; sys_platform == 'linux'",
+    # AT-SPI, Linux's accessibility tree, over D-Bus
+    "jeepney>=0.8; sys_platform == 'linux'",
     # Quartz events (macOS); Windows needs nothing beyond ctypes
     "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
+    # macOS's accessibility tree (the AX API)
+    "pyobjc-framework-ApplicationServices>=10; sys_platform == 'darwin'",
 ]
 
 [project.scripts]

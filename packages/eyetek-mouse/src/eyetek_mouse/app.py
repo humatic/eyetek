@@ -12,7 +12,7 @@ import webbrowser
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
@@ -20,11 +20,13 @@ from .core.config import MouseConfig, gesture_label
 from .core.controller import (
     Click,
     CloseMenu,
+    CloseZoom,
     Controller,
     Mode,
     Move,
     OpenMenu,
     OpenPage,
+    OpenZoom,
     Press,
     Quit,
     Release,
@@ -32,10 +34,15 @@ from .core.controller import (
 )
 from .core.screen import Monitor, ScreenMap, choose_monitor, px_per_cm
 from .platform import BackendError, create
+from .platform.base import wayland_session
+from .platform.a11y import create_finder
 from .source import Source, address
+from .targeter import Targeter
+from .ui.capture import ScreenGrab, capture_allowed, exclude_from_capture
 from .ui.menu import MenuWindow
 from .ui.overlay import Overlay, overlay_supported
 from .ui.tray import Tray
+from .ui.zoom import ZoomWindow
 
 
 logger = logging.getLogger(__name__)
@@ -45,6 +52,18 @@ RAISE_EVERY_S = 1.0  # keep the overlay above windows opened since
 ERROR_SHOWN_S = 5.0
 ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
 NATIVE_ORIGINS = ("xcb", "windows")  # Qt platforms (see core.screen)
+# Qt platforms whose screen can't be grabbed, nor its controls found
+NO_DESKTOP = ("offscreen", "minimal", "wayland", "wayland-egl")
+
+
+def grabbable_desktop(qt_platform):
+    """
+    Whether the screen can be grabbed and its controls found, on this Qt
+    platform: not without a display, nor in a Wayland session, even with
+    Qt on XWayland (whose screen holds only X11 apps' windows, and whose
+    apps' controls aren't where it says).
+    """
+    return qt_platform not in NO_DESKTOP and not wayland_session()
 
 
 @dataclass
@@ -54,6 +73,7 @@ class Options:
     backend: str = "auto"
     start_tracking: bool = True
     overlay: bool = True
+    find_controls: bool = True  # targeting through the accessibility tree
 
 
 def qt_monitors():
@@ -96,7 +116,12 @@ class MouseApp:
         self.settings = {}
         self.config = MouseConfig()
         self.screen = self._screen_map()
-        self.controller = Controller(self.screen, self.config)
+        self.targeter = self._targeter(options)
+        self.controller = Controller(self.screen, self.config, self.targeter)
+        # Asked at each click: on macOS, a permission may come meanwhile
+        self.controller.can_zoom = lambda: (
+            self.targeter.grab is not None and capture_allowed()
+        )
         self.meta = None
         self.error = None  # why Eyetek can't be reached
         self.incompatible = None  # why this Eyetek doesn't work with it
@@ -106,6 +131,7 @@ class MouseApp:
         self.backend_error = None  # (message, until)
         self._errors_logged = {}  # backend error -> when last logged
         self.last_raise = 0.0
+        self._ticking = False
 
         # One on each monitor, as the circle goes onto all of them
         supported, why = overlay_supported()
@@ -118,6 +144,7 @@ class MouseApp:
             lambda item: self.controller.choose(item, time.monotonic())
         )
         self.menu.place(self.screen.monitor)
+        self.zoom = ZoomWindow()
         self.tray = Tray(
             on_pause=lambda: self.controller.toggle_pause(time.monotonic()),
             on_menu=self.controller.open_menu,
@@ -137,6 +164,41 @@ class MouseApp:
         )
         self.timer = QTimer()
         self.timer.timeout.connect(self.tick)
+
+    def _targeter(self, options):
+        """What finds the controls around a click (see targeter)."""
+        platform = QGuiApplication.platformName()
+        desktop = grabbable_desktop(platform)
+        finder = None
+        if options.find_controls and not desktop and platform != "offscreen":
+            logger.warning(
+                "Clicks land on the crosshair: under Wayland, the controls "
+                "and the screen can't be read"
+            )
+        if options.find_controls and desktop:
+            finder, why = create_finder()
+            if finder is None:
+                logger.warning("No accessibility tree: %s", why)
+            else:
+                logger.info("Controls: %s", finder.name)
+                # While a query runs elsewhere, this thread may be asked
+                # about the mouse's own windows: it keeps answering
+                finder.pump = lambda: QCoreApplication.processEvents(
+                    QEventLoop.ExcludeUserInputEvents, 2
+                )
+                if hasattr(finder, "own_windows"):  # X11's: by their ids
+                    finder.own_windows = lambda: {
+                        int(w.winId())
+                        for w in [*self.overlays, self.menu, self.zoom]
+                    }
+        grab = None
+        if desktop:
+            if self.config.targeting != "exact" or self.config.zoom != "never":
+                capture_allowed(ask=True)  # macOS: its prompt, once
+            grab = ScreenGrab(
+                self.screen, lambda: [*self.overlays, self.menu, self.zoom]
+            )
+        return Targeter(self.screen, finder, grab)
 
     # --- Running ------------------------------------------------------------
 
@@ -169,9 +231,20 @@ class MouseApp:
         self.source.stop()
         self.source.stop_tracking_if_started()
         self.backend.close()
+        if self.targeter.finder is not None:
+            self.targeter.finder.close()
         self.tray.hide()
 
     def tick(self):
+        if self._ticking:  # e.g. a finder's wait answering events
+            return
+        self._ticking = True
+        try:
+            self._tick()
+        finally:
+            self._ticking = False
+
+    def _tick(self):
         now = time.monotonic()
         self._drain_events(now)
         try:
@@ -296,6 +369,8 @@ class MouseApp:
         for overlay, monitor in zip(self.overlays, self.monitors):
             overlay.place(monitor)
             overlay.show()
+            if not getattr(overlay, "excluded", False):
+                exclude_from_capture(overlay)
 
     def _screen_map(self):
         monitor, found = choose_monitor(self.monitors, self.config.monitor)
@@ -317,7 +392,9 @@ class MouseApp:
         screen = self._screen_map()
         if screen.monitor != self.screen.monitor:
             self.menu.place(screen.monitor)
-        self.screen = screen
+        self.screen = self.targeter.screen = screen
+        if self.targeter.grab is not None:
+            self.targeter.grab.screen = screen
         self.controller.configure(self.config, screen)
 
     # --- Intents ------------------------------------------------------------
@@ -364,10 +441,39 @@ class MouseApp:
             self.menu.raise_()
         elif isinstance(intent, CloseMenu):
             self.menu.hide()
+        elif isinstance(intent, OpenZoom):
+            self._open_zoom(intent.layout)
+        elif isinstance(intent, CloseZoom):
+            self.zoom.hide()
         elif isinstance(intent, OpenPage):
             self.open_page(intent.path)
         elif isinstance(intent, Quit):
             self.qt.quit()
+
+    def _open_zoom(self, layout):
+        grab = self.targeter.grab
+        pixmap = None
+        if grab is not None:
+            x, y, span = layout.source
+            pixmap = grab.pixmap((x, y, span, span))
+        if pixmap is None:
+            # Nothing to show: the click goes to the likeliest control
+            logger.warning("Can't grab the screen for the zoom")
+            self.controller.zoom_failed(time.monotonic())
+            self.execute(self.controller.drain())
+            return
+        self.zoom.hint = self._zoom_hint()
+        self.zoom.show_zoom(layout, pixmap, self.screen)
+
+    def _zoom_hint(self):
+        parts = []
+        left = self.config.bindings.get("left_click")
+        if left:
+            parts.append(f"{gesture_label(left)} to click")
+        pause = self.config.bindings.get("pause")
+        if pause:
+            parts.append(f"{gesture_label(pause)} to close")
+        return " · ".join(parts)
 
     def open_page(self, path):
         url = self.url + path
@@ -382,6 +488,8 @@ class MouseApp:
         self.tray.set_paused(view.mode == Mode.PAUSED)
         if view.mode == Mode.MENU:
             self.menu.show_view(view, self.config, self.screen)
+        elif view.mode == Mode.ZOOM:
+            self.zoom.show_view(view, self.config, self.screen)
         if not self.overlays:
             return
         message = self.message(view, now)
@@ -397,6 +505,8 @@ class MouseApp:
                 overlay.raise_()
             if view.mode == Mode.MENU:
                 self.menu.raise_()  # the menu stays on top
+            elif view.mode == Mode.ZOOM:
+                self.zoom.raise_()
 
     def message(self, view, now):
         """The overlay's badge, if any."""

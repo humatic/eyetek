@@ -323,6 +323,31 @@ def test_an_overlay_on_each_monitor(app):
         overlay.hide()
 
 
+def test_the_zoom_opens_and_closes(app):
+    from PySide6.QtGui import QPixmap
+
+    from eyetek_mouse.core.controller import CloseZoom, OpenZoom
+    from eyetek_mouse.core.targeting import zoom_layout
+
+    # Offscreen, the screen can't be grabbed: no zoom from the controller,
+    # and one asked for anyway falls back to clicking
+    assert app.targeter.grab is None and not app.controller.can_zoom()
+    layout = zoom_layout((400, 300), 50, 3, app.screen.area_at((0, 0)))
+    app.execute([OpenZoom(layout)])
+    assert not app.zoom.isVisible()
+
+    class Grab:
+        def pixmap(self, rect):
+            return QPixmap(30, 30)
+
+    app.targeter.grab = Grab()
+    app.execute([OpenZoom(layout)])
+    assert app.zoom.isVisible() and app.zoom.layout_ == layout
+    assert app.zoom.hint == "Pucker to click · Brows up to close"
+    app.execute([CloseZoom()])
+    assert not app.zoom.isVisible()
+
+
 def test_pages_open_on_the_server(monkeypatch):
     opened = []
     monkeypatch.setattr("webbrowser.open", opened.append)
