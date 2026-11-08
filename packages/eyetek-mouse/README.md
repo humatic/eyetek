@@ -9,7 +9,10 @@ and raise your eyebrows to pause.
 
 A semi-transparent circle shows where Eyetek thinks you point, with a
 small crosshair at its center. A click lands where you pointed just before
-the gesture began, since making a face moves it a little.
+the gesture began, since making a face moves it a little, on the likeliest
+control there: the system's accessibility tree says where buttons, links
+and fields are. When two are about as near, a zoom magnifies them, for you
+to pick one.
 
 ```bash
 pip install eyetek-mouse

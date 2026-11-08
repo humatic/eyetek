@@ -302,9 +302,10 @@ it has only been tried on Linux with X11.
     It checks that the pointer can be moved, with any permission it
     needs (see [Set up your computer](#set-up-your-computer)), your
     monitors, that the circle can be drawn, that Eyetek is running and
-    the same version, tracking and its calibration, the screen size, and
-    that each gesture you've chosen is trained and reported. Fix what it
-    marks as a problem.
+    the same version, tracking and its calibration, the screen size,
+    that each gesture you've chosen is trained and reported, and whether
+    clicks can find controls (the accessibility tree, and grabbing the
+    screen). Fix what it marks as a problem.
 
 3. **Try your gestures safely**: `eyetek mouse --dry-run` draws the
    circle and writes each click in the terminal, without moving the
@@ -356,8 +357,43 @@ joystick.
 - **Settings**, if you give it a gesture, opens the Mouse page in your
   browser.
 
-For now, a click lands on the crosshair. Snapping to the likeliest
-control and zooming come in a later version.
+### Where a click lands
+
+A click goes to the likeliest control near where you pointed, so that it
+needn't be exact:
+
+- **On a control** (a button, link, field, check box, tab, menu item, list
+  row...): there, kept a little inside its edges.
+- **Beside one**: on the nearest control the circle reaches. It's outlined
+  a moment, so you see what was clicked.
+- **Between two about as near**: the **zoom** opens instead. It shows
+  what's around the circle, magnified, in a box with a colored border.
+  Point at what you want in it, and make the click gesture again: it
+  clicks there. Look before you click: a gesture made the instant the zoom
+  appears is ignored, as your eyes hadn't reached it yet. Any click gesture works in the zoom (a double click, a
+  right click). The pause gesture closes it, as does pointing outside it
+  or leaving it for 10 seconds.
+- **Anywhere else**: on the crosshair.
+
+The controls come from the system's accessibility tree, which apps keep
+for screen readers. It says what can be clicked, and where. Where an app
+has none, Eyetek Mouse looks at the screen's pixels for shapes the size
+of a control. On Linux, GTK apps publish their controls, but browsers,
+Electron and Qt apps only once the desktop's accessibility is on. On
+GNOME:
+
+```bash
+gsettings set org.gnome.desktop.interface toolkit-accessibility true
+```
+
+Restart those apps after turning it on. Under Wayland, neither the
+accessibility tree nor the screen's pixels can be read, so clicks land on
+the crosshair, and there's no zoom. While Eyetek Mouse looks at the
+screen's pixels, or opens the zoom, the circle disappears for an instant,
+so that it isn't in the picture.
+
+To always click on the crosshair, or to use the zoom never or every time,
+see **Clicking** on [the Mouse page](#the-mouse-page).
 
 While your face is lost, while Eyetek Mouse is paused, and while tracking
 is off or Eyetek can't be reached, it lets go of any button held, and
@@ -387,22 +423,33 @@ Mouse runs.
 
 ### Set up your computer
 
-| Platform | Moves the pointer with | Setup | The circle |
-|---|---|---|---|
-| Windows | SendInput | None | Yes |
-| macOS | Quartz events | The Accessibility permission | Yes |
-| Linux, X11 | XTest | None | Yes, with a compositing manager |
-| Linux, Wayland | `/dev/uinput` | Permission to write `/dev/uinput` | No |
+| Platform | Moves the pointer with | Finds controls with | Setup | The circle |
+|---|---|---|---|---|
+| Windows | SendInput | UI Automation | None | Yes |
+| macOS | Quartz events | The AX API | The Accessibility permission, and Screen Recording for the zoom | Yes |
+| Linux, X11 | XTest | AT-SPI | None (the desktop's accessibility for browsers) | Yes, with a compositing manager |
+| Linux, Wayland | `/dev/uinput` | Nothing yet: clicks land on the crosshair | Permission to write `/dev/uinput` | No |
 
 Only Linux with X11 has been tried so far; Windows, macOS and Wayland are
 untested. `eyetek mouse doctor` says what's missing on yours.
 
 - **Windows**: the windows of programs running as administrator ignore
-  Eyetek Mouse, unless it runs as administrator too.
+  Eyetek Mouse, unless it runs as administrator too. The circle is left
+  out of screen captures (from Windows 10 version 2004), so that it's not
+  in the zoom's picture: it doesn't show in screen recordings or shared
+  screens either.
 - **macOS**: the app that runs Eyetek Mouse, such as Terminal, needs the
   Accessibility permission, in System Settings > Privacy & Security >
   Accessibility. `eyetek mouse doctor` asks for it. Start Eyetek Mouse
-  again after allowing it.
+  again after allowing it. To find controls in the screen's pixels where
+  an app doesn't publish them, and for the zoom, it needs the Screen
+  Recording permission too, in the same place: Eyetek Mouse and its
+  doctor ask for it. Chrome and Electron apps
+  may not publish their web pages' controls until a screen reader has
+  asked them; there, clicks snap from the pixels.
+- **Linux, X11**: browsers, Electron and Qt apps publish their controls
+  only once the desktop's accessibility is on (see [Where a click
+  lands](#where-a-click-lands)).
 - **Linux, Wayland**: Eyetek Mouse moves the pointer through a virtual
   input device, `/dev/uinput`, which needs permission to write it. A udev
   rule gives it to the person logged in at the computer. Create
@@ -466,15 +513,13 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
     - **Pointer follows**: *Always* keeps the system's pointer on the
       circle, so hovering works; *On clicks* moves it only when a click
       fires, so looking around doesn't open menus.
-    - **Click lands** and **Zoom** are saved, but Eyetek Mouse doesn't use
-      them yet: for now, a click lands on the crosshair. Snapping to the
-      likeliest control and zooming come in a later version. **Click
-      lands** will choose between *On the likeliest control*, a button,
-      link or field within the circle, and *On the crosshair*, the
-      circle's center. **Zoom** will choose whether a click first
-      magnifies what's under the circle, for you to pick within it:
-      *Never*, *When unsure* (when the control is in doubt) or *Always*;
-      **Magnification** sets how much.
+    - **Click lands**: *On the likeliest control* near where you pointed
+      (see [Where a click lands](#where-a-click-lands)), or *On the
+      crosshair*, the circle's center, whatever is there.
+    - **Zoom**: whether a click first magnifies what's around the
+      circle, for you to point at what you want and click again:
+      *Never*, *When unsure* (when two controls are about as near) or
+      *Always*. **Magnification** sets how much.
     - **Lost after**: without a position for this long, the circle shows
       that your face is lost, and clicks are ignored.
 - **Screen**: the **Monitor** your tracking was calibrated on, by name

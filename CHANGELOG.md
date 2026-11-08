@@ -27,8 +27,13 @@ which come from the repository's `v*` tags. See
   click. Moving a real mouse pauses it for 3 seconds (except under Wayland),
   and a tray icon, where the desktop has one, pauses and quits it too. Its
   settings are on the web app's **Mouse** page, and changes apply while it
-  runs. For now, a click lands on the circle's crosshair: snapping to the
-  likeliest control and zooming come later. Run it with `eyetek mouse` (or
+  runs. A click goes to the likeliest control near where you pointed: the
+  one you pointed at, else the nearest the circle reaches, outlined a
+  moment. The controls come from the system's accessibility tree (UI
+  Automation on Windows, the AX API on macOS, AT-SPI on Linux), else from
+  shapes in the screen's pixels. When two are about as near, a zoom
+  magnifies what's around the circle, and the click gesture made again
+  clicks what you point at in it. Run it with `eyetek mouse` (or
   `eyetek-mouse`) while `eyetek serve` runs: it starts tracking if it isn't
   running, and stops it again on quit (`--no-start` leaves it alone).
   `eyetek mouse doctor` checks the pointer backend and its permission, the
@@ -46,9 +51,9 @@ which come from the repository's `v*` tags. See
   the mouse draws where you point (diameter, opacity, color, crosshair),
   **Mouse → Clicking** when the pointer follows the circle, where a click
   lands (the likeliest control within the circle, or its crosshair) and
-  whether a click first zooms in and by how much (both saved, but not
-  used by Eyetek Mouse yet), and how long without a position counts as
-  lost, and **Mouse → Screen** the monitor tracking was calibrated on.
+  whether a click first zooms in and by how much, and how long without a
+  position counts as lost, and **Mouse → Screen** the monitor tracking
+  was calibrated on.
   Over the API, it's the `mouse` section of the settings, kept per
   profile like `tracking` and `gestures` (`bindings`, `cursor`, `follow`,
   `targeting`, `monitor` and `lost_after_ms`), with the actions and the

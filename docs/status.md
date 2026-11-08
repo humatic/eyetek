@@ -79,9 +79,8 @@ Planned next:
 - **A release on PyPI**, so that `pip install eyetek` works.
 - **Trying macOS and Windows with real webcams**, and documenting
   starting Eyetek at login there.
-- **Eyetek Mouse's next steps**: clicks that snap to the likeliest
-  control within the circle, and zooming in to pick small ones (their
-  settings are already on the web app's **Mouse** page), and trying it on
-  Windows, macOS and Wayland.
+- **Eyetek Mouse's next steps**: trying it on Windows, macOS and Wayland,
+  and on Wayland, a circle and click targeting where the desktop allows
+  them.
 
 <!-- Add planned work here; move it to the changelog when it ships. -->

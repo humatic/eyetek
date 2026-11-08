@@ -470,10 +470,7 @@ function ClickingCard({
     <Card>
       <CardHeader>
         <CardTitle className="text-xl">Clicking</CardTitle>
-        <CardDescription>
-          How the pointer moves, and where a click lands. Snapping to a control and zooming come in a later version;
-          for now a click lands on the crosshair.
-        </CardDescription>
+        <CardDescription>How the pointer moves, and where a click lands.</CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
         <RadioCards
@@ -497,7 +494,7 @@ function ClickingCard({
         <SettingRow
           label="Zoom"
           htmlFor="zoom"
-          description="Before a click, magnifies what's under the circle so you can pick within it."
+          description="Before a click, magnifies what's around the circle: point at what you want in it, and make the click gesture again. When unsure: when two controls are about as near."
         >
           <Select
             value={targeting.zoom}
