@@ -80,6 +80,7 @@ export function MousePage() {
           <BindingsCard meta={meta} mouse={mouse} settings={settings} update={update} disabled={disabled} />
           <CursorCard mouse={mouse} settings={settings} update={update} disabled={disabled} />
           <ClickingCard mouse={mouse} update={update} disabled={disabled} />
+          <DwellCard mouse={mouse} update={update} disabled={disabled} />
           <ScreenCard mouse={mouse} settings={settings} update={update} disabled={disabled} />
         </>
       )}
@@ -567,6 +568,81 @@ function ClickingCard({
 }
 
 // A small enumeration as cards, one per choice
+// Clicking by holding the circle still, besides gestures
+function DwellCard({ mouse, update, disabled }: { mouse: MouseSettings; update: Update; disabled: boolean }) {
+  const { dwell } = mouse
+  const [timeDraft, setTimeDraft] = useState<number | null>(null)
+  const seconds = timeDraft ?? dwell.time_ms / 1000
+  const updateDwell = (patch: Partial<MouseSettings["dwell"]>) => update({ mouse: { dwell: patch } })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-xl">Dwell clicking</CardTitle>
+        <CardDescription>
+          Clicks where the circle stays still a moment, as well as with gestures: for when gestures are tiring, or
+          aren't trained yet.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="divide-y">
+        <SettingRow
+          label="Dwell click"
+          htmlFor="dwell-enabled"
+          description="Hold the circle still to click there. Look elsewhere before the next click."
+        >
+          <Switch
+            id="dwell-enabled"
+            checked={dwell.enabled}
+            onCheckedChange={(enabled) => updateDwell({ enabled })}
+            disabled={disabled}
+          />
+        </SettingRow>
+        {dwell.enabled && (
+          <>
+            <SettingRow
+              label="Hold still for"
+              htmlFor="dwell-time"
+              description="How long the circle stays still before it clicks. A ring around it fills meanwhile."
+            >
+              <div className="flex items-center gap-4">
+                <Slider
+                  id="dwell-time"
+                  min={0.3}
+                  max={3}
+                  step={0.1}
+                  value={[seconds]}
+                  onValueChange={([v]) => setTimeDraft(v)}
+                  onValueCommit={([v]) => {
+                    setTimeDraft(null)
+                    updateDwell({ time_ms: Math.round(v * 1000) })
+                  }}
+                  disabled={disabled}
+                  aria-label="Hold still for"
+                />
+                <span className="w-16 shrink-0 text-right tabular-nums text-muted-foreground">
+                  {formatSeconds(Math.round(seconds * 1000))}
+                </span>
+              </div>
+            </SettingRow>
+            <SettingRow
+              label="Toolbar"
+              htmlFor="dwell-toolbar"
+              description="A row of click types at the screen's edge: dwell on one (left, double, right, drag, or off) for the next dwell click to be that."
+            >
+              <Switch
+                id="dwell-toolbar"
+                checked={dwell.toolbar}
+                onCheckedChange={(toolbar) => updateDwell({ toolbar })}
+                disabled={disabled}
+              />
+            </SettingRow>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function RadioCards<T extends string>({
   id,
   label,
