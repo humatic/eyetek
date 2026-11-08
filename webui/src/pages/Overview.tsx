@@ -234,7 +234,7 @@ export function OverviewPage() {
             </CardTitle>
             <CardDescription>
               Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with
-              gestures. The app isn't included in this version yet.
+              gestures. Start it with eyetek mouse.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">

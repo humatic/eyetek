@@ -62,7 +62,7 @@ export function MousePage() {
     <>
       <PageHeader
         title="Mouse"
-        description="Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with gestures. The app isn't included in this version yet."
+        description="Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with gestures. Start it on the computer whose pointer it moves: eyetek mouse."
         actions={
           <Button
             variant="outline"
@@ -469,7 +469,10 @@ function ClickingCard({
     <Card>
       <CardHeader>
         <CardTitle className="text-xl">Clicking</CardTitle>
-        <CardDescription>How the pointer moves, and where a click lands.</CardDescription>
+        <CardDescription>
+          How the pointer moves, and where a click lands. Snapping to a control and zooming come in a later version;
+          for now a click lands on the crosshair.
+        </CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
         <RadioCards
