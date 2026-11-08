@@ -304,3 +304,38 @@ def test_unreadable_setup():
 
     checks = {c.name: c for c in check_server(Refusing())[0]}
     assert checks["Setup"].status == FAIL
+
+
+def test_targeting_checks(monkeypatch):
+    from eyetek_mouse.core.config import MouseConfig
+    from eyetek_mouse.doctor import check_targeting
+    from eyetek_mouse.platform import a11y
+
+    class Finder:
+        name = "AT-SPI"
+        publish = False
+
+        @classmethod
+        def check(cls):
+            return True, "3 application(s) on the accessibility bus"
+
+        @classmethod
+        def apps_publish(cls):
+            return cls.publish
+
+    monkeypatch.setattr(a11y, "finder_class", lambda wayland: Finder)
+    checks = check_targeting(MouseConfig(), "xcb")
+    assert [(c.name, c.status) for c in checks] == [
+        ("Controls (AT-SPI)", OK),
+        ("Accessibility", WARN),
+        ("Screen grab", OK),
+    ]
+    assert "toolkit-accessibility true" in checks[1].detail
+    Finder.publish = True
+    assert len(check_targeting(MouseConfig(), "xcb")) == 2
+
+    monkeypatch.setattr(a11y, "finder_class", lambda wayland: "not here")
+    checks = check_targeting(MouseConfig(), "wayland")
+    assert [c.status for c in checks] == [WARN, WARN]
+    off = MouseConfig(targeting="exact", zoom="never")
+    assert [c.status for c in check_targeting(off, "xcb")] == [OK]

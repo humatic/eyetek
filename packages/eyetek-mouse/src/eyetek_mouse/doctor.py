@@ -160,6 +160,76 @@ def check_display(monitors, monitor_name, overlay):
     return checks
 
 
+# Turns on the accessibility switch on GNOME (KDE: in its settings)
+PUBLISH_COMMAND = (
+    "gsettings set org.gnome.desktop.interface toolkit-accessibility true"
+)
+
+
+def check_targeting(config, qt_platform):
+    """Whether clicks can go to the likeliest control, and zoom, here."""
+    if config.targeting == "exact" and config.zoom == "never":
+        return [Check("Targeting", OK, "off: clicks land on the crosshair")]
+    from .app import grabbable_desktop
+    from .platform.a11y import finder_class
+
+    checks = []
+    desktop = grabbable_desktop(qt_platform)
+    cls = finder_class(wayland=not desktop)
+    if isinstance(cls, str):
+        checks.append(Check("Controls", WARN, cls))
+    else:
+        ok, detail = cls.check()
+        checks.append(
+            Check(f"Controls ({cls.name})", OK if ok else WARN, detail)
+        )
+        publish = getattr(cls, "apps_publish", lambda: True)()
+        if ok and publish is False:
+            checks.append(
+                Check(
+                    "Accessibility",
+                    WARN,
+                    "off: GTK apps say where their controls are, but "
+                    "browsers, Electron and Qt apps don't until it's on "
+                    f"(`{PUBLISH_COMMAND}`, then restart them)",
+                )
+            )
+    if not desktop:
+        where = (
+            "a Wayland session"
+            if _session() == "wayland"
+            else (f"Qt's {qt_platform} platform")
+        )
+        checks.append(
+            Check(
+                "Screen grab",
+                WARN,
+                f"not in {where}: no snapping from the screen's pixels, "
+                "nor zoom",
+            )
+        )
+    else:
+        from .ui.capture import capture_allowed
+
+        if capture_allowed(ask=True):
+            checks.append(
+                Check("Screen grab", OK, "for snapping and the zoom")
+            )
+        else:
+            checks.append(
+                Check(
+                    "Screen grab",
+                    WARN,
+                    "no Screen Recording permission, so no snapping from "
+                    "the screen's pixels, nor zoom: allow the app running "
+                    "Eyetek Mouse (e.g. Terminal) in System Settings > "
+                    "Privacy & Security > Screen Recording, then start it "
+                    "again",
+                )
+            )
+    return checks
+
+
 def _trained_and_reported(client, meta, settings, gesture_uid):
     data = client.camera_gestures(gesture_uid)
     trained = list(data.model.gestures) if data.model else []
@@ -415,6 +485,8 @@ def run(url=None, token=None, backend="auto"):
             MouseConfig.from_settings(settings).monitor if settings else None
         )
         checks += check_display(qt_monitors(), monitor, overlay_supported())
+        config = MouseConfig.from_settings(settings or {})
+        checks += check_targeting(config, QApplication.platformName())
     checks += server_checks
     return report(checks)
 
