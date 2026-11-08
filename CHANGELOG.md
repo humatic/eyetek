@@ -33,7 +33,10 @@ which come from the repository's `v*` tags. See
   Automation on Windows, the AX API on macOS, AT-SPI on Linux), else from
   shapes in the screen's pixels. When two are about as near, a zoom
   magnifies what's around the circle, and the click gesture made again
-  clicks what you point at in it. Run it with `eyetek mouse` (or
+  clicks what you point at in it. Dwell clicking, if turned on, clicks
+  where the circle stays still a moment (a ring fills meanwhile), once per
+  look, as a toolbar at the screen's edge chooses: left, double, right,
+  drag (a dwell presses, the next drops), or off. Run it with `eyetek mouse` (or
   `eyetek-mouse`) while `eyetek serve` runs: it starts tracking if it isn't
   running, and stops it again on quit (`--no-start` leaves it alone).
   `eyetek mouse doctor` checks the pointer backend and its permission, the
@@ -53,11 +56,12 @@ which come from the repository's `v*` tags. See
   **Mouse → Clicking** when the pointer follows the circle, where a click
   lands (the likeliest control within the circle, or its crosshair) and
   whether a click first zooms in and by how much, and how long without a
-  position counts as lost, and **Mouse → Screen** the monitor tracking
-  was calibrated on.
-  Over the API, it's the `mouse` section of the settings, kept per
-  profile like `tracking` and `gestures` (`bindings`, `cursor`, `follow`,
-  `targeting`, `monitor` and `lost_after_ms`), with the actions and the
+  position counts as lost, **Mouse → Dwell clicking** whether holding the
+  circle still clicks, after how long, and with the toolbar, and **Mouse →
+  Screen** the monitor tracking was calibrated on. Over the API, it's the
+  `mouse` section of the settings, kept per profile like `tracking` and
+  `gestures` (`bindings`, `cursor`, `follow`, `targeting`, `monitor`,
+  `lost_after_ms` and `dwell`), with the actions and the
   section's defaults in `/meta` (`mouse`). The overview has a Mouse card.
 - `settings` events: the settings in use (the machine's with the active
   profile's, as `GET /api/v1/settings` returns them), sent whenever the
@@ -68,8 +72,9 @@ which come from the repository's `v*` tags. See
 
 ### Changed
 
-- The settings file is version 6, and profiles version 5; older ones are
-  updated, gaining the `mouse` section with its defaults.
+- The settings file is version 7, and profiles version 6; older ones are
+  updated, gaining the `mouse` section with its defaults (dwell clicking
+  off).
 
 
 ## 0.10.0 (2026-11-06)

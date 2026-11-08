@@ -403,6 +403,32 @@ gestures wait a moment (0.3 seconds) before they click again.
 Settings you change on the Mouse page apply right away, while Eyetek
 Mouse runs.
 
+### Dwell clicking
+
+With **Dwell click** on (on the Mouse page, under **Dwell clicking**),
+holding the circle still also clicks, for when gestures are tiring, or
+aren't trained yet. A ring around the circle fills while it stays still;
+when it's full (after 0.8 seconds, to start with), it clicks where the
+circle was, on the likeliest control there, as a gesture would. To click
+again, move the circle at least its own width away first: one look, one
+click. A gesture's click counts too, so holding still after one doesn't
+click twice. When Eyetek Mouse starts or resumes, or your face comes
+back, the circle needs to move before a dwell clicks, and none count
+while you make the pause gesture.
+
+A toolbar at the screen's right edge chooses what the next dwell click
+does: dwell on one of its tiles (or click it) to pick **Left** (the
+usual), **Double**, **Right**, or **Drag**: a dwell presses, the pointer
+follows the circle, and the next dwell drops. Double, right and drag are
+for one click, then it's back to left. **Off** stops dwell clicking until
+you pick another. **Toolbar** on the Mouse page hides it, if it's in the
+way; dwell clicks are then left clicks.
+
+In the zoom, a dwell on what it shows picks it, as the click that opened
+it (a gesture's, or the toolbar's kind), once you've looked at it.
+Under Wayland the toolbar can't be shown, nor the ring: dwell clicks are
+left clicks there.
+
 ### Pause, the menu, and quitting
 
 - **Pause**: make the pause gesture (Brows up, to start with). The circle
@@ -526,10 +552,15 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
       *Always*. **Magnification** sets how much.
     - **Lost after**: without a position for this long, the circle shows
       that your face is lost, and clicks are ignored.
+- **Dwell clicking**: **Dwell click** turns it on, **Hold still for**
+  sets how long the circle stays still to click (0.3 to 3 seconds), and
+  **Toolbar** shows or hides its toolbar of click types. See [Dwell
+  clicking](#dwell-clicking).
 - **Screen**: the **Monitor** your tracking was calibrated on, by name
-  (empty for the main one; the circle goes onto the others too), and the **Screen size**, which turns Eyetek's
-  centimeters into pixels and so sets the circle's size (96 pixels per
-  inch until it's set); **Set** takes you to where you measure it.
+  (empty for the main one; the circle goes onto the others too), and the
+  **Screen size**, which turns Eyetek's centimeters into pixels and so
+  sets the circle's size (96 pixels per inch until it's set); **Set**
+  takes you to where you measure it.
 - **Reset to defaults** puts every setting on the page back.
 
 Changes are saved right away, in the active profile.
