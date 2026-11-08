@@ -33,6 +33,7 @@ class MenuWindow(QWidget):
         self.setWindowTitle("Eyetek Mouse")
         show_while_inactive(self)
         self._on_choose = on_choose
+        self.monitor = None
         self._view = None
         self._config = None
         self._screen = None
@@ -41,7 +42,25 @@ class MenuWindow(QWidget):
         self.hint = ""
 
     def place(self, monitor):
+        self.monitor = monitor
         self.setGeometry(monitor.x, monitor.y, monitor.width, monitor.height)
+
+    def open(self):
+        """
+        Show it over its monitor. Under Wayland, where a window can't be
+        placed, full screen on that monitor's screen.
+        """
+        if QGuiApplication.platformName().startswith("wayland"):
+            from .capture import qscreen_for
+
+            self.winId()  # its native window, to put on the screen
+            qscreen = qscreen_for(self.monitor) if self.monitor else None
+            if qscreen is not None:
+                self.windowHandle().setScreen(qscreen)
+            self.showFullScreen()
+        else:
+            self.show()
+        self.raise_()
 
     def show_view(self, view, config, screen):
         """Draw `view`, repainting what changed; returns that region."""

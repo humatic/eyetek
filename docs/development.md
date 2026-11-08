@@ -297,7 +297,11 @@ the mouse needs from a bundle.
   `platform/a11y_atspi.py` relies on); and the app needs permission to talk
   to the accessibility bus (`org.a11y.Bus`). A plain package or an AppImage
   has none of these problems.
-- jeepney (AT-SPI) and python-xlib (XTest) are pure Python.
+- jeepney (AT-SPI, notifications) and python-xlib (XTest) are pure
+  Python.
+- Install a desktop file named `eyetek-mouse.desktop`: notifications name
+  it (`DESKTOP_ENTRY` in `ui/notify.py`), and GNOME calls their sender
+  "Unknown" without it.
 
 Starting the mouse at login is still to do too: it has to run in the
 desktop session (an XDG autostart entry, a LaunchAgent, a Startup folder

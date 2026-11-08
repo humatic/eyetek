@@ -40,6 +40,7 @@ from .source import Source, address
 from .targeter import Targeter
 from .ui.capture import ScreenGrab, capture_allowed, exclude_from_capture
 from .ui.menu import MenuWindow
+from .ui.notify import Notifier
 from .ui.overlay import Overlay, overlay_supported
 from .ui.tray import Tray
 from .ui.zoom import ZoomWindow
@@ -140,6 +141,14 @@ class MouseApp:
         if options.overlay and not supported:
             logger.warning("No overlay: %s", why)
         self._place_overlays()
+        # Without the circle, what its badge says goes to notifications
+        self.notifier = None
+        self._notified = (None, None)  # (the message, the mode) notified
+        if not self.with_overlays and QGuiApplication.platformName() not in (
+            "offscreen",
+            "minimal",
+        ):
+            self.notifier = Notifier()
         self.menu = MenuWindow(
             lambda item: self.controller.choose(item, time.monotonic())
         )
@@ -233,6 +242,8 @@ class MouseApp:
         self.backend.close()
         if self.targeter.finder is not None:
             self.targeter.finder.close()
+        if self.notifier is not None:
+            self.notifier.close()
         self.tray.hide()
 
     def tick(self):
@@ -437,8 +448,7 @@ class MouseApp:
             b.scroll(intent.lines)
         elif isinstance(intent, OpenMenu):
             self.menu.hint = self._menu_hint()
-            self.menu.show()
-            self.menu.raise_()
+            self.menu.open()
         elif isinstance(intent, CloseMenu):
             self.menu.hide()
         elif isinstance(intent, OpenZoom):
@@ -491,6 +501,7 @@ class MouseApp:
         elif view.mode == Mode.ZOOM:
             self.zoom.show_view(view, self.config, self.screen)
         if not self.overlays:
+            self._notify(view, now)
             return
         message = self.message(view, now)
         for overlay in self.overlays:
@@ -507,6 +518,23 @@ class MouseApp:
                 self.menu.raise_()  # the menu stays on top
             elif view.mode == Mode.ZOOM:
                 self.zoom.raise_()
+
+    def _notify(self, view, now):
+        """
+        Notify what the badge would say, when it changes, but for the face
+        being lost a moment (that comes and goes); and the mouse resuming.
+        """
+        if self.notifier is None:
+            return
+        message = None if view.lost else self.message(view, now)
+        last_message, last_mode = self._notified
+        if (message, view.mode) == self._notified:
+            return
+        self._notified = (message, view.mode)
+        if message and message != last_message:
+            self.notifier.notify(message)
+        elif last_mode == Mode.PAUSED and view.mode == Mode.TRACKING:
+            self.notifier.notify("Resumed")
 
     def message(self, view, now):
         """The overlay's badge, if any."""

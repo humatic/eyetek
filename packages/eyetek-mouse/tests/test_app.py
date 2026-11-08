@@ -367,3 +367,31 @@ def test_pages_open_on_the_server(monkeypatch):
         "http://127.0.0.1:8080/mouse",
         "http://host:9000/mouse?token=secret",
     ]
+
+
+def test_without_the_circle_its_messages_are_notifications(app):
+    sent = []
+
+    class Notifier:
+        def notify(self, summary, body=""):
+            sent.append(summary)
+
+    app.notifier = Notifier()
+    app.source.queue.put(("connected", True))
+    app.source.queue.put(("event", status_event(gestures=dict(enabled=True))))
+    app.source.queue.put(("event", position_event(1000)))
+    app._drain_events(0.0)
+    for _ in range(3):  # once per change, not per tick
+        app._redraw(0.0)
+    assert sent == []  # all's well
+    app.controller.pause()
+    app._redraw(0.1)
+    app._redraw(0.2)
+    assert sent == ["Paused · Brows up to resume, hold it for the menu"]
+    app.controller.resume(0.3)
+    app._redraw(0.3)
+    assert sent[-1] == "Resumed"
+    app.source.queue.put(("event", status_event("stopped")))
+    app._drain_events(0.4)
+    app._redraw(0.4)
+    assert sent[-1] == "Tracking is off" and len(sent) == 3

@@ -428,10 +428,10 @@ Mouse runs.
 | Windows | SendInput | UI Automation | None | Yes |
 | macOS | Quartz events | The AX API | The Accessibility permission, and Screen Recording for the zoom | Yes |
 | Linux, X11 | XTest | AT-SPI | None (the desktop's accessibility for browsers) | Yes, with a compositing manager |
-| Linux, Wayland | `/dev/uinput` | Nothing yet: clicks land on the crosshair | Permission to write `/dev/uinput` | No |
+| Linux, Wayland | `/dev/uinput` | Nothing: clicks land on the crosshair | Permission to write `/dev/uinput` | No: notifications say what it would |
 
-Only Linux with X11 has been tried so far; Windows, macOS and Wayland are
-untested. `eyetek mouse doctor` says what's missing on yours.
+Linux with X11 has been tried, and GNOME under Wayland in part (the menu
+and the notifications); Windows and macOS are untested. `eyetek mouse doctor` says what's missing on yours.
 
 - **Windows**: the windows of programs running as administrator ignore
   Eyetek Mouse, unless it runs as administrator too. The circle is left
@@ -471,7 +471,11 @@ untested. `eyetek mouse doctor` says what's missing on yours.
 The circle needs a desktop that can draw see-through windows over the
 others: Windows, macOS, or X11 with a compositing manager (GNOME, KDE and
 most desktops have one). Under Wayland, and on X11 without a compositor,
-the pointer still moves, but the circle isn't drawn.
+the pointer still moves and clicks, but the circle isn't drawn. What its
+badge would say (paused, resumed, Eyetek out of reach, tracking off)
+comes as desktop notifications instead, and the menu opens full screen.
+Under Wayland, clicks also land on the crosshair, with no zoom, as apps
+there can't tell where their controls are, nor the screen be grabbed.
 
 ### Start Eyetek Mouse at login
 

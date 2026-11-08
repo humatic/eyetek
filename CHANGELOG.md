@@ -41,8 +41,9 @@ which come from the repository's `v*` tags. See
   draws the circle and logs clicks without moving the pointer or clicking.
   It moves the pointer with SendInput on Windows, Quartz events on macOS
   (with the Accessibility permission), XTest on Linux with X11, and
-  `/dev/uinput` on Wayland (with permission to write it; the circle isn't
-  drawn there). It has only been tried on Linux with X11 so far. A source
+  `/dev/uinput` on Wayland (with permission to write it). Where the circle
+  can't be drawn (Wayland, X11 without a compositor), desktop
+  notifications say what its badge would, and the menu opens full screen. It has only been tried on Linux with X11 so far. A source
   install includes it; with pip, `pip install eyetek-mouse`.
 - **Mouse** in the web app, a new page after Gestures, holds the settings
   of Eyetek Mouse. **Mouse → Gestures** chooses the gesture for each
