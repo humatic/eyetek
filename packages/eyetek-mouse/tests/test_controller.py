@@ -1,0 +1,689 @@
+"""The controller's rules, driven by synthetic events and a fake clock."""
+
+import pytest
+
+from eyetek_mouse.core.config import MouseConfig
+from eyetek_mouse.core.controller import (
+    GRACE_S,
+    HANDS_OFF_S,
+    MENU_HOLD_S,
+    SERVER_END_LAG_S,
+    Click,
+    CloseMenu,
+    Controller,
+    Mode,
+    Move,
+    OpenMenu,
+    OpenPage,
+    Press,
+    Quit,
+    Release,
+    Scroll,
+)
+from eyetek_mouse.core.screen import Monitor, ScreenMap
+
+
+MONITOR = Monitor("Main", 0, 0, 1000, 800, primary=True)
+PX_PER_CM = 40.0  # so the default 25 mm circle is 100 px across
+SCREEN = ScreenMap(MONITOR, PX_PER_CM)
+FRAME_S = 1 / 30
+TICK_S = 1 / 60
+# Eyetek reports a gesture's end this long after it stops, at the earliest
+END_S = SERVER_END_LAG_S + FRAME_S
+
+
+class Sim:
+    """A controller, fed positions at 30 Hz and ticked at 60 Hz."""
+
+    def __init__(self, **config):
+        self.c = Controller(SCREEN, MouseConfig(**config))
+        self.c.set_connected(True)
+        self.c.set_tracking(True)
+        self.now = 100.0
+        self.position = None  # cm; None: no face
+        self.joystick = None
+        self.intents = []
+        self._next_frame = self.now
+
+    @property
+    def ms(self):
+        return round(self.now * 1000)
+
+    def run(self, seconds):
+        end = self.now + seconds
+        while self.now < end - 1e-9:
+            self.now = min(end, self.now + TICK_S)
+            if self.now >= self._next_frame:
+                self._next_frame += FRAME_S
+                if self.position is not None:
+                    self.c.on_position(self.ms, self.position, self.now)
+                if self.joystick is not None:
+                    self.c.on_joystick(self.ms, self.joystick, self.now)
+            self.intents += self.c.tick(self.now)
+        return self
+
+    def gesture(self, name, active, delay_ms=150):
+        """A gesture event; ACTIVE ones carry the time the gesture began
+        plus the moment it took to be reported, as the server's do."""
+        self.c.on_gesture(name, active, self.ms - delay_ms, self.now)
+        self.intents += self.c.drain()
+        return self
+
+    def tap(self, name, held=0.0):
+        """A gesture made for `held` seconds, and its end when Eyetek
+        would report it."""
+        return self.gesture(name, True).run(held + END_S).gesture(name, False)
+
+    def look_at(self, x, y):
+        """Positions at (x, y) px."""
+        self.position = (x / PX_PER_CM, y / PX_PER_CM)
+        return self
+
+    def take(self, *kinds):
+        out = [i for i in self.intents if not kinds or isinstance(i, kinds)]
+        self.intents = []
+        return out
+
+
+def px(cm):
+    return cm * PX_PER_CM
+
+
+def test_the_pointer_follows_the_circle():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(0.5)
+    moves = sim.take(Move)
+    assert moves and moves[-1] == Move(
+        pytest.approx(400, abs=1), pytest.approx(400, abs=1)
+    )
+
+    # Smoothed: a jump is eased into
+    sim.position = (12, 10)
+    sim.run(FRAME_S)
+    assert 400 < sim.take(Move)[-1].x < 480
+    sim.run(0.5)
+    assert sim.take(Move)[-1].x == pytest.approx(480, abs=1)
+
+    # Still: nothing more to send
+    sim.run(0.5)
+    assert sim.take(Move) == []
+
+
+def test_with_follow_click_the_pointer_only_moves_to_click():
+    sim = Sim(follow="click")
+    sim.position = (10, 10)
+    sim.run(1)
+    assert sim.take(Move) == []
+    sim.gesture("SMILE", True)
+    assert sim.take() == [
+        Click("left", 2, pytest.approx(400), pytest.approx(400))
+    ]
+
+
+def test_the_anchor_ignores_drift_just_before_the_reported_start():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    # Recognizing the gesture takes a moment: the face drifted before the
+    # time the gesture was reported to start
+    sim.position = (11, 10.5)
+    sim.run(0.25)
+    sim.gesture("PUCKER", True, delay_ms=150)
+    [press] = sim.take(Press)
+    assert (press.x, press.y) == (400, 400)
+
+
+def test_the_anchor_is_the_median_of_the_positions_before():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.position = (20, 20)  # one stray frame...
+    sim.run(FRAME_S)
+    sim.position = (10, 10)
+    sim.run(0.45 - FRAME_S)  # ...about 300 ms before the reported start
+    sim.gesture("PUCKER", True, delay_ms=150)
+    [press] = sim.take(Press)
+    assert (press.x, press.y) == (400, 400)
+
+
+def test_the_anchor_without_positions_just_before():
+    # A gap in the positions: the last one before it
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.position = None
+    sim.run(0.6)
+    sim.position = (12, 10)
+    sim.run(0.2)
+    sim.gesture("PUCKER", True, delay_ms=150)
+    [press] = sim.take(Press)
+    assert (press.x, press.y) == (400, 400)
+    sim.gesture("PUCKER", False)
+
+    # None that early: where the circle is
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True, delay_ms=1000)
+    [press] = sim.take(Press)
+    assert (press.x, press.y) == (pytest.approx(400), pytest.approx(400))
+
+
+def test_a_click_lands_where_the_user_pointed_before_the_gesture():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    # Puckering moves the face: the position drifts while the gesture is
+    # being recognized
+    sim.position = (11, 10.5)
+    sim.run(0.15)
+    sim.gesture("PUCKER", True, delay_ms=150)
+    [press] = sim.take(Press)
+    assert (press.button, press.x, press.y) == ("left", 400, 400)
+
+
+def test_a_short_gesture_clicks_and_a_long_one_drags():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+
+    # Short: down and up where it went down, even if the face moved
+    sim.gesture("PUCKER", True)
+    sim.position = (10.5, 10)
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)
+    assert sim.take() == [Press("left", 400, 400), Release("left")]
+    sim.run(0.5)
+    assert sim.take(Move)  # then it follows the circle again
+
+    # Long, and moving away: the pointer drags along
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(Press)) == 1
+    sim.run(0.5)
+    assert sim.take(Move) == []  # not moved away yet
+    sim.position = (15, 10)
+    sim.run(0.5 + END_S)  # let go after 0.5 s
+    sim.gesture("PUCKER", False)
+    intents = sim.take()
+    moves = [i for i in intents if isinstance(i, Move)]
+    assert moves and moves[-1].x > 550
+    assert intents[-1] == Release("left")
+
+
+def test_looking_away_after_a_click_does_not_drag():
+    # Eyetek reports the end of even the briefest gesture 0.4 s after it
+    # stops: the user is looking at the next thing by then
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.run(0.2)
+    sim.position = (12, 10)
+    sim.run(0.25)
+    sim.gesture("PUCKER", False)
+    assert sim.take() == [Press("left", 400, 400), Release("left")]
+
+    # Even after a click held a little longer
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.run(0.45)  # let go...
+    sim.position = (13, 10)  # ...and look away
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)
+    assert sim.take() == [Press("left", 400, 400), Release("left")]
+
+
+def test_a_quick_flick_does_not_drag():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.position = (13, 10)  # 120 px: beyond the circle
+    sim.run(0.2 + END_S)  # let go after 0.2 s
+    sim.gesture("PUCKER", False)
+    assert sim.take() == [Press("left", 400, 400), Release("left")]
+
+
+def test_right_click_holds_the_right_button():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.tap("BLINK_EITHER")
+    assert sim.take(Press, Release) == [
+        Press("right", 400, 400),
+        Release("right"),
+    ]
+
+
+def test_unbound_gestures_do_nothing():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.tap("SMIRK_LEFT")
+    assert sim.take(Press, Release, Click) == []
+
+
+def test_pausing_and_resuming():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.tap("BROWS_UP")
+    assert sim.c.mode == Mode.PAUSED
+    sim.take()
+
+    # Paused: no moves, no clicks
+    sim.position = (12, 12)
+    sim.run(0.5)
+    sim.tap("PUCKER")
+    assert sim.take(Move, Press, Release) == []
+
+    # Resumed, after a moment's grace
+    sim.tap("BROWS_UP")
+    assert sim.c.mode == Mode.TRACKING
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press) == []
+    sim.gesture("PUCKER", False)
+    sim.run(GRACE_S + TICK_S)
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(Press)) == 1
+
+
+def test_pausing_lets_go_of_a_held_button():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.c.pause()  # e.g. from the tray
+    assert sim.c.drain() == [Release("left")]
+    sim.gesture("PUCKER", False)
+    assert sim.take(Release) == []  # once only
+
+
+def test_holding_pause_opens_the_menu():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("BROWS_UP", True).run(MENU_HOLD_S + 0.1)
+    assert sim.take(OpenMenu) == [OpenMenu()]
+    assert sim.c.mode == Mode.MENU
+    sim.gesture("BROWS_UP", False)
+    assert sim.c.mode == Mode.MENU  # its end doesn't close it
+
+    # Looking at a tile until it fills chooses it: Resume is top left
+    menu = sim.c.view(sim.now).menu
+    x, y, w, h = menu.tiles["resume"]
+    sim.position = ((x + w / 2) / PX_PER_CM, (y + h / 2) / PX_PER_CM)
+    sim.run(2.0)
+    assert sim.c.mode == Mode.TRACKING
+    assert CloseMenu() in sim.take()
+
+
+def test_in_the_menu_left_click_chooses_and_pause_closes():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.c.open_menu()
+    menu = sim.c.view(sim.now).menu
+    x, y, w, h = menu.tiles["quit"]
+    sim.look_at(x + w / 2, y + h / 2).run(0.6)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    assert sim.take() == [CloseMenu(), Quit()]
+    sim.gesture("PUCKER", False)
+
+    sim.c.open_menu()
+    sim.tap("BROWS_UP")
+    assert sim.c.mode == Mode.PAUSED  # as it was before the menu
+    assert CloseMenu() in sim.take()
+
+
+def test_in_the_menu_left_click_chooses_the_tile_pointed_at():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.c.open_menu()
+    menu = sim.c.view(sim.now).menu
+    x, y, w, h = menu.tiles["quit"]  # bottom right
+    sim.look_at(x + w / 2, y + h / 2).run(0.6)
+    # Puckering moves the face, here into the next tile to the left
+    x, y, w, h = menu.tiles["recalibrate"]
+    sim.look_at(x + w / 2, y + h / 2).run(0.15)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    assert sim.take() == [CloseMenu(), Quit()]
+
+
+def test_a_held_pause_gesture_opens_or_closes_the_menu_once():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.c.open_menu()  # e.g. from the tray
+    sim.gesture("BROWS_UP", True)
+    # Resume, chosen by dwell while the brows are still up
+    menu = sim.c.view(sim.now).menu
+    x, y, w, h = menu.tiles["resume"]
+    sim.look_at(x + w / 2, y + h / 2).run(2.0)
+    assert sim.c.mode == Mode.TRACKING
+    sim.run(MENU_HOLD_S)
+    assert sim.take(OpenMenu, CloseMenu) == [OpenMenu(), CloseMenu()]
+    sim.gesture("BROWS_UP", False)
+    assert sim.c.mode == Mode.TRACKING  # nor does its end pause
+
+    # Held until the menu opens, then a tile chosen: the same
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("BROWS_UP", True).run(MENU_HOLD_S + 0.1)
+    assert sim.c.mode == Mode.MENU
+    sim.c.choose("settings", sim.now)
+    sim.run(MENU_HOLD_S)
+    sim.gesture("BROWS_UP", False)
+    assert sim.c.mode == Mode.TRACKING
+    assert sim.take(OpenMenu, CloseMenu) == [OpenMenu(), CloseMenu()]
+
+
+def test_the_pause_gesture_is_forgotten_when_its_end_may_not_come():
+    def held():
+        sim = Sim()
+        sim.position = (10, 10)
+        sim.run(1)
+        sim.gesture("BROWS_UP", True).run(0.3)
+        return sim
+
+    def check(sim):
+        sim.position = None
+        sim.run(MENU_HOLD_S)
+        assert sim.take(OpenMenu) == []
+        assert sim.c.mode == Mode.TRACKING
+
+    sim = held()
+    sim.c.set_connected(False)  # its end went out while disconnected
+    check(sim)
+    sim = held()
+    sim.c.set_tracking(False)
+    check(sim)
+
+    # The face lost
+    sim = Sim(lost_after_ms=200)
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("BROWS_UP", True)
+    check(sim)
+    sim.gesture("BROWS_UP", False)
+    assert sim.c.mode == Mode.TRACKING
+
+    # The pause gesture bound to another action
+    sim = held()
+    swapped = dict(
+        MouseConfig().bindings, left_click="BROWS_UP", pause="PUCKER"
+    )
+    sim.c.configure(MouseConfig(bindings=swapped))
+    sim.run(MENU_HOLD_S)
+    assert sim.take(OpenMenu) == []
+    sim.gesture("BROWS_UP", False)
+    assert sim.take(Release) == []
+    assert sim.c.mode == Mode.TRACKING
+
+
+def test_closing_the_menu_into_tracking_gives_a_moments_grace():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.c.open_menu()
+    sim.tap("BROWS_UP")  # closes it
+    assert sim.c.mode == Mode.TRACKING
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press) == []
+    sim.gesture("PUCKER", False)
+
+    sim.run(1)
+    sim.c.open_menu()
+    sim.c.choose("settings", sim.now)
+    assert sim.c.mode == Mode.TRACKING
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press) == []
+    sim.gesture("PUCKER", False)
+    sim.run(GRACE_S + TICK_S)
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(Press)) == 1
+
+
+def test_menu_items_open_pages():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.c.open_menu()
+    sim.c.choose("settings", sim.now)
+    assert OpenPage("/mouse") in sim.c.drain()
+    assert sim.c.mode == Mode.TRACKING
+    sim.c.open_menu()
+    sim.c.choose("recalibrate", sim.now)
+    assert OpenPage("/tracking/calibrate") in sim.c.drain()
+    assert sim.c.mode == Mode.PAUSED  # calibration takes the gaze
+
+
+def test_the_settings_gesture_opens_the_settings():
+    sim = Sim(bindings=dict(MouseConfig().bindings, settings="HEAD_NOD_UP"))
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("HEAD_NOD_UP", True)
+    assert sim.take(OpenPage) == [OpenPage("/mouse")]
+
+
+def test_losing_the_face_lets_go_and_ignores_gestures():
+    sim = Sim(lost_after_ms=500)
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.take()
+    sim.position = None
+    sim.run(0.6)
+    assert sim.take(Release) == [Release("left")]
+    assert sim.c.view(sim.now).lost
+    sim.gesture("PUCKER", False)
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press, Release) == []
+    sim.gesture("PUCKER", False)
+
+    # Found again: after a moment's grace
+    sim.position = (10, 10)
+    sim.run(0.1)
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press) == []
+    sim.gesture("PUCKER", False)
+    sim.run(GRACE_S + TICK_S)
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(Press)) == 1
+
+
+def test_tracking_stopping_or_the_connection_dropping_lets_go():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.c.set_tracking(False)
+    assert sim.c.drain() == [Release("left")]
+    sim.c.set_tracking(True)
+    sim.run(1)
+    sim.gesture("BLINK_EITHER", True)
+    sim.c.set_connected(False)
+    assert sim.c.drain() == [Release("right")]
+
+
+def test_a_real_mouse_takes_over_for_a_while():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.take()
+    sim.c.on_external_motion(sim.now)
+    assert sim.c.drain() == [Release("left")]
+    sim.gesture("PUCKER", False)
+    sim.position = (12, 12)
+    sim.run(HANDS_OFF_S - 0.1)
+    assert sim.take(Move) == []
+    assert sim.c.view(sim.now).hands_off
+    sim.run(0.2)
+    assert sim.take(Move)  # back where the circle is
+
+
+def test_double_click_while_the_left_button_is_held_does_nothing():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.tap("SMILE")
+    sim.gesture("PUCKER", False)
+    assert sim.take(Press, Release, Click) == [
+        Press("left", 400, 400),
+        Release("left"),
+    ]
+    sim.run(1)
+    sim.tap("SMILE")  # and works again after
+    assert sim.take(Click) == [Click("left", 2, 400, 400)]
+
+
+def test_scrolling_scrolls_what_the_user_pointed_at():
+    sim = Sim(
+        follow="click",
+        bindings=dict(MouseConfig().bindings, scroll="HEAD_TILT_LEFT"),
+    )
+    sim.position = (5, 5)
+    sim.run(1)
+    sim.tap("SMILE")  # the pointer is left at (200, 200)
+    sim.position = (20, 15)
+    sim.run(1)
+    sim.take()
+    sim.gesture("HEAD_TILT_LEFT", True)
+    sim.position = (20, 10)
+    sim.run(1)
+    intents = sim.take(Move, Scroll)
+    assert intents[0] == Move(800, 600)
+    assert sum(i.lines for i in intents if isinstance(i, Scroll)) > 0
+
+
+def test_scrolling_by_looking_up_or_down():
+    sim = Sim(bindings=dict(MouseConfig().bindings, scroll="HEAD_TILT_LEFT"))
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("HEAD_TILT_LEFT", True)
+    # Within the circle: nothing
+    sim.position = (10, 10.5)
+    sim.run(0.5)
+    assert sim.take(Scroll) == []
+    # Above it: up, faster the farther, and the pointer stays
+    sim.position = (10, 7.25)  # 1.5 cm beyond the dead zone
+    sim.run(1)
+    intents = sim.take()
+    up = sum(i.lines for i in intents if isinstance(i, Scroll))
+    assert 2 <= up <= 5
+    assert not [i for i in intents if isinstance(i, Move)]
+    sim.position = (10, 13)
+    sim.run(1)
+    assert sum(i.lines for i in sim.take(Scroll)) < 0
+    sim.gesture("HEAD_TILT_LEFT", False)
+    sim.run(0.5)
+    assert sim.take(Move)  # following again
+
+
+def test_in_joystick_modes_the_velocity_moves_the_circle():
+    sim = Sim()
+    sim.c.set_tracking(True, joystick_only=True)
+    sim.joystick = (1.0, 0.0)
+    sim.run(0.5)
+    # From the center, at half the shorter side (400 px) per second, less
+    # the circle's smoothing
+    x = sim.c.view(sim.now).cursor[0]
+    assert x == pytest.approx(500 + 200, abs=40)
+    sim.c.on_position(sim.ms, (1, 1), sim.now)  # positions are ignored
+    assert sim.c.view(sim.now).cursor[0] > 600
+
+
+def test_new_bindings_let_go_of_held_buttons():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.take()
+    sim.c.configure(MouseConfig(diameter_mm=40))  # same bindings
+    assert sim.c.drain() == []
+    swapped = dict(
+        MouseConfig().bindings, left_click="SMILE", double_click=None
+    )
+    sim.c.configure(MouseConfig(bindings=swapped))
+    assert sim.c.drain() == [Release("left")]
+
+
+def test_another_monitor_lets_go_and_keeps_the_circle_on_it():
+    sim = Sim()
+    sim.position = (20, 15)  # (800, 600)
+    sim.run(1)
+    sim.gesture("PUCKER", True)
+    sim.take()
+    small = ScreenMap(Monitor("Small", 0, 0, 640, 480), PX_PER_CM)
+    sim.c.configure(screen=small)
+    assert sim.c.drain() == [Release("left")]
+    assert sim.c.view(sim.now).cursor == (639, 479)
+    sim.gesture("PUCKER", False)
+    assert sim.take(Release) == []
+
+
+def test_positions_are_kept_on_the_monitor():
+    sim = Sim()
+    sim.position = (-5, 100)
+    sim.run(0.5)
+    x, y = sim.c.view(sim.now).cursor
+    assert x == pytest.approx(0, abs=1) and y == pytest.approx(799, abs=1)
+
+
+@pytest.mark.parametrize("held_s", [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7])
+@pytest.mark.parametrize("phase", range(4))
+@pytest.mark.parametrize("late_s", [0.0, 0.03])
+def test_a_click_never_drags_whatever_comes_after(held_s, phase, late_s):
+    # A click held up to 0.7 s (as reported), then a big look away the
+    # moment it ends, whatever the frame phase and a late end event
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1 + phase * FRAME_S / 4)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.run(held_s - 0.15)  # the gesture physically ends here
+    sim.position = (20, 10)
+    sim.run(SERVER_END_LAG_S + late_s)
+    sim.gesture("PUCKER", False)
+    assert sim.take(Press, Move, Release) == [
+        Press("left", 400, 400),
+        Release("left"),
+    ]
+
+
+def test_a_drag_drops_where_the_user_looked_when_they_let_go():
+    sim = Sim()
+    sim.position = (10, 10)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    sim.position = (15, 10)  # carry it right
+    sim.run(1.5)
+    assert sim.take(Move)  # dragging
+    # Let go there, then look elsewhere while the end is on its way
+    sim.position = (5, 10)
+    sim.run(SERVER_END_LAG_S)
+    sim.gesture("PUCKER", False)
+    intents = sim.take()
+    assert intents[-1] == Release("left")
+    moves = [i for i in intents if isinstance(i, Move)]
+    # The pointer stayed where the gesture ended
+    assert not moves or moves[-1].x > 590

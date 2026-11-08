@@ -1,0 +1,167 @@
+"""
+The whole app against a real Eyetek server: `eyetek serve` on private
+ports with a fresh data folder, tracking events published on its bus as
+the pipeline would, and the app running (offscreen) with a backend that
+records what it would do. No camera is opened.
+"""
+
+import signal
+import socket
+import sys
+import threading
+import time
+
+import pytest
+
+pytest.importorskip("eyetek")  # the server, from this repository
+
+from PySide6.QtCore import QTimer  # noqa: E402
+
+from eyetek.common import ZmqManager  # noqa: E402
+from eyetek.event_proxy import send_event  # noqa: E402
+from eyetek.gestures import Gesture  # noqa: E402
+from eyetek.messages import (  # noqa: E402
+    DiscreteGesture,
+    EngineEvent,
+    FilteredPosition,
+)
+from eyetek_client import serve  # noqa: E402
+
+from eyetek_mouse.app import MouseApp, Options  # noqa: E402
+from eyetek_mouse.doctor import FAIL, OK, WARN, check_server  # noqa: E402
+from eyetek_mouse.platform.fake import RecordingBackend  # noqa: E402
+
+
+def free_ports(count):
+    """The first of `count` consecutive free ports."""
+    for base in range(23000, 32000, 7):
+        socks = []
+        try:
+            for port in range(base, base + count):
+                s = socket.socket()
+                socks.append(s)
+                s.bind(("127.0.0.1", port))
+            return base
+        except OSError:
+            continue
+        finally:
+            for s in socks:
+                s.close()
+    raise RuntimeError("No free ports")
+
+
+@pytest.fixture
+def server(tmp_path):
+    base = free_ports(6)  # the bus's five, then HTTP
+    port = base + 5
+    env = dict(EYETEK_HOME=str(tmp_path / "home"), EYETEK_PORT_BASE=str(base))
+    with serve(port=port, env=env, timeout=120) as client:
+        yield client, base + 1  # the bus's sink
+
+
+class Publisher(threading.Thread):
+    """Publishes what a running pipeline would, on a timeline."""
+
+    def __init__(self, sink_port, status):
+        super().__init__(daemon=True)
+        self.sink_port = sink_port
+        self.status = dict(status)
+        self.status["pipeline"] = dict(status["pipeline"], state="running")
+        self.done = threading.Event()
+
+    def run(self):
+        start = time.monotonic()
+        sent = set()
+        with ZmqManager() as zmq_mgr:
+            sink = zmq_mgr.connect("PUB", f"tcp://127.0.0.1:{self.sink_port}")
+            last_status = 0
+            while not self.done.wait(1 / 30):
+                t = time.monotonic() - start
+                ms = int(time.time() * 1000)
+                send_event(sink, FilteredPosition(ms, *[(10.0, 8.0)] * 8))
+                if t - last_status > 0.5:
+                    last_status = t
+                    send_event(
+                        sink,
+                        EngineEvent(dict(type="status", status=self.status)),
+                    )
+                for when, gesture, state in (
+                    (2.0, Gesture.PUCKER, 1),
+                    (2.2, Gesture.PUCKER, 0),
+                    (2.8, Gesture.SMILE, 1),
+                    (2.9, Gesture.SMILE, 0),
+                ):
+                    key = (when, gesture)
+                    if t >= when and key not in sent:
+                        sent.add(key)
+                        stamp = ms - 150 if state else ms
+                        send_event(
+                            sink, DiscreteGesture(stamp, gesture.value, state)
+                        )
+
+
+def test_the_app_moves_and_clicks(server, monkeypatch):
+    client, sink_port = server
+    client.update_settings(dict(mouse=dict(cursor=dict(diameter_mm=40))))
+    options = Options(url=client.url, backend="dry-run", start_tracking=False)
+    app = MouseApp(options)
+    app.backend = backend = RecordingBackend()
+    # Qt prints what its slots (the clock's tick) raise, and goes on
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: errors.append(a[1]))
+    handlers = (
+        signal.getsignal(signal.SIGINT),
+        signal.getsignal(signal.SIGTERM),
+    )
+    publisher = Publisher(sink_port, client.status().model_dump(mode="json"))
+    publisher.start()
+    QTimer.singleShot(4000, app.qt.quit)
+    try:
+        app.run()
+    finally:
+        publisher.done.set()
+        publisher.join(5)
+    assert not errors
+    # Ctrl+C works again after it
+    assert (
+        signal.getsignal(signal.SIGINT),
+        signal.getsignal(signal.SIGTERM),
+    ) == handlers
+
+    # The settings came with the events
+    assert app.config.diameter_mm == 40
+    calls = backend.calls
+    # 10 cm across at 96 pixels per inch (the screen's size isn't set)
+    moves = [c for c in calls if c[0] == "move"]
+    assert (
+        moves and abs(moves[-1][2] - 378) <= 2 and abs(moves[-1][3] - 302) <= 2
+    )
+    # In the timeline's order: the pucker's end let go (not quitting), and
+    # the smile double-clicked after
+    press, release = ("press", "left"), ("release", "left")
+    double = ("click", "left", 2)
+    assert press in calls and release in calls and double in calls
+    assert calls.index(press) < calls.index(release) < calls.index(double)
+    assert calls.count(press) == calls.count(release) == 1
+
+
+def test_doctor_checks_the_setup(server):
+    client, _ = server
+    checks = {c.name: c for c in check_server(client)[0]}
+    assert checks["Eyetek"].status in (OK, WARN)  # versions may differ
+    assert checks["Profile"].status == OK
+    assert checks["Tracking"].detail.startswith("stopped")
+    assert checks["Screen size"].status == WARN
+    assert checks["Gestures"].status == FAIL  # off in a fresh profile
+
+    client.update_settings(
+        dict(
+            gestures=dict(enabled=True),
+            screen=dict(size_mm=[527, 296], source="manual"),
+        )
+    )
+    checks = {c.name: c for c in check_server(client)[0]}
+    assert checks["Screen size"].status == OK
+    # Nothing's trained yet
+    assert checks["Left click: Pucker"].status == FAIL
+    assert "not trained" in checks["Left click: Pucker"].detail

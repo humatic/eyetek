@@ -1,0 +1,72 @@
+[project]
+name = "eyetek-mouse"
+description = "Eyetek Mouse: move the mouse pointer where you point, and click with gestures, using Eyetek's webcam eye and head tracking."
+readme = "README.md"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+# Like the client's: it runs on the desktop, apart from the server
+requires-python = ">=3.10"
+dynamic = ["version"]
+keywords = [
+    "eye tracking",
+    "head tracking",
+    "head mouse",
+    "mouse emulation",
+    "hands-free",
+    "assistive technology",
+    "accessibility",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Adaptive Technologies",
+    "Topic :: Scientific/Engineering :: Human Machine Interfaces",
+]
+dependencies = [
+    # The settings events and the mouse settings came after 0.10.0; raise it
+    # whenever the events or settings the mouse reads change
+    "eyetek-client>0.10.0",
+    # The client's models' validation errors: another version of Eyetek
+    "pydantic>=2.6",
+    # Qt for the cursor overlay, the menu and the tray icon
+    "pyside6-essentials>=6.8",
+    # X11's XTest extension (Linux on X11); Wayland uses /dev/uinput
+    "python-xlib>=0.33; sys_platform == 'linux'",
+    # Quartz events (macOS); Windows needs nothing beyond ctypes
+    "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+eyetek-mouse = "eyetek_mouse.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/humatic/eyetek"
+Source = "https://github.com/humatic/eyetek"
+Issues = "https://github.com/humatic/eyetek/issues"
+
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Same version as the eyetek package (see packages/eyetek/pyproject.toml)
+raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eyetek_mouse"]

@@ -1,0 +1,267 @@
+"""
+The app (offscreen), with a stub for Eyetek's events and a backend that
+records what it would do: quitting, monitors changing, and what the badge
+says when Eyetek or tracking is wrong.
+"""
+
+import logging
+import queue
+import signal
+import sys
+import time
+
+import pytest
+
+from PySide6.QtCore import QRect, QTimer
+from PySide6.QtGui import QGuiApplication
+
+from eyetek_client import models
+
+from eyetek_mouse.app import MouseApp, Options
+from eyetek_mouse.core.controller import GRACE_S, Move
+from eyetek_mouse.platform import BackendError
+from eyetek_mouse.platform.fake import RecordingBackend
+
+# What a service manager sends; Windows has only Ctrl+C
+QUIT_SIGNAL = signal.SIGINT if sys.platform == "win32" else signal.SIGTERM
+
+
+def status_event(state="running", error=None):
+    """A StatusEvent, as the server sends it."""
+    pipeline = dict(
+        state=state,
+        error=error,
+        config=None,
+        started_ms=None,
+        cameras=[],
+        tracking_cameras=[],
+        models={},
+        gesture_cameras=[],
+        gesture_model_ids=[],
+        gestures=[],
+        overrides=None,
+        client=None,
+    )
+    status = dict(
+        version="0.10.1",
+        time_ms=0,
+        public=False,
+        pipeline=pipeline,
+        profile=dict(id="default", name="Default", active=True),
+        recording=None,
+        session=None,
+        jobs=[],
+        ports=dict(event_sink=1, event_pub=2, public_events=3, video=4),
+    )
+    return models.StatusEvent.model_validate(
+        dict(type="status", status=status)
+    )
+
+
+def position_event(timestamp, xy=(10.0, 8.0)):
+    data = dict(type="position", timestamp=timestamp)
+    for part in ("mixed", "eye_l", "eye_r", "head"):
+        data[f"{part}_pos"] = xy
+        data[f"{part}_var"] = (0.1, 0.1)
+    return models.PositionEvent.model_validate(data)
+
+
+def gesture_event(timestamp, gesture="PUCKER", state="ACTIVE"):
+    return models.GestureEvent.model_validate(
+        dict(type="gesture", timestamp=timestamp, gesture=gesture, state=state)
+    )
+
+
+class StubSource:
+    """Source's interface, with the events put in its queue by hand."""
+
+    def __init__(self, items=()):
+        self.queue = queue.Queue()
+        for item in items:
+            self.queue.put(item)
+        self.started = self.stopped = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def stop_tracking_if_started(self):
+        pass
+
+
+class MonitorBackend(RecordingBackend):
+    """A backend that maps positions per monitor, like XTest's."""
+
+    def set_monitors(self, monitors):
+        self.calls.append(("set_monitors", [m.name for m in monitors]))
+
+
+@pytest.fixture
+def errors(monkeypatch):
+    """Exceptions raised in Qt's slots (Qt prints them, and goes on)."""
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: errors.append(a[1]))
+    return errors
+
+
+@pytest.fixture
+def app():
+    app = MouseApp(
+        Options(backend="dry-run", start_tracking=False, overlay=False)
+    )
+    app.backend = RecordingBackend()
+    app.source = StubSource()
+    yield app
+    app.timer.stop()
+    app.menu.hide()
+    app.tray.hide()
+
+
+def later(ms, slot):
+    timer = QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(slot)
+    timer.start(ms)
+    return timer
+
+
+def test_quitting_lets_go_of_a_held_button(app, errors):
+    t = 100_000
+    app.source = StubSource(
+        [("connected", True), ("event", status_event())]
+        + [("event", position_event(t - ms)) for ms in range(600, -1, -33)]
+    )
+
+    # After the face is found, gestures wait a moment to click
+    def pucker():
+        app.source.queue.put(("event", position_event(t + 33)))
+        app.source.queue.put(("event", gesture_event(t)))
+
+    previous = signal.getsignal(QUIT_SIGNAL)
+
+    def before(*args):
+        pass
+
+    signal.signal(QUIT_SIGNAL, before)
+
+    # On the app's own ticks, not wall-clock timers, so that a slow
+    # machine can't make the pucker fall in the grace after the face is
+    # found: pucker once that's surely over, quit once it pressed
+    tick, steps = app.tick, {}
+
+    def ticked():
+        tick()
+        now = time.monotonic()
+        steps.setdefault("first", now)
+        if "pucker" not in steps and now - steps["first"] > 2 * GRACE_S:
+            steps["pucker"] = now
+            pucker()
+        elif "quit" not in steps and ("press", "left") in app.backend.calls:
+            steps["quit"] = now
+            signal.raise_signal(QUIT_SIGNAL)
+
+    app.timer.timeout.disconnect()
+    app.timer.timeout.connect(ticked)
+    timers = [later(10_000, app.qt.quit)]  # in case the signal is lost
+    try:
+        app.run()
+        assert signal.getsignal(QUIT_SIGNAL) is before  # restored
+    finally:
+        signal.signal(QUIT_SIGNAL, previous)
+        for timer in timers:
+            timer.stop()  # not to fire in another test's event loop
+
+    calls = app.backend.calls
+    assert ("press", "left") in calls
+    # Still held when the signal came: let go on the way out
+    assert calls[-1] == ("release", "left")
+    assert calls.index(("press", "left")) < len(calls) - 1
+    assert app.source.started and app.source.stopped
+    assert not errors
+
+
+def test_monitor_changes_reach_the_backend(app):
+    app.backend = backend = MonitorBackend()
+    qscreen = QGuiApplication.primaryScreen()
+    qscreen.geometryChanged.emit(QRect(0, 0, 800, 600))
+    qscreen.logicalDotsPerInchChanged.emit(96.0)
+    assert [c[0] for c in backend.calls] == ["set_monitors"] * 2
+    assert backend.calls[0][1] == [qscreen.name()]
+
+    # A screen added later is watched too
+    backend.calls.clear()
+    app.qt.screenAdded.emit(qscreen)
+    qscreen.geometryChanged.emit(QRect(0, 0, 800, 600))
+    assert len(backend.calls) >= 2
+
+
+def test_a_failing_backend_is_logged_now_and_then(app, caplog):
+    app._backend_failed("SendInput failed", 0.0)
+    app._backend_failed("SendInput failed", 1.0)
+    app._backend_failed("Other", 1.5)
+    app._backend_failed("SendInput failed", 6.0)
+    logged = [r.getMessage() for r in caplog.records]
+    assert logged == ["SendInput failed", "Other", "SendInput failed"]
+
+    class Failing(RecordingBackend):
+        def move(self, monitor, x, y):
+            raise BackendError("can't move")
+
+    app.backend = Failing()
+    caplog.clear()
+    with caplog.at_level(logging.ERROR):
+        for _ in range(60):
+            app.execute([Move(1, 2)])
+    assert [r.getMessage() for r in caplog.records] == ["can't move"]
+    assert app.backend_error[0] == "can't move"
+
+
+def badge(app, *items):
+    for item in items:
+        app.source.queue.put(item)
+    app._drain_events(0.0)
+    return app.message(app.controller.view(0.0), 0.0)
+
+
+def test_the_badge_says_what_is_wrong(app):
+    assert badge(app) == "Connecting to Eyetek…"
+    assert badge(app, ("error", "refused")) == "Can't reach Eyetek"
+    # It answers, in another version
+    message = "This Eyetek (0.9.0) doesn't work with Eyetek Mouse 1.0"
+    assert badge(app, ("incompatible", message)) == message
+    assert app.error is None
+
+    stopped = ("event", status_event("stopped"))
+    assert badge(app, ("connected", True), stopped) == "Tracking is off"
+    assert (
+        badge(app, ("start_failed", "No camera connected"), stopped)
+        == "Tracking is off: No camera connected"
+    )
+    failed = ("event", status_event("error", "The camera went away"))
+    assert badge(app, failed) == "Tracking stopped: The camera went away"
+    # Started by someone else since
+    assert badge(app, ("event", status_event())) == "Can't see your face"
+    assert app.start_error is None and app.pipeline_error is None
+
+
+def test_pages_open_on_the_server(monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.delenv("EYETEK_URL", raising=False)
+    app = MouseApp(Options(backend="dry-run", overlay=False))
+    app.open_page("/mouse")
+    app = MouseApp(
+        Options(
+            url="http://host:9000/",
+            token="secret",
+            backend="dry-run",
+            overlay=False,
+        )
+    )
+    app.open_page("/mouse")
+    assert opened == [
+        "http://127.0.0.1:8080/mouse",
+        "http://host:9000/mouse?token=secret",
+    ]

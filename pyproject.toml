@@ -8,6 +8,7 @@ dev = [
     "eyetek",
     "eyetek-client",
     "eyetek-demo",
+    "eyetek-mouse",
     "httpx2>=2.0",  # fastapi.testclient (successor of httpx)
     "hypothesis>=6.100",
     "pytest>=8.3",
@@ -22,6 +23,7 @@ default-groups = ["dev"]
 eyetek = {workspace = true}
 eyetek-client = {workspace = true}
 eyetek-demo = {workspace = true}
+eyetek-mouse = {workspace = true}
 
 
 [tool.ruff]
@@ -40,7 +42,11 @@ select = ["E", "F", "W"]
 
 
 [tool.pytest.ini_options]
-testpaths = ["packages/eyetek/tests", "packages/eyetek-client/tests"]
+testpaths = [
+    "packages/eyetek/tests",
+    "packages/eyetek-client/tests",
+    "packages/eyetek-mouse/tests",
+]
 addopts = "-ra"
 # Warnings fail the suite, so new ones are fixed rather than piling up
 filterwarnings = [

@@ -1,0 +1,405 @@
+"""
+The app: Qt's event loop, with a 60 Hz clock that empties the event queue
+into the controller, carries out what it asks for with the pointer
+backend, and redraws the overlay and the menu.
+"""
+
+import logging
+import signal
+import time
+import webbrowser
+
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
+
+from .core.config import MouseConfig, gesture_label
+from .core.controller import (
+    Click,
+    CloseMenu,
+    Controller,
+    Mode,
+    Move,
+    OpenMenu,
+    OpenPage,
+    Press,
+    Quit,
+    Release,
+    Scroll,
+)
+from .core.screen import Monitor, ScreenMap, choose_monitor, px_per_cm
+from .platform import BackendError, create
+from .source import Source, address
+from .ui.menu import MenuWindow
+from .ui.overlay import Overlay, overlay_supported
+from .ui.tray import Tray
+
+
+logger = logging.getLogger(__name__)
+
+TICK_MS = 16
+RAISE_EVERY_S = 1.0  # keep the overlay above windows opened since
+ERROR_SHOWN_S = 5.0
+ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
+
+
+@dataclass
+class Options:
+    url: str | None = None
+    token: str | None = None
+    backend: str = "auto"
+    start_tracking: bool = True
+    overlay: bool = True
+
+
+def qt_monitors():
+    """The monitors, as Qt sees them."""
+    primary = QGuiApplication.primaryScreen()
+    monitors = []
+    for screen in QGuiApplication.screens():
+        g = screen.geometry()
+        monitors.append(
+            Monitor(
+                name=screen.name(),
+                x=g.x(),
+                y=g.y(),
+                width=g.width(),
+                height=g.height(),
+                scale=screen.devicePixelRatio(),
+                primary=screen == primary,
+            )
+        )
+    return monitors
+
+
+class MouseApp:
+    def __init__(self, options):
+        self.options = options
+        self.qt = QApplication.instance() or QApplication([])
+        self.qt.setApplicationName("Eyetek Mouse")
+        self.qt.setQuitOnLastWindowClosed(False)
+
+        self.url, self.token = address(options.url, options.token)
+        self.monitors = qt_monitors()
+        self.backend = create(
+            options.backend,
+            monitors=self.monitors,
+            # Qt's own idea: it may run on XWayland in a Wayland session
+            wayland=QGuiApplication.platformName().startswith("wayland"),
+        )
+        logger.info("Pointer: %s", self.backend.name)
+
+        self.settings = {}
+        self.config = MouseConfig()
+        self.screen = self._screen_map()
+        self.controller = Controller(self.screen, self.config)
+        self.meta = None
+        self.error = None  # why Eyetek can't be reached
+        self.incompatible = None  # why this Eyetek doesn't work with it
+        self.start_error = None  # why tracking couldn't be started
+        self.pipeline_error = None  # why tracking stopped
+        self.backend_error = None  # (message, until)
+        self._errors_logged = {}  # backend error -> when last logged
+        self.last_raise = 0.0
+
+        supported, why = overlay_supported()
+        self.overlay = None
+        if options.overlay and supported:
+            self.overlay = Overlay()
+            self.overlay.place(self.screen.monitor)
+            self.overlay.show()
+        elif options.overlay:
+            logger.warning("No overlay: %s", why)
+        self.menu = MenuWindow(
+            lambda item: self.controller.choose(item, time.monotonic())
+        )
+        self.menu.place(self.screen.monitor)
+        self.tray = Tray(
+            on_pause=lambda: self.controller.toggle_pause(time.monotonic()),
+            on_menu=self.controller.open_menu,
+            on_settings=lambda: self.open_page("/mouse"),
+            on_quit=self.qt.quit,
+        )
+
+        # Monitors plugged in or out, moved, resized or rescaled
+        self.qt.screenAdded.connect(self._screen_added)
+        self.qt.screenRemoved.connect(self._monitors_changed)
+        self.qt.primaryScreenChanged.connect(self._monitors_changed)
+        for qscreen in QGuiApplication.screens():
+            self._watch_screen(qscreen)
+
+        self.source = Source(
+            self.url, self.token, start_tracking=options.start_tracking
+        )
+        self.timer = QTimer()
+        self.timer.timeout.connect(self.tick)
+
+    # --- Running ------------------------------------------------------------
+
+    def run(self):
+        # Ctrl+C, or a service manager stopping it: quit cleanly, letting go
+        # of any button held (Python sees signals on the clock's ticks).
+        # The handlers before are back afterwards, e.g. in tests.
+        previous = {}
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous[signum] = signal.signal(signum, self._quit_on_signal)
+        self.source.start()
+        self.timer.start(TICK_MS)
+        try:
+            return self.qt.exec()
+        finally:
+            try:
+                self.shutdown()
+            finally:
+                for signum, handler in previous.items():
+                    if handler is not None:  # None: not set from Python
+                        signal.signal(signum, handler)
+
+    def _quit_on_signal(self, *args):
+        self.qt.quit()
+
+    def shutdown(self):
+        self.timer.stop()
+        self.controller.release_all()
+        self.execute(self.controller.drain())
+        self.source.stop()
+        self.source.stop_tracking_if_started()
+        self.backend.close()
+        self.tray.hide()
+
+    def tick(self):
+        now = time.monotonic()
+        self._drain_events(now)
+        try:
+            if self.backend.external_motion():
+                self.controller.on_external_motion(now)
+        except Exception:
+            logger.debug("Can't read the pointer", exc_info=True)
+        self.execute(self.controller.tick(now))
+        self._redraw(now)
+
+    # --- Events -------------------------------------------------------------
+
+    def _drain_events(self, now):
+        while True:
+            try:
+                kind, value = self.source.queue.get_nowait()
+            except Exception:
+                return
+            if kind == "event":
+                self._event(value, now)
+            elif kind == "meta":
+                self.meta = value
+            elif kind == "connected":
+                self.controller.set_connected(value)
+                if value:
+                    # An incompatible server stays so until its settings
+                    # parse (see _event): its stream may come up first
+                    self.error = None
+            elif kind == "error":
+                if value != self.error:
+                    logger.warning("Eyetek: %s", value)
+                self.error, self.incompatible = value, None
+            elif kind == "incompatible":
+                if value != self.incompatible:
+                    logger.error("%s", value)
+                self.error, self.incompatible = None, value
+            elif kind == "start_failed":
+                self.start_error = value
+
+    def _event(self, event, now):
+        kind = event.type if hasattr(event, "type") else None
+        if kind == "position":
+            self.controller.on_position(event.timestamp, event.mixed_pos, now)
+        elif kind == "joystick":
+            self.controller.on_joystick(event.timestamp, event.velocity, now)
+        elif kind == "gesture":
+            self.controller.on_gesture(
+                event.gesture, event.state == "ACTIVE", event.timestamp, now
+            )
+        elif kind == "status":
+            pipeline = event.status.pipeline
+            if pipeline.state != "stopped":
+                self.start_error = None  # someone started it
+            self.pipeline_error = (
+                (pipeline.error or "an error")
+                if pipeline.state == "error"
+                else None
+            )
+            self.controller.set_tracking(
+                pipeline.state == "running", self._joystick_only(pipeline)
+            )
+        elif kind == "settings":
+            self.incompatible = None  # its events fit, after all
+            self.settings = event.settings.model_dump(mode="json")
+            self.config = MouseConfig.from_settings(self.settings)
+            self._reconfigure()
+
+    def _joystick_only(self, pipeline):
+        """Whether the tracking mode has no positions (e.g. Body)."""
+        tracking = pipeline.config.tracking if pipeline.config else None
+        if tracking is None or tracking.weights is not None or not self.meta:
+            return False
+        mode = next(
+            (m for m in self.meta.track_modes if m.id == tracking.mode), None
+        )
+        return mode is not None and mode.weights is None
+
+    def _watch_screen(self, qscreen):
+        qscreen.geometryChanged.connect(self._monitors_changed)
+        qscreen.logicalDotsPerInchChanged.connect(self._monitors_changed)
+
+    def _screen_added(self, qscreen):
+        self._watch_screen(qscreen)
+        self._monitors_changed()
+
+    def _monitors_changed(self, *args):
+        monitors = qt_monitors()
+        if not monitors:
+            return  # between two: keep the last ones
+        self.monitors = monitors
+        # Backends that map positions to their own coordinates per monitor
+        self.backend.set_monitors(self.monitors)
+        self._reconfigure()
+
+    def _screen_map(self):
+        monitor, found = choose_monitor(self.monitors, self.config.monitor)
+        if not found:
+            logger.warning(
+                "No monitor named %r; using %s",
+                self.config.monitor,
+                monitor.name,
+            )
+        return ScreenMap(monitor, px_per_cm(self.settings, monitor.width))
+
+    def _reconfigure(self):
+        screen = self._screen_map()
+        if screen != self.screen and self.overlay is not None:
+            self.overlay.place(screen.monitor)
+        if screen != self.screen:
+            self.menu.place(screen.monitor)
+        self.screen = screen
+        self.controller.configure(self.config, screen)
+
+    # --- Intents ------------------------------------------------------------
+
+    def execute(self, intents):
+        monitor = self.screen.monitor
+        for intent in intents:
+            try:
+                self._execute(intent, monitor)
+            except BackendError as e:
+                self._backend_failed(str(e), time.monotonic())
+
+    def _backend_failed(self, message, now):
+        """
+        Show a backend's error, and log it unless it just was: it may fail
+        on every tick (e.g. while the lock screen is up).
+        """
+        last = self._errors_logged.get(message)
+        if last is None or now - last >= ERROR_LOGGED_EVERY_S:
+            self._errors_logged[message] = now
+            logger.error("%s", message)
+        self.backend_error = (message, now + ERROR_SHOWN_S)
+
+    def _execute(self, intent, monitor):
+        b = self.backend
+        if isinstance(intent, Move):
+            b.move(monitor, intent.x, intent.y)
+        elif isinstance(intent, Press):
+            b.move(monitor, intent.x, intent.y)
+            b.press(intent.button)
+        elif isinstance(intent, Release):
+            b.release(intent.button)
+        elif isinstance(intent, Click):
+            b.move(monitor, intent.x, intent.y)
+            b.click(intent.button, intent.count)
+        elif isinstance(intent, Scroll):
+            b.scroll(intent.lines)
+        elif isinstance(intent, OpenMenu):
+            self.menu.hint = self._menu_hint()
+            self.menu.show()
+            self.menu.raise_()
+        elif isinstance(intent, CloseMenu):
+            self.menu.hide()
+        elif isinstance(intent, OpenPage):
+            self.open_page(intent.path)
+        elif isinstance(intent, Quit):
+            self.qt.quit()
+
+    def open_page(self, path):
+        url = self.url + path
+        if self.token:
+            url += "?" + urlencode(dict(token=self.token))
+        webbrowser.open(url)
+
+    # --- Drawing ------------------------------------------------------------
+
+    def _redraw(self, now):
+        view = self.controller.view(now)
+        self.tray.set_paused(view.mode == Mode.PAUSED)
+        if view.mode == Mode.MENU:
+            self.menu.show_view(view, self.config, self.screen)
+        if self.overlay is None:
+            return
+        self.overlay.show_view(
+            view, self.config, self.screen, self.message(view, now)
+        )
+        if now - self.last_raise > RAISE_EVERY_S:
+            self.last_raise = now
+            self.overlay.raise_()
+            if view.mode == Mode.MENU:
+                self.menu.raise_()  # the menu stays on top
+
+    def message(self, view, now):
+        """The overlay's badge, if any."""
+        if self.backend_error and now < self.backend_error[1]:
+            return self.backend_error[0]
+        if not view.connected:
+            if self.incompatible:
+                return self.incompatible
+            return (
+                "Can't reach Eyetek" if self.error else "Connecting to Eyetek…"
+            )
+        if not view.running:
+            if self.pipeline_error:
+                return f"Tracking stopped: {self.pipeline_error}"
+            if self.start_error:
+                return f"Tracking is off: {self.start_error}"
+            return "Tracking is off"
+        if view.mode == Mode.PAUSED:
+            pause = self.config.bindings.get("pause")
+            if pause:
+                return (
+                    f"Paused · {gesture_label(pause)} to resume, "
+                    "hold it for the menu"
+                )
+            return "Paused · resume from the tray icon"
+        if view.hands_off:
+            return "Paused while you use the mouse"
+        if view.lost:
+            return "Can't see your face"
+        return None
+
+    def _menu_hint(self):
+        hint = "Look at a tile until it fills"
+        left = self.config.bindings.get("left_click")
+        if left:
+            hint += f", or {gesture_label(left).lower()} to choose it"
+        pause = self.config.bindings.get("pause")
+        if pause:
+            hint += f" · {gesture_label(pause)} closes the menu"
+        return hint
+
+
+def run(options):
+    try:
+        app = MouseApp(options)
+    except BackendError as e:
+        logger.error("Can't move the pointer here: %s", e)
+        logger.error("Run `eyetek-mouse doctor` for details")
+        return 1
+    return app.run()
