@@ -17,7 +17,9 @@ which come from the repository's `v*` tags. See
   follows it, or only moves to click. A click lands where you pointed just
   before the gesture began, since making a face moves it. Clicks are holds:
   a short gesture clicks, and one held about a second drags once the circle
-  moves away, dropping where you looked as it ended. While a scroll gesture
+  moves away, following the circle and dropping where you looked as it
+  ended. The circle goes past the calibrated monitor's edges onto the
+  monitors beside it. While a scroll gesture
   lasts, looking above or below where it started scrolls. The pause gesture
   pauses and resumes; held for a second, it opens a menu of four big tiles
   (Resume, Settings, Calibrate, Quit), chosen by looking at one until it

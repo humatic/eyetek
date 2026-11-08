@@ -119,6 +119,18 @@ function BindingsCard({
         <CardDescription>Which gesture triggers each action. A gesture triggers only one action.</CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
+        {/* First: without them, none of the rows below does anything */}
+        {settings && (
+          <Notices
+            settings={settings}
+            untrained={untrained}
+            unreported={unreported}
+            reported={reported}
+            available={available}
+            update={update}
+            disabled={disabled}
+          />
+        )}
         {actions.map((action) => (
           <SettingRow
             key={action.id}
@@ -157,17 +169,6 @@ function BindingsCard({
             </Select>
           </SettingRow>
         ))}
-        {settings && (
-          <Notices
-            settings={settings}
-            untrained={untrained}
-            unreported={unreported}
-            reported={reported}
-            available={available}
-            update={update}
-            disabled={disabled}
-          />
-        )}
       </CardContent>
     </Card>
   )
@@ -233,7 +234,7 @@ function Notices({
     )
   }
   if (!notices.length) return null
-  return <div className="space-y-3 py-4 last:pb-0">{notices}</div>
+  return <div className="space-y-3 pb-4">{notices}</div>
 }
 
 function Notice({ title, text, children }: { title: string; text: string; children: ReactNode }) {
@@ -659,7 +660,7 @@ function ScreenCard({
         <SettingRow
           label="Monitor"
           htmlFor="monitor"
-          description="The monitor you calibrated on, by its name; Eyetek Mouse lists the names. Leave empty for the main one."
+          description="The monitor you calibrated on, by its name; Eyetek Mouse lists the names. Leave empty for the main one. The circle also goes onto your other monitors, as your display settings arrange them."
         >
           <Input
             id="monitor"

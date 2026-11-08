@@ -317,7 +317,10 @@ it has only been tried on Linux with X11.
 
     It starts tracking if it isn't running, and then stops it again when
     it quits (`--no-start` leaves tracking alone). If Eyetek isn't
-    running yet, it keeps trying to connect.
+    running yet, it keeps trying to connect. A badge at the top of the
+    screen says what's wrong, if anything: e.g. that tracking is off, or
+    that gestures are off for the profile, so the circle moves but
+    nothing clicks.
 
 A source install includes Eyetek Mouse; with pip, install it with `pip
 install eyetek-mouse`. `eyetek-mouse` is the same command. Its options
@@ -326,7 +329,10 @@ are in [Command line](cli.md#eyetek-mouse).
 ### Point and click
 
 A semi-transparent circle follows where you point, with a small crosshair
-at its center. With **Mouse → Clicking → Pointer follows** set to
+at its center. It goes on past the edges of the monitor you calibrated on,
+onto your other monitors, as your display settings arrange them (at the
+calibrated monitor's pixel density, so it's most accurate when they're
+alike). With **Mouse → Clicking → Pointer follows** set to
 *Always*, the pointer follows the circle; with *On clicks*, it only moves
 to click. In the Body tracking mode, leaning moves the circle like a
 joystick.
@@ -438,10 +444,10 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
   can trigger only one action. To start with, Pucker left-clicks, Smile
   double-clicks, Blink either right-clicks and Brows up pauses. A
   combined gesture fires with its parts, so while *Blink either* has an
-  action, *Blink left* and *Blink right* can't have another. The page
-  says when a gesture you've chosen isn't trained or reported, or when
-  gestures are off, with a button to turn them on, report them, or go
-  and record them.
+  action, *Blink left* and *Blink right* can't have another. At the top
+  of the card, the page says when gestures are off, or a gesture you've
+  chosen isn't trained or reported, with a button to turn them on,
+  report them, or go and record them.
     - **Left click**, **Right click** and **Middle click** hold the
       button down while the gesture lasts: a short gesture clicks, a long
       one drags.
@@ -472,7 +478,7 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
     - **Lost after**: without a position for this long, the circle shows
       that your face is lost, and clicks are ignored.
 - **Screen**: the **Monitor** your tracking was calibrated on, by name
-  (empty for the main one), and the **Screen size**, which turns Eyetek's
+  (empty for the main one; the circle goes onto the others too), and the **Screen size**, which turns Eyetek's
   centimeters into pixels and so sets the circle's size (96 pixels per
   inch until it's set); **Set** takes you to where you measure it.
 - **Reset to defaults** puts every setting on the page back.
