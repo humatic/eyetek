@@ -7,6 +7,7 @@ you the tracking server, its web app, and the Python client.
 - [Install from source](#install-from-source)
 - [Install from PyPI](#install-from-pypi)
 - [The demo app](#the-demo-app)
+- [Eyetek Mouse](#eyetek-mouse)
 - [Check your setup](#check-your-setup)
 - [Where Eyetek keeps your data](#where-eyetek-keeps-your-data)
 - [Update or uninstall](#update-or-uninstall)
@@ -81,8 +82,9 @@ source .venv/bin/activate     # Windows: .venv\Scripts\activate
 Or run single commands in it with `uv run`, e.g. `uv run eyetek serve`.
 
 On Linux, `uv sync` downloads PyTorch with NVIDIA GPU support, which is
-several gigabytes. A source install also includes the [demo
-app](#the-demo-app) and the development tools.
+several gigabytes. A source install also includes [Eyetek
+Mouse](#eyetek-mouse), the [demo app](#the-demo-app) and the development
+tools.
 
 Without the web app build, Eyetek still runs, but its address shows a
 placeholder page instead of the web app. For working on Eyetek itself, see
@@ -128,6 +130,22 @@ brings Qt, which Eyetek itself doesn't need.
 
 A source install includes it. From PyPI, install it with `pip install
 eyetek-demo`, or `uv tool install eyetek --with eyetek-demo`.
+
+
+## Eyetek Mouse
+
+Eyetek Mouse (`eyetek mouse`), which moves the mouse pointer where you
+point and clicks with your gestures, is a package of its own,
+`eyetek-mouse`, as it brings Qt too. A source install includes it. From
+PyPI, install it with `pip install eyetek-mouse`, or `uv tool install
+eyetek --with eyetek-mouse`.
+
+Moving the pointer needs no setup on Windows, or on Linux with X11. On
+macOS, the app that runs it (e.g. Terminal) needs the Accessibility
+permission; on Linux with Wayland, you need permission to write
+`/dev/uinput`. `eyetek mouse doctor` says what's missing, and [Set up
+your computer](user-guide.md#set-up-your-computer) in the user guide
+has the steps.
 
 
 ## Check your setup

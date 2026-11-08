@@ -12,7 +12,7 @@ apps that use it.
 - [Test tracking](#test-tracking)
 - [Record targets](#record-targets)
 - [Gestures](#gestures)
-- [Mouse](#mouse)
+- [Eyetek Mouse](#eyetek-mouse)
 - [Monitor](#monitor)
 - [Tips for good results](#tips-for-good-results)
 - [Start Eyetek at login](#start-eyetek-at-login)
@@ -35,7 +35,9 @@ event comes many times a second. A gesture event comes whenever a gesture
 starts or stops.
 
 Eyetek itself doesn't move your mouse pointer or press keys. Apps built on
-it decide what a position or a gesture does. See
+it decide what a position or a gesture does. [Eyetek
+Mouse](#eyetek-mouse), which comes with Eyetek, is one: it moves the
+pointer where you point, and clicks with your gestures. See
 [Integration](integration.md) for how apps connect.
 
 Everything runs on your computer. Video is processed as it arrives, and
@@ -277,15 +279,159 @@ gestures you want first, then train once.
 ![Screenshot coming soon: testing gestures](images/gesture-test.png)
 
 
-## Mouse
+## Eyetek Mouse
+
+Eyetek Mouse moves your computer's mouse pointer where you point, and
+clicks when you make a gesture. It's a desktop app that comes with
+Eyetek, and runs while `eyetek serve` does. You set it up on the web
+app's [Mouse page](#the-mouse-page). It's new and experimental: so far,
+it has only been tried on Linux with X11.
+
+### Start Eyetek Mouse
+
+1. **Get Eyetek ready**: [calibrate tracking](#calibrate-tracking), and
+   [record and train](#gestures) the gestures you want to click with. To
+   start with, Pucker left-clicks, Smile double-clicks, Blink either
+   right-clicks and Brows up pauses; the **Mouse** page changes that.
+2. **Check your setup**, with `eyetek serve` running:
+
+    ```bash
+    eyetek mouse doctor
+    ```
+
+    It checks that the pointer can be moved, with any permission it
+    needs (see [Set up your computer](#set-up-your-computer)), your
+    monitors, that the circle can be drawn, that Eyetek is running and
+    the same version, tracking and its calibration, the screen size, and
+    that each gesture you've chosen is trained and reported. Fix what it
+    marks as a problem.
+
+3. **Try your gestures safely**: `eyetek mouse --dry-run` draws the
+   circle and writes each click in the terminal, without moving the
+   pointer or clicking.
+4. **Start it**:
+
+    ```bash
+    eyetek mouse
+    ```
+
+    It starts tracking if it isn't running, and then stops it again when
+    it quits (`--no-start` leaves tracking alone). If Eyetek isn't
+    running yet, it keeps trying to connect.
+
+A source install includes Eyetek Mouse; with pip, install it with `pip
+install eyetek-mouse`. `eyetek-mouse` is the same command. Its options
+are in [Command line](cli.md#eyetek-mouse).
+
+### Point and click
+
+A semi-transparent circle follows where you point, with a small crosshair
+at its center. With **Mouse → Clicking → Pointer follows** set to
+*Always*, the pointer follows the circle; with *On clicks*, it only moves
+to click. In the Body tracking mode, leaning moves the circle like a
+joystick.
+
+- **Click**: make the left-click gesture. The click lands where you
+  pointed just before the gesture began, since making a face moves your
+  head a little.
+- **Drag**: hold the left-click gesture for about a second while you
+  look away from where it went down (by the circle's radius, and at
+  least 5 mm), then look where to drop. The button stays down while the
+  gesture lasts, and the pointer follows the circle half a second behind,
+  so that it drops where you looked when you ended the gesture. A
+  shorter gesture is a click, wherever you look as it ends.
+- **Double click**: two left clicks where you point.
+- **Right click** and **middle click** work like the left click, and hold
+  too.
+- **Scroll**, if you give it a gesture: hold the gesture, and look above
+  or below where it started, beyond the circle's edge. The farther you
+  look, the faster it scrolls.
+- **Settings**, if you give it a gesture, opens the Mouse page in your
+  browser.
+
+For now, a click lands on the crosshair. Snapping to the likeliest
+control and zooming come in a later version.
+
+While your face is lost, while Eyetek Mouse is paused, and while tracking
+is off or Eyetek can't be reached, it lets go of any button held, and
+gestures don't click. When you resume, or your face is found again,
+gestures wait a moment (0.3 seconds) before they click again.
+
+Settings you change on the Mouse page apply right away, while Eyetek
+Mouse runs.
+
+### Pause, the menu, and quitting
+
+- **Pause**: make the pause gesture (Brows up, to start with). The circle
+  dims, and a badge says how to resume. Make the gesture again to resume.
+- **The menu**: hold the pause gesture for a second. Four big tiles
+  appear: **Resume**, **Settings** (opens the Mouse page), **Calibrate**
+  (opens a new calibration in the web app, and pauses) and **Quit**. Look
+  at a tile for 1.5 seconds, until it fills, or look at it and make the
+  left-click gesture. The pause gesture closes the menu.
+- **Take over with a real mouse**: moving it pauses Eyetek Mouse for 3
+  seconds ("Paused while you use the mouse"), so that you or a helper can
+  use it. Under Wayland, Eyetek Mouse can't tell, so pause it first.
+- **The tray icon**, where your desktop has a tray, has **Pause** (or
+  **Resume**), **Open the menu**, **Settings** and **Quit**. GNOME shows
+  tray icons only with an extension.
+- **Quit** from the menu or the tray, or with Ctrl+C in its terminal.
+  Eyetek Mouse lets go of any button held as it quits.
+
+### Set up your computer
+
+| Platform | Moves the pointer with | Setup | The circle |
+|---|---|---|---|
+| Windows | SendInput | None | Yes |
+| macOS | Quartz events | The Accessibility permission | Yes |
+| Linux, X11 | XTest | None | Yes, with a compositing manager |
+| Linux, Wayland | `/dev/uinput` | Permission to write `/dev/uinput` | No |
+
+Only Linux with X11 has been tried so far; Windows, macOS and Wayland are
+untested. `eyetek mouse doctor` says what's missing on yours.
+
+- **Windows**: the windows of programs running as administrator ignore
+  Eyetek Mouse, unless it runs as administrator too.
+- **macOS**: the app that runs Eyetek Mouse, such as Terminal, needs the
+  Accessibility permission, in System Settings > Privacy & Security >
+  Accessibility. `eyetek mouse doctor` asks for it. Start Eyetek Mouse
+  again after allowing it.
+- **Linux, Wayland**: Eyetek Mouse moves the pointer through a virtual
+  input device, `/dev/uinput`, which needs permission to write it. A udev
+  rule gives it to the person logged in at the computer. Create
+  `/etc/udev/rules.d/60-eyetek-uinput.rules` containing:
+
+    ```text
+    KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+    ```
+
+    Then load the module and apply the rule:
+
+    ```bash
+    sudo modprobe uinput
+    sudo udevadm control --reload && sudo udevadm trigger
+    ```
+
+    Note that any program you run can then send input as a mouse.
+
+The circle needs a desktop that can draw see-through windows over the
+others: Windows, macOS, or X11 with a compositing manager (GNOME, KDE and
+most desktops have one). Under Wayland, and on X11 without a compositor,
+the pointer still moves, but the circle isn't drawn.
+
+### Start Eyetek Mouse at login
+
+Eyetek Mouse has to run in your desktop session, where it can reach the
+screen. Start it with your desktop's own startup applications (an
+autostart entry that runs `eyetek mouse`), not as a service like the one
+for `eyetek serve` in [Start Eyetek at login](#start-eyetek-at-login). It
+connects once Eyetek is up.
+
+### The Mouse page
 
 <!-- Screenshot to come: docs/images/mouse.png, once the page is final. -->
 
-The **Mouse** page holds the settings of Eyetek Mouse, a desktop app that
-moves the mouse pointer where you point and clicks with gestures. It isn't
-included in this version yet; meanwhile, Eyetek keeps its settings with
-your profile, ready for it. Eyetek itself doesn't move the pointer (see
-[How Eyetek works](#how-eyetek-works)).
+The **Mouse** page in the web app holds Eyetek Mouse's settings.
 
 - **Gestures**: the gesture that triggers each action, or none. A gesture
   can trigger only one action. To start with, Pucker left-clicks, Smile
@@ -303,7 +449,8 @@ your profile, ready for it. Eyetek itself doesn't move the pointer (see
       started scrolls up or down.
     - **Pause**: stops the mouse from moving and clicking until you make
       the gesture again. Held, it opens the mouse's menu.
-    - **Settings**: opens this page. The mouse's menu offers it too.
+    - **Settings**: opens this page in your browser. The mouse's menu
+      offers it too.
 - **Cursor**: the circle the mouse draws where you point, with a preview:
   its **Diameter** on the screen, in millimeters (a click lands within
   it), its **Opacity** and **Color**, and whether a **Crosshair** marks
@@ -312,13 +459,15 @@ your profile, ready for it. Eyetek itself doesn't move the pointer (see
     - **Pointer follows**: *Always* keeps the system's pointer on the
       circle, so hovering works; *On clicks* moves it only when a click
       fires, so looking around doesn't open menus.
-    - **Click lands**: *On the likeliest control* clicks a button, link
-      or field within the circle (found through the system's
-      accessibility tree, else from the screen's pixels); *On the
-      crosshair* clicks the circle's center.
-    - **Zoom**: whether a click first magnifies what's under the circle,
-      for you to pick within it: *Never*, *When unsure* (when the control
-      is in doubt) or *Always*. **Magnification** sets how much.
+    - **Click lands** and **Zoom** are saved, but Eyetek Mouse doesn't use
+      them yet: for now, a click lands on the crosshair. Snapping to the
+      likeliest control and zooming come in a later version. **Click
+      lands** will choose between *On the likeliest control*, a button,
+      link or field within the circle, and *On the crosshair*, the
+      circle's center. **Zoom** will choose whether a click first
+      magnifies what's under the circle, for you to pick within it:
+      *Never*, *When unsure* (when the control is in doubt) or *Always*;
+      **Magnification** sets how much.
     - **Lost after**: without a position for this long, the circle shows
       that your face is lost, and clicks are ignored.
 - **Screen**: the **Monitor** your tracking was calibrated on, by name
@@ -470,9 +619,9 @@ see [Security and remote access](integration.md#security-and-remote-access).
 
 Profiles let several people share one computer, each with their own
 tracking, gesture and mouse settings: the camera, mode, steadiness, active
-calibration, gestures, and the [Mouse](#mouse) page's settings. The header
-shows the active profile; choose another there. Everything you change
-applies to the active profile.
+calibration, gestures, and the [Mouse](#the-mouse-page) page's settings.
+The header shows the active profile; choose another there. Everything you
+change applies to the active profile.
 
 Some settings belong to the computer, and every profile shares them: the
 screen size, the cameras' details, extra cameras on the Monitor page, and

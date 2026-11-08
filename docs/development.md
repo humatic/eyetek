@@ -97,8 +97,9 @@ just test packages/eyetek/tests/test_engine.py
 just cov                    # with a coverage report
 ```
 
-The tests live in `packages/eyetek/tests/` and
-`packages/eyetek-client/tests/`, and use pytest. Fixtures in
+The tests live in `packages/eyetek/tests/`,
+`packages/eyetek-client/tests/` and `packages/eyetek-mouse/tests/`, and
+use pytest. Fixtures in
 `packages/eyetek/tests/conftest.py` keep them self-contained:
 
 - **`app_dir`** (automatic): points Eyetek's data folder at a temporary

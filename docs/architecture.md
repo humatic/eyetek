@@ -235,6 +235,12 @@ The engine (`engine.py`) is the long-lived core of the server:
 - **Clients**: the API's OpenAPI schema is the contract. The Python
   client's models and the web app's types are generated from it (see
   [Repository and builds](repository.md#generated-code)).
+- **Eyetek Mouse** ([`packages/eyetek-mouse/`](https://github.com/humatic/eyetek/tree/main/packages/eyetek-mouse)):
+  a desktop app on the public API, through the Python client: `status`,
+  `settings`, `position`, `joystick` and `gesture` events in, the
+  operating system's mouse pointer out. Nothing in the server is specific
+  to it except its settings section, `mouse` (and the web app's Mouse
+  page, which edits it).
 
 `server.py`'s `ServerManager` is a legacy control layer kept for the Qt
 demo app (`eyetek-demo`) until it moves to the engine and the API. New code

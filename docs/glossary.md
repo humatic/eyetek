@@ -47,6 +47,12 @@ watched or recorded. Extra cameras don't affect tracking or gestures.
 Chosen on the web app's Monitor page; `extra_cameras` in the settings and
 API.
 
+**Eyetek Mouse**: the desktop app, in its own package (`eyetek-mouse`),
+that moves the system's mouse pointer where you point and clicks with
+gestures. It's an app on Eyetek's API, run with `eyetek mouse`; its
+settings are the `mouse` section, on the web app's Mouse page. See
+[Eyetek Mouse](user-guide.md#eyetek-mouse).
+
 **Fit error**: how far off a calibration was on its own calibration
 targets, on average, in centimeters. Lower is better. The command line
 calls it `loss`.
@@ -83,7 +89,7 @@ starts and stops the pipeline.
 **Position**: where on the screen the user points, in centimeters from
 the screen's top-left corner. The web app calls it the *cursor*, as apps
 often draw it as one; Eyetek itself doesn't move the system's mouse
-pointer.
+pointer, but Eyetek Mouse does.
 
 **Profile**: a named set of tracking, gesture and mouse settings, so
 that several people can share one computer. One is active at a time, the

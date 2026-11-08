@@ -31,9 +31,12 @@
 - **What it does:** Eyetek watches you through a webcam. It reports where
   on the screen you're pointing with your head and eyes, and which of the
   gestures you've taught it you make. It sends both to apps as events.
-- **What it doesn't do yet:** move the mouse pointer, click, type, or work
-  directly with assistive communication (AAC) software. Apps built on
-  Eyetek do that. The included demo keyboard shows how.
+- **The mouse pointer:** Eyetek Mouse, which comes with Eyetek, moves
+  your mouse pointer where you point, and clicks when you make a gesture
+  (experimental).
+- **What it doesn't do yet:** type, or work directly with assistive
+  communication (AAC) software. Apps built on Eyetek do that. The included
+  demo keyboard shows how.
 - **Who it's for today:** developers and researchers who build hands-free
   and gaze-driven software, and the people who use what they build.
 
@@ -61,6 +64,9 @@ It's free, open source, and runs entirely on your own computer.
   including eyebrows, blinks and winks, smiles, smirks, puckers, head
   turns, nods and tilts, and shoulder shrugs. Each takes about half a
   minute to record, and one training covers them all.
+- **Eyetek Mouse** (experimental): moves your mouse pointer where you
+  point, and clicks, drags and scrolls with your gestures. A circle on the
+  screen shows where you point.
 - **A web app to set it up**: calibrate, teach gestures, and test
   everything in your browser, with large, clear controls, in light or dark.
 - **Private**: video is processed on your computer and never uploaded. No
@@ -75,7 +81,8 @@ It's free, open source, and runs entirely on your own computer.
   positions, and your own data streams, all time-aligned.
 
 Planned next: a PyPI release, trying macOS and Windows with real
-webcams, and multi-camera setups. See [Status and roadmap](docs/status.md).
+webcams, and clicks that snap to the likeliest control in Eyetek Mouse.
+See [Status and roadmap](docs/status.md).
 
 
 ## Platforms
@@ -87,7 +94,8 @@ webcams, and multi-camera setups. See [Status and roadmap](docs/status.md).
 | macOS (Apple Silicon), Windows (x64) | Tests pass; not yet tried with a webcam |
 | macOS (Intel), Windows (ARM64) | Not supported |
 
-Details in [Status and roadmap](docs/status.md#platforms).
+Eyetek Mouse has only been tried on Linux with X11 so far. Details in
+[Status and roadmap](docs/status.md#platforms).
 
 
 ## Install
@@ -134,6 +142,9 @@ gigabytes. See [Installation](docs/installation.md) for details, and the
     - **Developers:** [use it from your app](#use-it-from-your-app).
     - **Everyone else:** try the demo keyboard. Stop `eyetek serve` with
       Ctrl+C, then run `eyetek demo`.
+    - **To move the mouse pointer:** with `eyetek serve` still running,
+      run `eyetek mouse`. The **Mouse** page chooses which gesture clicks
+      (Pucker, to start with).
 
 The [user guide](docs/user-guide.md) explains every step, with tips for
 good results.
@@ -144,6 +155,7 @@ good results.
 |---|---|
 | Start tracking when Eyetek starts | `eyetek serve --start`, or **System → Start tracking with the server** |
 | Start Eyetek when you log in | See [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
+| Move the mouse pointer and click | Run `eyetek mouse`, and set it up on the **Mouse** page ([Eyetek Mouse](docs/user-guide.md#eyetek-mouse)) |
 | Steer with only your head, or only your eyes | **Tracking → Mode** |
 | Steady a jittery position | **Tracking → Steadiness** |
 | See what the cameras see, with landmarks | **Monitor** |
@@ -210,7 +222,7 @@ gestures. [Architecture](docs/architecture.md) has the details.
 | Guide | Covers |
 |---|---|
 | [Installation](docs/installation.md) | Requirements, installing, your data folder |
-| [User guide](docs/user-guide.md) | The web app, calibration, gestures, starting at login, tips |
+| [User guide](docs/user-guide.md) | The web app, calibration, gestures, Eyetek Mouse, starting at login, tips |
 | [FAQ](docs/faq.md) | What Eyetek is and isn't, privacy, accuracy, hardware |
 | [Status and roadmap](docs/status.md) | Platforms, what works, stability, plans |
 | [Troubleshooting](docs/troubleshooting.md) | What to do when something doesn't work |

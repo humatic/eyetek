@@ -52,8 +52,16 @@ makers of interactive installations.
 
 ## Can I use it to control my computer?
 
-Not on its own yet. Eyetek is the engine underneath. It reports where you
-look and which gestures you make, and an app decides what those do.
+Yes, with Eyetek Mouse, which comes with Eyetek. It's new and
+experimental, and has only been tried on Linux with X11 so far. It moves
+your mouse pointer where you point, and clicks when you make a gesture:
+to start with, pucker your lips to click (hold it to drag), smile to
+double-click, and blink to right-click. Raised eyebrows pause it. Start
+Eyetek, then run `eyetek mouse`, and choose the gestures on the web
+app's **Mouse** page. See [Eyetek Mouse](user-guide.md#eyetek-mouse).
+
+Eyetek itself is the engine underneath. It reports where you look and
+which gestures you make, and an app decides what those do.
 
 The demo app that comes with Eyetek shows the idea. It has an on-screen
 keyboard you type on by looking at letters and picking them with gestures
@@ -66,10 +74,10 @@ For developers, connecting an app to Eyetek takes a few lines of code: see
 
 ## Does it work with my AAC software?
 
-Not directly. AAC software such as communication boards usually takes
-input from a mouse, a touchscreen or switches. Eyetek doesn't act as any of
-those: it doesn't move the mouse pointer, click, or press keys. An app
-built on Eyetek could, but none is included yet.
+Software that takes mouse input, such as many communication boards, can
+be used through [Eyetek Mouse](user-guide.md#eyetek-mouse), which moves
+the mouse pointer and clicks. There's no direct integration with AAC
+software yet, and Eyetek doesn't act as a switch or press keys.
 
 
 ## Is it a medical or communication device?

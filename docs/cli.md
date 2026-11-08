@@ -11,6 +11,7 @@ Everything Eyetek does is available from the `eyetek` command. `eyetek
 | [`eyetek models`](#eyetek-models) | List tracking calibrations and gesture models |
 | [`eyetek doctor`](#eyetek-doctor) | Check that this machine can run Eyetek |
 | [`eyetek openapi`](#eyetek-openapi) | Print the HTTP API's schema |
+| [`eyetek mouse`](#eyetek-mouse) | Move the mouse pointer and click with gestures (Eyetek Mouse) |
 | [`eyetek demo`](#eyetek-demo) | Run the demo app |
 | [`eyetek train-gestures`](#eyetek-train-gestures) | Retrain a camera's gesture model |
 | [`eyetek evaluate-gestures`](#eyetek-evaluate-gestures) | Test how well a camera's gesture model works |
@@ -116,6 +117,44 @@ example.
 
 Prints the HTTP API's OpenAPI schema, or writes it to a file with `-o
 FILE`. Eyetek doesn't need to be running.
+
+
+## eyetek mouse
+
+Eyetek Mouse: moves the mouse pointer where you point, and clicks with
+your gestures, while `eyetek serve` runs. Set it up on the web app's
+**Mouse** page; changes there apply while it runs. It starts tracking if
+it isn't running, and then stops it again when it quits. Ctrl+C quits.
+See
+[Eyetek Mouse](user-guide.md#eyetek-mouse) in the user guide.
+
+It needs the `eyetek-mouse` package, which a source install includes
+(`pip install eyetek-mouse` otherwise). `eyetek-mouse` is the same
+command.
+
+```bash
+eyetek mouse doctor     # check that everything's ready
+eyetek mouse --dry-run  # try the gestures: nothing moves or clicks
+eyetek mouse
+```
+
+`eyetek mouse doctor` checks the way it moves the pointer and its
+permission, the monitors and the one tracking was calibrated on, whether
+the circle can be drawn, the server (reachable, and the same version),
+the profile, tracking and calibration, the screen size, and each bound
+gesture (trained and reported, and gestures on). It exits with code 1
+when something must be fixed. It takes `--url`, `--token` and
+`--backend`.
+
+| Option | |
+|---|---|
+| `--url URL` | Eyetek's address (default: `$EYETEK_URL`, else `http://127.0.0.1:8080`) |
+| `--token TOKEN` | Access token, for an Eyetek started with `--public` (default: `$EYETEK_TOKEN`) |
+| `--backend NAME` | How to move the pointer: `auto` (default: the first that works here), `xtest` (Linux, X11), `uinput` (Linux, Wayland), `win32` or `macos` |
+| `--dry-run` | Draw the circle and log the clicks, without moving the pointer or clicking |
+| `--no-start` | Don't start tracking if it isn't running |
+| `--no-overlay` | Don't draw the circle |
+| `-v`, `--verbose` | Log more detail |
 
 
 ## eyetek demo
@@ -254,6 +293,6 @@ them in PowerShell](installation.md#on-windows).
 | `EYETEK_HOME` | Data folder (default: see [Installation](installation.md#where-eyetek-keeps-your-data)) |
 | `EYETEK_DEVICE` | Device for the models: `auto` (default: the NVIDIA GPU if there is one, else the CPU), `cpu`, `cuda`, or `mps` (Apple GPUs; not yet validated) |
 | `EYETEK_PORT_BASE` | Moves Eyetek's ZeroMQ ports (normally 15574–15578) to start at this port, e.g. to run a second Eyetek |
-| `EYETEK_TOKEN` | Access token for `eyetek serve`, `eyetek status` and the Python client |
-| `EYETEK_URL` | Eyetek's address for `eyetek status` and the Python client |
+| `EYETEK_TOKEN` | Access token for `eyetek serve`, `eyetek status`, `eyetek mouse` and the Python client |
+| `EYETEK_URL` | Eyetek's address for `eyetek status`, `eyetek mouse` and the Python client |
 | `EYETEK_WEBUI_DIR` | Serve the web app from this folder instead of the one installed with Eyetek |

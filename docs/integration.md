@@ -356,12 +356,12 @@ A few rules follow from that:
 
 A profile is a named set of tracking, gesture and mouse settings: the
 camera, the mode, steadiness, each camera's active calibration and gesture
-model, which gestures to report, and the settings of Eyetek Mouse, a
-desktop app to come (`mouse`: the gestures that click, the cursor, where
-clicks land, and the monitor). The rest of the settings (the screen's
-size, what's known about each camera, extra cameras, and startup) belong
-to the machine, and every profile shares them, as it does calibrations,
-gesture models and recordings.
+model, which gestures to report, and the settings of Eyetek Mouse, the
+desktop app that moves the mouse pointer (`mouse`: the gestures that click,
+the cursor, where clicks land, and the monitor). The rest of the settings
+(the screen's size, what's known about each camera, extra cameras, and
+startup) belong to the machine, and every profile shares them, as it does
+calibrations, gesture models and recordings.
 
 One profile is active at a time: the Default one, unless the user or an
 app chooses another (in the web app's header, with `eyetek serve --profile

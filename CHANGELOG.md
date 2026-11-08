@@ -1,31 +1,56 @@
 # Changelog
 
 Notable changes to Eyetek, newest first. Its packages, `eyetek`,
-`eyetek-client` and `eyetek-demo`, share these versions, which come from
-the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
-what's planned.
+`eyetek-client`, `eyetek-demo` and `eyetek-mouse`, share these versions,
+which come from the repository's `v*` tags. See
+[Status and roadmap](docs/status.md) for what's planned.
 
 
 ## Unreleased
 
 ### Added
 
+- **Eyetek Mouse**, a desktop app in a package of its own (`eyetek-mouse`),
+  moves the computer's mouse pointer where you point and clicks with your
+  gestures. A semi-transparent circle follows where you point (from
+  `position` events, or `joystick` events in the Body mode), and the pointer
+  follows it, or only moves to click. A click lands where you pointed just
+  before the gesture began, since making a face moves it. Clicks are holds:
+  a short gesture clicks, and one held about a second drags once the circle
+  moves away, dropping where you looked as it ended. While a scroll gesture
+  lasts, looking above or below where it started scrolls. The pause gesture
+  pauses and resumes; held for a second, it opens a menu of four big tiles
+  (Resume, Settings, Calibrate, Quit), chosen by looking at one until it
+  fills. While your face is lost, held buttons are let go and gestures don't
+  click. Moving a real mouse pauses it for 3 seconds (except under Wayland),
+  and a tray icon, where the desktop has one, pauses and quits it too. Its
+  settings are on the web app's **Mouse** page, and changes apply while it
+  runs. For now, a click lands on the circle's crosshair: snapping to the
+  likeliest control and zooming come later. Run it with `eyetek mouse` (or
+  `eyetek-mouse`) while `eyetek serve` runs: it starts tracking if it isn't
+  running, and stops it again on quit (`--no-start` leaves it alone).
+  `eyetek mouse doctor` checks the pointer backend and its permission, the
+  monitors, the server, calibration and the bound gestures; `--dry-run`
+  draws the circle and logs clicks without moving the pointer or clicking.
+  It moves the pointer with SendInput on Windows, Quartz events on macOS
+  (with the Accessibility permission), XTest on Linux with X11, and
+  `/dev/uinput` on Wayland (with permission to write it; the circle isn't
+  drawn there). It has only been tried on Linux with X11 so far. A source
+  install includes it; with pip, `pip install eyetek-mouse`.
 - **Mouse** in the web app, a new page after Gestures, holds the settings
-  of **Eyetek Mouse**, a desktop app to come (a separate package, built on
-  the API) that moves the system's pointer where you point and clicks
-  with gestures; nothing moves the pointer yet. **Mouse → Gestures**
-  chooses the gesture for each action (left, double, right and middle
-  click, scroll, pause and settings; a gesture triggers at most one),
-  **Mouse → Cursor** the circle the mouse draws where you point (diameter,
-  opacity, color, crosshair), **Mouse → Clicking** when the pointer
-  follows the circle, where a click lands (the likeliest control within
-  the circle, or its crosshair), whether a click first zooms in and by how
-  much, and how long without a position counts as lost, and
-  **Mouse → Screen** the monitor tracking was calibrated on. Over the API,
-  it's the `mouse` section of the settings, kept per profile like
-  `tracking` and `gestures` (`bindings`, `cursor`, `follow`, `targeting`,
-  `monitor` and `lost_after_ms`), with the actions and the section's
-  defaults in `/meta` (`mouse`). The overview has a Mouse card.
+  of Eyetek Mouse. **Mouse → Gestures** chooses the gesture for each
+  action (left, double, right and middle click, scroll, pause and
+  settings; a gesture triggers at most one), **Mouse → Cursor** the circle
+  the mouse draws where you point (diameter, opacity, color, crosshair),
+  **Mouse → Clicking** when the pointer follows the circle, where a click
+  lands (the likeliest control within the circle, or its crosshair) and
+  whether a click first zooms in and by how much (both saved, but not
+  used by Eyetek Mouse yet), and how long without a position counts as
+  lost, and **Mouse → Screen** the monitor tracking was calibrated on.
+  Over the API, it's the `mouse` section of the settings, kept per
+  profile like `tracking` and `gestures` (`bindings`, `cursor`, `follow`,
+  `targeting`, `monitor` and `lost_after_ms`), with the actions and the
+  section's defaults in `/meta` (`mouse`). The overview has a Mouse card.
 - `settings` events: the settings in use (the machine's with the active
   profile's, as `GET /api/v1/settings` returns them), sent whenever the
   saved settings change or another profile becomes active. Ask for them
