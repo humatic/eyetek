@@ -230,6 +230,80 @@ Some screenshots are still placeholders, listed in
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 
+## Bundling Eyetek Mouse as an app
+
+Eyetek Mouse runs as a Python command for now (`eyetek-mouse`, the entry
+point `eyetek_mouse.cli:main`). Bundling it as an app (a macOS `.app`, a
+Windows installer, a Linux package) is still to do. These notes are what
+the mouse needs from a bundle.
+
+**Everywhere**
+
+- The doctor runs two checks in a child process, so that a crash there
+  doesn't take it down: Qt's start (`QT_PROBE` in `doctor.py`) and the
+  accessibility finder (`probe()` in `platform/a11y.py`). Both run
+  `sys.executable -c ...`, but in a frozen app `sys.executable` is the app
+  itself, not Python. Give the app a hidden way to run them (e.g. a
+  `--probe` argument that `cli.main` handles first), and point both at it.
+- Include Qt's platform plugins (`xcb`, `cocoa`, `windows`, and
+  `offscreen` for the tests) and its tray icon support. The mouse is a
+  tray app: no window of its own in the Dock or the taskbar.
+
+**macOS**
+
+- Permissions belong to the app that runs the mouse: Terminal (or
+  whatever runs `eyetek-mouse`) today, the bundle then. It needs two:
+  Accessibility, to post events and read the AX tree (it asks with
+  `CGRequestPostEventAccess` in `platform/macos.py`), and Screen
+  Recording, for pixel snapping and the zoom (it asks with
+  `CGRequestScreenCaptureAccess` in `ui/capture.py`).
+- macOS ties those permissions to the bundle's identifier and signature:
+  keep the identifier, and sign every build with the same identity, or
+  users are asked again after each update (an ad-hoc signature changes
+  with every build).
+- Set `LSUIElement` in `Info.plist`: a menu bar app has no Dock icon.
+- Include pyobjc's Quartz, ApplicationServices (HIServices), Cocoa and
+  CoreFoundation.
+- Screen grabs go through `QScreen.grabWindow`, which Qt 6.8 to 6.11 do
+  with `CGDisplayCreateImageForRect`: obsolete since macOS 15, and
+  reportedly gone in macOS 26. For macOS 26, the grab needs ScreenCaptureKit
+  (`SCScreenshotManager`, macOS 14 and later), or a Qt that uses it.
+- AX calls run on a thread of their own (`ThreadedFinder` in
+  `platform/a11y.py`), each query in an autorelease pool: keep both if
+  the threading changes.
+
+**Windows**
+
+- Don't declare DPI awareness in the app's manifest. Qt makes the process
+  per-monitor DPI aware (v2) itself; when a manifest sets another mode
+  first, Qt's call fails with only a warning, and every coordinate the
+  mouse sends (SendInput) and reads (UI Automation) is off.
+- To click into the windows of programs running as administrator, the app
+  needs `uiAccess="true"` in its manifest, a trusted signature, and to be
+  installed under Program Files.
+- UI Automation is called through ctypes (`platform/a11y_uia.py`): there's
+  nothing to bundle for it. The circle is left out of screen captures
+  (`SetWindowDisplayAffinity`, Windows 10 version 2004 and later), which
+  also hides it from screen recordings and shared screens.
+
+**Linux**
+
+- Under Wayland the pointer moves through `/dev/uinput`: install the udev
+  rule from the [user guide](user-guide.md#set-up-your-computer) with the
+  package.
+- Sandboxes (Flatpak, Snap) get in the way: they block `/dev/uinput`; they
+  give the app its own process numbers, so the X window's `_NET_WM_PID` no
+  longer matches the applications on the accessibility bus (which
+  `platform/a11y_atspi.py` relies on); and the app needs permission to talk
+  to the accessibility bus (`org.a11y.Bus`). A plain package or an AppImage
+  has none of these problems.
+- jeepney (AT-SPI) and python-xlib (XTest) are pure Python.
+
+Starting the mouse at login is still to do too: it has to run in the
+desktop session (an XDG autostart entry, a LaunchAgent, a Startup folder
+shortcut), not as a service.
+
+
 ## Branches and pull requests
 
 - Work on a branch made from `dev`, and open the pull request into `dev`.
