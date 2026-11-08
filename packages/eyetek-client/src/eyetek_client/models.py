@@ -629,6 +629,28 @@ class MouseCursorSettings(BaseModel):
     """
 
 
+class MouseDwellSettings(BaseModel):
+    """
+    Clicking by holding the circle still, as well as with gestures.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    Click where the circle stays still for `time_ms`.
+    """
+    time_ms: Annotated[int, Field(ge=300, le=3000, title="Time Ms")]
+    """
+    How long the circle stays still to click (ms).
+    """
+    toolbar: Annotated[bool, Field(title="Toolbar")]
+    """
+    Show a toolbar of click types (left, double, right, drag, and dwell clicking off), chosen by dwelling on one, for the next dwell click.
+    """
+
+
 class MouseTargetingSettings(BaseModel):
     """
     Where a click lands.
@@ -1187,6 +1209,7 @@ class MouseSettings(BaseModel):
     """
     Without a position for this long (ms), the circle shows that the face is lost, and clicks are ignored.
     """
+    dwell: MouseDwellSettings
 
 
 class PipelineConfig(BaseModel):
@@ -1263,7 +1286,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[6], Field(title="Version")]
+    version: Annotated[Literal[7], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.

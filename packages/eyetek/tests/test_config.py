@@ -407,6 +407,43 @@ def test_version_5_settings_gain_mouse_settings(tmp_path):
     assert store.get().mouse.follow == "click"
 
 
+def test_version_6_settings_gain_dwell_clicking_off(tmp_path):
+    path = tmp_path / "settings.json"
+    mouse = dict(follow="click", cursor=dict(diameter_mm=30))
+    path.write_text(json.dumps(dict(version=6, mouse=mouse)))
+    store = SettingsStore(path)
+    settings = store.get()
+    assert settings.version == SETTINGS_VERSION == 7
+    assert settings.mouse.follow == "click"
+    assert settings.mouse.dwell.enabled is False
+    assert settings.mouse.dwell.time_ms == 800
+    assert settings.mouse.dwell.toolbar is True
+    store.update(dict(mouse=dict(dwell=dict(enabled=True, time_ms=1200))))
+    assert read_json(path)["version"] == SETTINGS_VERSION
+    dwell = SettingsStore(path).get().mouse.dwell
+    assert (dwell.enabled, dwell.time_ms) == (True, 1200)
+    assert SettingsStore(path).get().mouse.cursor.diameter_mm == 30
+
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    data = dict(version=5, name="Alex", mouse=dict(follow="click"))
+    (profiles / "alex.json").write_text(json.dumps(data))
+    store = SettingsStore(path)
+    store.activate("alex")
+    assert store.get().mouse.dwell.enabled is False
+    store.update(dict(mouse=dict(dwell=dict(toolbar=False))))
+    assert read_json(profiles / "alex.json")["version"] == PROFILE_FILE_VERSION
+    assert PROFILE_FILE_VERSION == 6
+
+
+def test_dwell_settings_are_checked(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    for bad in (dict(time_ms=100), dict(time_ms=5000), dict(enabled="maybe")):
+        with pytest.raises(ValidationError):
+            store.update(dict(mouse=dict(dwell=bad)))
+    assert store.get().mouse.dwell.time_ms == 800
+
+
 def test_mouse_settings(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     mouse = store.get().mouse

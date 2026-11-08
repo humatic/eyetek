@@ -2526,6 +2526,39 @@
         "title": "MouseCursorSettings",
         "description": "The circle the mouse draws where the user points, with a crosshair at\nits center."
       },
+      "MouseDwellSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Click where the circle stays still for `time_ms`.",
+            "default": false
+          },
+          "time_ms": {
+            "type": "integer",
+            "maximum": 3000.0,
+            "minimum": 300.0,
+            "title": "Time Ms",
+            "description": "How long the circle stays still to click (ms).",
+            "default": 800
+          },
+          "toolbar": {
+            "type": "boolean",
+            "title": "Toolbar",
+            "description": "Show a toolbar of click types (left, double, right, drag, and dwell clicking off), chosen by dwelling on one, for the next dwell click.",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "time_ms",
+          "toolbar"
+        ],
+        "title": "MouseDwellSettings",
+        "description": "Clicking by holding the circle still, as well as with gestures."
+      },
       "MouseMeta": {
         "properties": {
           "actions": {
@@ -2587,6 +2620,9 @@
             "title": "Lost After Ms",
             "description": "Without a position for this long (ms), the circle shows that the face is lost, and clicks are ignored.",
             "default": 1000
+          },
+          "dwell": {
+            "$ref": "#/components/schemas/MouseDwellSettings"
           }
         },
         "additionalProperties": false,
@@ -2597,7 +2633,8 @@
           "follow",
           "targeting",
           "monitor",
-          "lost_after_ms"
+          "lost_after_ms",
+          "dwell"
         ],
         "title": "MouseSettings",
         "description": "The settings of Eyetek Mouse, a desktop app to come (a separate package,\nbuilt on the API) that moves the system's pointer where the user points\nand clicks with gestures. Each profile has its own."
@@ -3050,9 +3087,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 6,
+            "const": 7,
             "title": "Version",
-            "default": 6
+            "default": 7
           },
           "autostart": {
             "type": "boolean",

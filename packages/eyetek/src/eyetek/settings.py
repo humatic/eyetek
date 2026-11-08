@@ -60,11 +60,11 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 
-SETTINGS_VERSION = 6
+SETTINGS_VERSION = 7
 
 PROFILES_DIR_NAME = "profiles"
 
-PROFILE_FILE_VERSION = 5
+PROFILE_FILE_VERSION = 6
 
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
@@ -265,6 +265,29 @@ class MouseTargetingSettings(StrictModel):
     )
 
 
+class MouseDwellSettings(StrictModel):
+    """Clicking by holding the circle still, as well as with gestures."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    enabled: bool = Field(
+        default=False,
+        description="Click where the circle stays still for `time_ms`.",
+    )
+    time_ms: int = Field(
+        default=800,
+        ge=300,
+        le=3000,
+        description="How long the circle stays still to click (ms).",
+    )
+    toolbar: bool = Field(
+        default=True,
+        description="Show a toolbar of click types (left, double, right, "
+        "drag, and dwell clicking off), chosen by dwelling on one, for the "
+        "next dwell click.",
+    )
+
+
 class MouseSettings(StrictModel):
     """
     The settings of Eyetek Mouse, a desktop app to come (a separate package,
@@ -296,6 +319,7 @@ class MouseSettings(StrictModel):
         description="Without a position for this long (ms), the circle "
         "shows that the face is lost, and clicks are ignored.",
     )
+    dwell: MouseDwellSettings = Field(default_factory=MouseDwellSettings)
 
 
 class ScreenSettings(StrictModel):
@@ -373,7 +397,7 @@ class CameraSettings(StrictModel):
 class Settings(StrictModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[6] = SETTINGS_VERSION
+    version: Literal[7] = SETTINGS_VERSION
     autostart: bool = Field(
         default=False,
         description="Start the pipeline when the server starts.",
@@ -511,6 +535,9 @@ def _migrate(data):
     if data.get("version") == 5:
         # Version 6 added the mouse settings
         data = dict(data, version=6)
+    if data.get("version") == 6:
+        # Version 7 added the mouse's dwell clicking, off
+        data = dict(data, version=7)
     return data
 
 
@@ -529,6 +556,9 @@ def _migrate_profile(data):
     if isinstance(data, dict) and data.get("version") == 4:
         # Version 5 added the mouse settings
         data = dict(data, version=5)
+    if isinstance(data, dict) and data.get("version") == 5:
+        # Version 6 added the mouse's dwell clicking, off
+        data = dict(data, version=6)
     return data
 
 
@@ -549,7 +579,7 @@ class ProfileData(StrictModel):
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    version: Literal[5] = PROFILE_FILE_VERSION
+    version: Literal[6] = PROFILE_FILE_VERSION
     name: str
     tracking: TrackingSettings = Field(default_factory=TrackingSettings)
     gestures: GestureSettings = Field(default_factory=GestureSettings)

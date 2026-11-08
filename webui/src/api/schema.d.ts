@@ -1056,6 +1056,30 @@ export interface components {
             crosshair: boolean;
         };
         /**
+         * MouseDwellSettings
+         * @description Clicking by holding the circle still, as well as with gestures.
+         */
+        MouseDwellSettings: {
+            /**
+             * Enabled
+             * @description Click where the circle stays still for `time_ms`.
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Time Ms
+             * @description How long the circle stays still to click (ms).
+             * @default 800
+             */
+            time_ms: number;
+            /**
+             * Toolbar
+             * @description Show a toolbar of click types (left, double, right, drag, and dwell clicking off), chosen by dwelling on one, for the next dwell click.
+             * @default true
+             */
+            toolbar: boolean;
+        };
+        /**
          * MouseMeta
          * @description What the mouse settings (`mouse`) can hold: the actions a gesture can
          *     trigger (the fields of `bindings`), and the defaults.
@@ -1093,6 +1117,7 @@ export interface components {
              * @default 1000
              */
             lost_after_ms: number;
+            dwell: components["schemas"]["MouseDwellSettings"];
         };
         /**
          * MouseTargetingSettings
@@ -1304,10 +1329,10 @@ export interface components {
         Settings: {
             /**
              * Version
-             * @default 6
+             * @default 7
              * @constant
              */
-            version: 6;
+            version: 7;
             /**
              * Autostart
              * @description Start the pipeline when the server starts.
