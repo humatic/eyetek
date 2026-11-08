@@ -82,6 +82,24 @@ def test_scaled_monitors_are_side_by_side_in_native_pixels():
     assert screen.locate((-100, 100)) == (a, 1720, 200)
 
 
+def test_the_desktops_own_coordinates():
+    # X11 at 150% beside one at 100%: native pixels
+    a = Monitor("A", 0, 0, 1280, 720, scale=1.5, primary=True)
+    b = Monitor("B", 1920, 0, 1920, 1080)
+    screen = ScreenMap(a, 40, (a, b), native_origins=True)
+    assert screen.to_native((100, 100)) == (150, 150)
+    assert screen.to_native((1300, 100)) == (1950, 150)
+    assert screen.native_scale((100, 100)) == 1.5
+    assert screen.native_scale((1300, 100)) == 1.5  # B's, per A's pixels
+    for point in [(0, 0), (100, 100), (1300, 100), (2559, 719)]:
+        assert screen.from_native(screen.to_native(point)) == point
+    assert screen.from_native((-50, 150)) == (-50 / 1.5, 100)  # off both
+    # macOS: points, Qt's own
+    mac = ScreenMap(a, 40, (a,))
+    assert mac.to_native((100, 100)) == (100, 100)
+    assert mac.area_at((5000, 10)) == (0, 0, 1280, 720)
+
+
 def test_config_from_the_servers_settings():
     assert MouseConfig.from_settings({}) == MouseConfig()  # an older server
     settings = dict(

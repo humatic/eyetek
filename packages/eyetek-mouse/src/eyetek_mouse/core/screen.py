@@ -140,6 +140,50 @@ class ScreenMap:
         monitor, rect = areas[0]  # not reached
         return (monitor, *self._local(point, monitor, rect))
 
+    def to_native(self, point):
+        """
+        A point in the desktop's own coordinates, as its accessibility API
+        counts them: native pixels where Qt keeps native origins (X11,
+        Windows), else Qt's logical ones (macOS's points).
+        """
+        monitor, lx, ly = self.locate(point)
+        x, y, w, h = self._layout(monitor)
+        return (x + lx * w / monitor.width, y + ly * h / monitor.height)
+
+    def from_native(self, point):
+        """The other way: a point in the desktop's coordinates to these."""
+        nx, ny = point
+        layouts = [(m, rect, self._layout(m)) for m, rect in self.areas()]
+        for m, rect, (x, y, w, h) in layouts:
+            if x <= nx < x + w and y <= ny < y + h:
+                break
+        else:  # off every monitor: by the nearest's
+            m, rect, (x, y, w, h) = min(
+                layouts,
+                key=lambda e: distance((nx, ny), _clamp_to(e[2], (nx, ny))),
+            )
+        rx, ry, rw, rh = rect
+        return (rx + (nx - x) * rw / w, ry + (ny - y) * rh / h)
+
+    def native_scale(self, point):
+        """The desktop's pixels per these, at a point."""
+        monitor, _, _ = self.locate(point)
+        x, y, w, h = self._layout(monitor)
+        for m, rect in self.areas():
+            if m == monitor:
+                return w / rect[2]
+        return 1.0
+
+    def area_at(self, point):
+        """The (x, y, width, height) of the monitor a point is on."""
+        x, y = self.clamp(point)
+        areas = self.areas()
+        for _, rect in areas:
+            rx, ry, w, h = rect
+            if rx <= x <= rx + w - 1 and ry <= y <= ry + h - 1:
+                return rect
+        return areas[0][1]
+
     def on_monitor(self, point, monitor):
         """
         (x, y, scale): a point in a monitor's own pixels (it may be off

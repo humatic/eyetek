@@ -25,6 +25,11 @@ The rules, in short:
   then follows the circle as it is, and drops where the circle was that
   while before the gesture's end came: where the user looked when they
   let go.
+- A click goes to the likeliest control near the anchor (see targeting),
+  or, when that's unsure (or the settings say always), first opens the
+  zoom: a magnified view of the circle's surroundings, where the click
+  gestures click what the user points at; the pause gesture, or pointing
+  outside it, closes it.
 - Scrolling scrolls what the user pointed at: the pointer goes there first.
 - The pause gesture pauses and resumes (when it ends); held, it opens the
   menu instead. In the menu, it closes the menu, and the left-click gesture
@@ -43,6 +48,7 @@ from statistics import median
 from .config import HOLD_ACTIONS, MouseConfig
 from .menu import Menu
 from .screen import distance
+from .targeting import Decision, resolve, zoom_layout
 
 
 # The positions a click is anchored to: from this long before the gesture
@@ -75,12 +81,18 @@ JOYSTICK_STALE_S = 0.5
 SCROLL_LINES_PER_CM = 3  # lines per second per cm beyond the dead zone
 SCROLL_MAX_LINES = 30  # per second
 FLASH_S = 0.35
+TARGET_SHOWN_S = 0.5  # the control a click went to is outlined this long
+ZOOM_TIMEOUT_S = 10.0  # the zoom closes, unused, after this long
+# A pick in the zoom is anchored on where the user looked from this long
+# after it opened: before, the eyes hadn't moved to what it shows yet
+ZOOM_REACTION_MS = 250
 
 
 class Mode(str, enum.Enum):
     TRACKING = "tracking"
     PAUSED = "paused"
     MENU = "menu"
+    ZOOM = "zoom"
 
 
 # --- Intents ----------------------------------------------------------------
@@ -132,6 +144,18 @@ class CloseMenu:
 
 
 @dataclass(frozen=True)
+class OpenZoom:
+    """Show `layout` (targeting.ZoomLayout): its source, magnified."""
+
+    layout: object
+
+
+@dataclass(frozen=True)
+class CloseZoom:
+    pass
+
+
+@dataclass(frozen=True)
 class OpenPage:
     """Open a page of Eyetek's web app (e.g. "/mouse")."""
 
@@ -160,16 +184,26 @@ class View:
     flash: tuple | None  # (x, y, age 0..1) of the latest click
     menu: Menu | None  # while the menu is open
     message: str | None = None
+    target: tuple | None = None  # (x, y, w, h, age 0..1): clicked control
+    zoom: object = None  # the ZoomLayout, while the zoom is open
 
 
 @dataclass
 class _Hold:
     action: str
     button: str | None  # None: scrolling
-    anchor: tuple
+    anchor: tuple  # where the user pointed (a drag starts away from it)
     started: float
     dragging: bool = False
     scrolled: float = 0.0  # lines not yet sent
+
+
+@dataclass
+class _Zoom:
+    layout: object  # targeting.ZoomLayout
+    opened: float
+    since_ms: float  # positions from then on show where the user picks
+    pending: tuple  # (gesture, action, decision, anchor) that opened it
 
 
 @dataclass
@@ -186,9 +220,18 @@ class _Tracking:
 
 
 class Controller:
-    def __init__(self, screen, config=None):
+    """
+    `targeter(anchor, radius)`: the controls (targeting.Targets) around a
+    click's anchor, for snapping (None: no snapping, clicks are exact).
+    """
+
+    def __init__(self, screen, config=None, targeter=None):
         self.config = config or MouseConfig()
         self.screen = screen
+        self.targeter = targeter
+        # Whether the screen can be grabbed, to magnify (or a callable
+        # saying so: a permission may come while the mouse runs)
+        self.can_zoom = True
         self.mode = Mode.TRACKING
         self._out = []
         self._tracking = _Tracking()
@@ -209,6 +252,8 @@ class Controller:
         self._grace_until = 0.0
         self._hands_off_until = 0.0
         self._flash = None  # (x, y, when)
+        self._shown_target = None  # (rect, when)
+        self._zoom = None  # _Zoom, while it's open
         self._menu = None
         self._mode_before_menu = Mode.TRACKING
 
@@ -221,6 +266,7 @@ class Controller:
             self._pause_hold = None
         if screen is not None and screen != self.screen:
             self.release_all()
+            self._close_zoom()
             self._trail.clear()
             if self._cursor is not None:
                 self._cursor = screen.clamp(self._cursor)
@@ -233,6 +279,7 @@ class Controller:
     def set_connected(self, connected):
         if not connected:
             self.release_all()
+            self._close_zoom()
             self._pause_hold = None  # its end may never come
         self._tracking.connected = connected
 
@@ -240,6 +287,7 @@ class Controller:
         """Whether tracking runs, and whether it gives positions."""
         if not running:
             self.release_all()
+            self._close_zoom()
             self._pause_hold = None
         if joystick_only != self._tracking.joystick_only:
             self._history.clear()
@@ -277,6 +325,7 @@ class Controller:
         """Someone moved the pointer with a real mouse: hold off a while."""
         if now >= self._hands_off_until:
             self.release_all()
+            self._close_zoom()
         self._hands_off_until = now + HANDS_OFF_S
         self._pointer = None  # it's wherever they put it
 
@@ -285,17 +334,19 @@ class Controller:
     def pause(self):
         if self.mode == Mode.MENU:
             self._close_menu(Mode.PAUSED)
+        self._close_zoom()
         self.release_all()
         self.mode = Mode.PAUSED
 
     def resume(self, now):
         if self.mode == Mode.MENU:
             self._close_menu(Mode.TRACKING, now)
+        self._close_zoom()
         self.mode = Mode.TRACKING
         self._grace_until = now + GRACE_S
 
     def toggle_pause(self, now):
-        if self.mode == Mode.TRACKING:
+        if self.mode in (Mode.TRACKING, Mode.ZOOM):
             self.pause()
         else:
             self.resume(now)
@@ -304,6 +355,7 @@ class Controller:
         if self.mode == Mode.MENU:
             return
         self.release_all()
+        self._close_zoom()
         self._use_pause_hold()
         self._mode_before_menu = self.mode
         self.mode = Mode.MENU
@@ -359,6 +411,9 @@ class Controller:
             )
             if chosen:
                 self.choose(chosen, now)
+        elif self.mode == Mode.ZOOM:
+            if now - self._zoom.opened >= ZOOM_TIMEOUT_S:
+                self._close_zoom(now)
         elif self._can_act(now):
             self._follow(dt, now)
         return self.drain()
@@ -374,6 +429,12 @@ class Controller:
             age = (now - when) / FLASH_S
             if age < 1:
                 flash = (x, y, age)
+        target = None
+        if self._shown_target is not None:
+            rect, when = self._shown_target
+            age = (now - when) / TARGET_SHOWN_S
+            if age < 1:
+                target = (*rect, age)
         return View(
             mode=self.mode,
             cursor=self._cursor,
@@ -384,6 +445,8 @@ class Controller:
             pressed=any(h.button for h in self._holds.values()),
             flash=flash,
             menu=self._menu,
+            target=target,
+            zoom=self._zoom.layout if self._zoom else None,
         )
 
     # --- Inside -------------------------------------------------------------
@@ -519,12 +582,18 @@ class Controller:
         self._pointer = point
         self._out.append(Move(*point))
 
-    def _anchor(self, timestamp_ms):
-        """Where the user pointed just before a gesture began."""
+    def _anchor(self, timestamp_ms, since_ms=None):
+        """
+        Where the user pointed just before a gesture began (from positions
+        from `since_ms` on, given; None if there are none).
+        """
         first, last = ANCHOR_WINDOW_MS
+        history = self._history
+        if since_ms is not None:
+            history = [p for p in history if p[0] >= since_ms]
         window = [
             (x, y)
-            for t, x, y in self._history
+            for t, x, y in history
             if timestamp_ms - first <= t <= timestamp_ms - last
         ]
         if window:
@@ -533,20 +602,26 @@ class Controller:
                 median(p[1] for p in window),
             )
             return self.screen.clamp(point)
-        before = [
-            (x, y) for t, x, y in self._history if t <= timestamp_ms - last
-        ]
+        before = [(x, y) for t, x, y in history if t <= timestamp_ms - last]
         if before:
             return before[-1]
-        return self._cursor
+        return self._cursor if since_ms is None else None
 
     def _gesture_started(self, gesture, action, timestamp_ms, now):
         self._ignored.discard(gesture)
+        if action == "pause" and self.mode == Mode.ZOOM:
+            # Closes the zoom, and its end does nothing more
+            self._close_zoom(now)
+            self._pause_hold = _PauseHold(now, used=True)
+            return
         if action == "pause":
             self._pause_hold = _PauseHold(now)
             return
         if action == "settings":
             self._out.append(OpenPage("/mouse"))
+            return
+        if self.mode == Mode.ZOOM:
+            self._zoom_gesture(gesture, action, timestamp_ms, now)
             return
         if self.mode == Mode.MENU:
             if action == "left_click" and not self._lost:
@@ -562,22 +637,118 @@ class Controller:
         if anchor is None:
             self._ignored.add(gesture)
             return
-        if action == "double_click":
-            if any(h.button == "left" for h in self._holds.values()):
-                # Its clicks would let go of the held button
-                self._ignored.add(gesture)
-                return
-            self._click_at(anchor, now)
-            self._out.append(Click("left", 2, *anchor))
-            self._ignored.add(gesture)
-        elif action in HOLD_ACTIONS:
-            button = HOLD_ACTIONS[action]
-            self._click_at(anchor, now)
-            self._holds[gesture] = _Hold(action, button, anchor, now)
-            self._out.append(Press(button, *anchor))
-        elif action == "scroll":
+        if action == "scroll":
             self._move(anchor)  # scroll what the user pointed at
             self._holds[gesture] = _Hold(action, None, anchor, now)
+            return
+        if action == "double_click" and any(
+            h.button == "left" for h in self._holds.values()
+        ):
+            # Its clicks would let go of the held button
+            self._ignored.add(gesture)
+            return
+        if action != "double_click" and action not in HOLD_ACTIONS:
+            return
+        decision = self._target(anchor)
+        can_zoom = (
+            self.can_zoom() if callable(self.can_zoom) else self.can_zoom
+        )
+        zoom = self.config.zoom if can_zoom else "never"
+        if zoom == "always" or (zoom == "when_unsure" and decision.unsure):
+            self._open_zoom((gesture, action, decision, anchor), now)
+            self._ignored.add(gesture)  # its end, as it was used
+            return
+        self._click(gesture, action, decision, anchor, now)
+
+    def _click(self, gesture, action, decision, anchor, now):
+        """Click (or press) at the decision's point."""
+        point = decision.point
+        self._click_at(point, now)
+        if decision.target is not None:
+            self._shown_target = (decision.target.rect, now)
+        if action == "double_click":
+            self._out.append(Click("left", 2, *point))
+            self._ignored.add(gesture)
+        else:
+            button = HOLD_ACTIONS[action]
+            self._holds[gesture] = _Hold(action, button, anchor, now)
+            self._out.append(Press(button, *point))
+
+    def _target(self, anchor):
+        """Where a click anchored at `anchor` goes."""
+        if self.config.targeting == "exact" or self.targeter is None:
+            return Decision(anchor)
+        radius = self.screen.mm_to_px(self.config.diameter_mm) / 2
+        found = self.targeter(anchor, radius) or ()
+        # A finder out of time may not have looked all around
+        complete = getattr(found, "complete", True)
+        return resolve(anchor, radius, found, complete)
+
+    # --- The zoom -----------------------------------------------------------
+
+    def _open_zoom(self, pending, now):
+        anchor = pending[3]
+        radius = self.screen.mm_to_px(self.config.diameter_mm) / 2
+        layout = zoom_layout(
+            anchor,
+            radius,
+            self.config.magnification,
+            self.screen.area_at(anchor),
+        )
+        self.release_all()
+        latest = self._history[-1][0] if self._history else 0
+        self._zoom = _Zoom(layout, now, latest + ZOOM_REACTION_MS, pending)
+        self.mode = Mode.ZOOM
+        self._grace_until = now + GRACE_S
+        self._out.append(OpenZoom(layout))
+
+    def zoom_failed(self, now):
+        """
+        The zoom couldn't show the screen (e.g. no permission to grab it):
+        closed, and the click that opened it goes to the likeliest control.
+        """
+        if self._zoom is None:
+            return
+        gesture, action, decision, anchor = self._zoom.pending
+        self._close_zoom()
+        if self._can_act(now):
+            self._ignored.discard(gesture)
+            self._click(gesture, action, decision, anchor, now)
+
+    def _close_zoom(self, now=None):
+        """Back to tracking (after a grace, given `now`)."""
+        if self._zoom is None:
+            return
+        self._zoom = None
+        if self.mode == Mode.ZOOM:
+            self.mode = Mode.TRACKING
+        if now is not None:
+            self._grace_until = now + GRACE_S
+        self._out.append(CloseZoom())
+
+    def _zoom_gesture(self, gesture, action, timestamp_ms, now):
+        """
+        A click gesture in the zoom: on what it shows where the user
+        pointed (exactly: the zoom is for picking); outside it, it closes.
+        """
+        self._ignored.add(gesture)
+        if action != "double_click" and action not in HOLD_ACTIONS:
+            return
+        if self._lost or now < self._grace_until:
+            return
+        layout = self._zoom.layout
+        anchor = self._anchor(timestamp_ms, self._zoom.since_ms)
+        if anchor is None:
+            return  # too soon to tell what the user picks: still open
+        if not layout.contains(anchor):
+            self._close_zoom(now)
+            return
+        self._close_zoom()
+        if not self._can_act(now):
+            return
+        self._ignored.discard(gesture)
+        point = self.screen.clamp(layout.to_source(anchor))
+        self._click(gesture, action, Decision(point), anchor, now)
 
     def _gesture_ended(self, gesture, action, now):
         if action == "pause":

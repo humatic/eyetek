@@ -8,19 +8,24 @@ from eyetek_mouse.core.controller import (
     HANDS_OFF_S,
     MENU_HOLD_S,
     SERVER_END_LAG_S,
+    GRACE_S as ZOOM_GRACE_S,
+    ZOOM_TIMEOUT_S,
     Click,
     CloseMenu,
+    CloseZoom,
     Controller,
     Mode,
     Move,
     OpenMenu,
     OpenPage,
+    OpenZoom,
     Press,
     Quit,
     Release,
     Scroll,
 )
 from eyetek_mouse.core.screen import Monitor, ScreenMap
+from eyetek_mouse.core.targeting import Target
 
 
 MONITOR = Monitor("Main", 0, 0, 1000, 800, primary=True)
@@ -35,8 +40,8 @@ END_S = SERVER_END_LAG_S + FRAME_S
 class Sim:
     """A controller, fed positions at 30 Hz and ticked at 60 Hz."""
 
-    def __init__(self, **config):
-        self.c = Controller(SCREEN, MouseConfig(**config))
+    def __init__(self, targeter=None, **config):
+        self.c = Controller(SCREEN, MouseConfig(**config), targeter)
         self.c.set_connected(True)
         self.c.set_tracking(True)
         self.now = 100.0
@@ -714,3 +719,209 @@ def test_a_drag_keeps_up_and_drops_where_the_user_looked_at_the_end():
     # Followed the look away, then went back to drop where it ended
     assert min(i.x for i in intents[:-2]) < 400
     assert intents[-2] == Move(pytest.approx(800, abs=1), pytest.approx(400))
+
+
+# --- Targeting and the zoom -------------------------------------------------
+
+
+class Finder:
+    """A targeter that knows some controls, and is asked about clicks."""
+
+    def __init__(self, *targets):
+        self.targets = list(targets)
+        self.asked = []
+
+    def __call__(self, anchor, radius):
+        self.asked.append((anchor, radius))
+        return self.targets
+
+
+def ready(sim, x=400, y=400):
+    sim.look_at(x, y)
+    sim.run(1)
+    sim.take()
+    return sim
+
+
+def test_a_click_goes_to_the_control_beside_the_anchor():
+    ok = Target((420, 390, 60, 24), "button")  # 20 px right
+    finder = Finder(ok)
+    sim = ready(Sim(finder))
+    sim.tap("PUCKER")
+    assert sim.take(Press, Release) == [
+        Press("left", 427.5, 400),
+        Release("left"),
+    ]
+    assert finder.asked == [((400, 400), 50)]
+    # Outlined a moment
+    sim.c.on_gesture("SMILE", True, sim.ms - 150, sim.now)
+    view = sim.c.view(sim.now)
+    assert view.target[:4] == (420, 390, 60, 24)
+    assert sim.c.view(sim.now + 1).target is None
+
+
+def test_exact_targeting_doesnt_look():
+    finder = Finder(Target((420, 390, 60, 24), "button"))
+    sim = ready(Sim(finder, targeting="exact"))
+    sim.tap("PUCKER")
+    assert sim.take(Press) == [Press("left", 400, 400)]
+    assert finder.asked == []
+
+
+def open_zoom(sim):
+    sim.gesture("PUCKER", True)
+    (opened,) = sim.take(OpenZoom)
+    assert sim.c.mode == Mode.ZOOM and sim.take(Press, Click) == []
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)  # the end of the gesture that opened it
+    assert sim.take(Release) == []
+    return opened.layout
+
+
+TWO_BUTTONS = (
+    Target((330, 390, 50, 24), "button"),  # 20 px left
+    Target((430, 390, 50, 24), "button"),  # 30 px right
+)
+
+
+def test_unsure_opens_the_zoom_where_a_click_picks():
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    layout = open_zoom(sim)
+    assert layout.magnification == 3
+    view = sim.c.view(sim.now)
+    assert view.zoom == layout and view.mode == Mode.ZOOM
+    # The right one's middle, as the zoom shows it
+    wx, wy = layout.to_window((455, 402))
+    sim.look_at(wx, wy)
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    intents = sim.take()
+    assert intents[0] == CloseZoom()
+    assert intents[1] == Press(
+        "left", pytest.approx(455, abs=0.5), pytest.approx(402, abs=0.5)
+    )
+    assert sim.c.mode == Mode.TRACKING
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)
+    assert sim.take(Release) == [Release("left")]
+
+
+def test_a_double_click_from_the_zoom():
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    layout = open_zoom(sim)
+    sim.look_at(*layout.to_window((350, 400)))
+    sim.run(1)
+    sim.take()
+    sim.gesture("SMILE", True)
+    (click,) = sim.take(Click)
+    assert (click.count, round(click.x), round(click.y)) == (2, 350, 400)
+
+
+def test_the_zoom_closes_on_pause_pointing_away_or_waiting():
+    # The pause gesture: back to tracking, not paused
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    open_zoom(sim)
+    sim.run(1)
+    sim.tap("BROWS_UP")
+    assert sim.take(CloseZoom) == [CloseZoom()]
+    assert sim.c.mode == Mode.TRACKING
+
+    # A click gesture pointed outside it: closes, doesn't click
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    open_zoom(sim)
+    sim.look_at(900, 100)
+    sim.run(1)
+    sim.take()
+    sim.tap("PUCKER")
+    assert sim.take(CloseZoom, Press, Release) == [CloseZoom()]
+
+    # Left alone
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    open_zoom(sim)
+    sim.run(ZOOM_TIMEOUT_S)
+    assert sim.take(CloseZoom) == [CloseZoom()]
+    assert sim.c.mode == Mode.TRACKING
+
+    # A real mouse
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    open_zoom(sim)
+    sim.c.on_external_motion(sim.now)
+    assert sim.c.drain() == [CloseZoom()]
+
+
+def test_zoom_always_zooms_even_without_controls():
+    sim = ready(Sim(zoom="always"))
+    layout = open_zoom(sim)
+    sim.look_at(*layout.to_window((410, 400)))
+    sim.run(ZOOM_GRACE_S + 1)
+    sim.take()
+    sim.tap("PUCKER")
+    (press,) = sim.take(Press)
+    assert round(press.x) == 410
+
+
+def test_zoom_never_clicks_the_likeliest_when_unsure():
+    sim = ready(Sim(Finder(*TWO_BUTTONS), zoom="never"))
+    sim.tap("PUCKER")
+    intents = sim.take()
+    assert not any(isinstance(i, OpenZoom) for i in intents)
+    assert Press("left", 372.5, 400) in intents  # the nearer one
+
+
+def test_an_early_pick_waits_for_the_eyes_to_reach_the_zoom():
+    # The user looks at the magnified right button as the zoom appears,
+    # and puckers at once: positions from before it showed can't say what
+    # they picked, so that pucker does nothing, and the zoom stays open
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    sim.gesture("PUCKER", True)
+    (opened,) = sim.take(OpenZoom)
+    sim.look_at(*opened.layout.to_window((455, 402)))
+    sim.run(0.4)
+    sim.gesture("PUCKER", True)
+    assert sim.take(Press, CloseZoom) == []
+    assert sim.c.mode == Mode.ZOOM
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)
+    sim.run(0.5)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    (press,) = sim.take(Press)
+    assert (round(press.x), round(press.y)) == (455, 402)
+
+
+def test_a_zoom_that_cant_show_the_screen_clicks_the_likeliest():
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    sim.gesture("PUCKER", True)
+    sim.take(OpenZoom)
+    sim.c.zoom_failed(sim.now)
+    assert sim.c.drain() == [CloseZoom(), Press("left", 372.5, 400)]
+    assert sim.c.mode == Mode.TRACKING
+    sim.run(END_S)
+    sim.gesture("PUCKER", False)
+    assert sim.take(Release) == [Release("left")]
+
+
+def test_whether_the_zoom_can_open_is_asked_at_each_click():
+    allowed = [False]
+    sim = ready(Sim(Finder(*TWO_BUTTONS)))
+    sim.c.can_zoom = lambda: allowed[0]
+    sim.tap("PUCKER")
+    assert sim.take(OpenZoom) == []
+    allowed[0] = True
+    sim.run(1)
+    sim.take()
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(OpenZoom)) == 1
+
+
+def test_a_finder_out_of_time_makes_a_snap_unsure():
+    class Partial(list):
+        complete = False
+
+    def finder(anchor, radius):
+        return Partial([Target((420, 390, 60, 24), "button")])
+
+    sim = ready(Sim(finder))
+    sim.gesture("PUCKER", True)
+    assert len(sim.take(OpenZoom)) == 1
