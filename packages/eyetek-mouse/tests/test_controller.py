@@ -669,7 +669,7 @@ def test_a_click_never_drags_whatever_comes_after(held_s, phase, late_s):
     ]
 
 
-def test_a_drag_drops_where_the_user_looked_when_they_let_go():
+def test_a_drag_keeps_up_and_drops_where_the_user_looked_at_the_end():
     sim = Sim()
     sim.position = (10, 10)
     sim.run(1)
@@ -677,13 +677,19 @@ def test_a_drag_drops_where_the_user_looked_when_they_let_go():
     sim.gesture("PUCKER", True)
     sim.position = (15, 10)  # carry it right
     sim.run(1.5)
-    assert sim.take(Move)  # dragging
+    assert sim.take(Move)[-1].x == pytest.approx(600, abs=1)  # dragging
+    # It follows the circle as it is (only smoothed), not as it was
+    sim.position = (20, 10)
+    sim.run(0.2)
+    assert sim.take(Move)[-1].x > 780
+    sim.run(1)
+    sim.take()
     # Let go there, then look elsewhere while the end is on its way
     sim.position = (5, 10)
     sim.run(SERVER_END_LAG_S)
     sim.gesture("PUCKER", False)
-    intents = sim.take()
+    intents = sim.take(Move, Release)
     assert intents[-1] == Release("left")
-    moves = [i for i in intents if isinstance(i, Move)]
-    # The pointer stayed where the gesture ended
-    assert not moves or moves[-1].x > 590
+    # Followed the look away, then went back to drop where it ended
+    assert min(i.x for i in intents[:-2]) < 400
+    assert intents[-2] == Move(pytest.approx(800, abs=1), pytest.approx(400))

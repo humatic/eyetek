@@ -337,8 +337,9 @@ joystick.
 - **Drag**: hold the left-click gesture for about a second while you
   look away from where it went down (by the circle's radius, and at
   least 5 mm), then look where to drop. The button stays down while the
-  gesture lasts, and the pointer follows the circle half a second behind,
-  so that it drops where you looked when you ended the gesture. A
+  gesture lasts, and what you drag follows the circle. Eyetek notices a
+  gesture's end about half a second late, so the drop goes back to where
+  the circle was then: where you looked when you ended the gesture. A
   shorter gesture is a click, wherever you look as it ends.
 - **Double click**: two left clicks where you point.
 - **Right click** and **middle click** work like the left click, and hold

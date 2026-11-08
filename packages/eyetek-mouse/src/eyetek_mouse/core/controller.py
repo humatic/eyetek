@@ -21,8 +21,9 @@ The rules, in short:
   short gesture clicks and a long one drags. Eyetek reports a gesture's end
   only a while after it stops, and users look at the next thing as soon as
   they have clicked: the circle counts as it was that while ago. A drag
-  follows the circle as it was then too, so that it drops where the user
-  looked when they let go.
+  then follows the circle as it is, and drops where the circle was that
+  while before the gesture's end came: where the user looked when they
+  let go.
 - Scrolling scrolls what the user pointed at: the pointer goes there first.
 - The pause gesture pauses and resumes (when it ends); held, it opens the
   menu instead. In the menu, it closes the menu, and the left-click gesture
@@ -474,11 +475,7 @@ class Controller:
         dragging = any(h.dragging for h in self._holds.values())
         if frozen:
             return
-        if dragging:
-            # Where the user looked while still holding the gesture, so
-            # that the drop lands where they looked when they let go
-            self._move(self._cursor_lagged(now) or self._cursor)
-        elif self.config.follow == "always":
+        if dragging or self.config.follow == "always":
             self._move(self._cursor)
 
     def _maybe_drag(self, hold, now):
@@ -594,8 +591,13 @@ class Controller:
             self._ignored.discard(gesture)
             return
         hold = self._holds.pop(gesture, None)
-        if hold is not None and hold.button:
-            self._out.append(Release(hold.button))
+        if hold is None or not hold.button:
+            return
+        if hold.dragging and self._can_act(now):
+            # The user let go a while ago (see LOOK_BACK_S), and may have
+            # looked on since: drop where they looked then
+            self._move(self._cursor_lagged(now) or self._cursor)
+        self._out.append(Release(hold.button))
 
     def _click_at(self, point, now):
         self._pointer = point
