@@ -151,3 +151,44 @@ def test_menu_dwell():
     assert menu.update(inside, 2.0) is None  # 1/3 + 0.75 / 1.5
     assert menu.update(inside, 2.3) == "settings"
     assert menu.progress["settings"] == 0  # reset once chosen
+
+
+def test_the_toolbar_is_a_column_at_the_right_edge():
+    from eyetek_mouse.core.toolbar import Toolbar
+
+    toolbar = Toolbar((1000, 800), 100, 0.8)
+    ids = [item.id for item in toolbar.items]
+    assert ids == ["left", "double", "right", "drag", "off"]
+    xs = {round(r[0]) for r in toolbar.tiles.values()}
+    assert xs == {875}  # one column, a quarter tile from the edge
+    x, y, w, h = toolbar.rect
+    assert x + w < 1000 and abs((y + h / 2) - 400) < 1  # centered
+    tops = [toolbar.tiles[i][1] for i in ids]
+    assert tops == sorted(tops)
+    assert toolbar.item_at((925, toolbar.tiles["right"][1] + 50)) == "right"
+    assert toolbar.item_at((500, 400)) is None
+
+
+def test_dwell_settings_from_the_server():
+    mouse = dict(dwell=dict(enabled=True, time_ms=1200, toolbar=False))
+    config = MouseConfig.from_settings(dict(mouse=mouse))
+    assert (config.dwell, config.dwell_ms, config.dwell_toolbar) == (
+        True,
+        1200,
+        False,
+    )
+    # An Eyetek from before dwell clicking: off
+    assert (
+        MouseConfig.from_settings(dict(mouse=dict(follow="click"))).dwell
+        is False
+    )
+
+
+def test_the_toolbar_fits_a_short_monitor():
+    from eyetek_mouse.core.controller import Controller
+    from eyetek_mouse.core.screen import Monitor
+
+    short = ScreenMap(Monitor("Small", 0, 0, 800, 400), 40)
+    c = Controller(short, MouseConfig(dwell=True, diameter_mm=50))
+    _, y, _, h = c.view(0).toolbar.rect
+    assert y >= 0 and y + h <= 400

@@ -214,3 +214,47 @@ def test_grabs_are_placed_as_each_qt_platform_takes_them(qt, monkeypatch):
     assert capture.grab_origin(Screen(), (850, 350)) == (850, 350)
     monkeypatch.setattr(QGuiApplication, "platformName", lambda: "cocoa")
     assert capture.grab_origin(Screen(), (850, 350)) == (2362, 150)
+
+
+def test_the_dwell_ring_and_the_toolbar_draw(qt):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    from eyetek_mouse.ui.toolbar import ToolbarWindow
+
+    config = MouseConfig(dwell=True, dwell_ms=800)
+    c = Controller(SCREEN, config)
+    c.set_connected(True)
+    c.set_tracking(True)
+    for i in range(45):  # from elsewhere, then still a moment
+        xy = (2, 5) if i < 15 else (5, 5)
+        c.on_position(1000 + i * 16, xy, 1.0 + i / 60)
+        c.tick(1.0 + i / 60)
+    view = c.view(1.0 + 44 / 60)
+    assert view.dwell is not None and 0 < view.dwell[2] < 1
+    overlay = Overlay()
+    overlay.place(MONITOR)
+    region = overlay.show_view(view, config, SCREEN)
+    # The ring, just outside the circle
+    radius = SCREEN.mm_to_px(config.diameter_mm) / 2
+    assert region.contains(QPoint(200, round(200 - radius - 6)))
+    assert not overlay.grab().isNull()
+
+    chosen = []
+    window = ToolbarWindow(chosen.append)
+    window.place(view.toolbar, MONITOR)
+    window.show_view(view, config)
+    assert not window.grab().isNull()
+    x, y, w, h = view.toolbar.tiles["right"]
+    ox, oy, _, _ = view.toolbar.rect
+    local = QPointF(x - ox + w / 2, y - oy + h / 2)
+    press = QMouseEvent(
+        QMouseEvent.MouseButtonPress,
+        local,
+        local,
+        Qt.LeftButton,
+        Qt.LeftButton,
+        Qt.NoModifier,
+    )
+    window.mousePressEvent(press)
+    assert chosen == ["right"]

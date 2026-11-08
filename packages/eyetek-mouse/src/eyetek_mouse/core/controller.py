@@ -31,6 +31,9 @@ The rules, in short:
   gestures click what the user points at; the pause gesture, or pointing
   outside it, closes it.
 - Scrolling scrolls what the user pointed at: the pointer goes there first.
+- With dwell clicking on, holding the circle still a moment clicks there
+  too (see dwell), as the toolbar's chosen kind (see toolbar); in the zoom,
+  it picks.
 - The pause gesture pauses and resumes (when it ends); held, it opens the
   menu instead. In the menu, it closes the menu, and the left-click gesture
   chooses the tile pointed at.
@@ -46,9 +49,11 @@ from dataclasses import dataclass
 from statistics import median
 
 from .config import HOLD_ACTIONS, MouseConfig
+from .dwell import Dwell
 from .menu import Menu
 from .screen import distance
 from .targeting import Decision, resolve, zoom_layout
+from .toolbar import ONE_SHOT, Toolbar
 
 
 # The positions a click is anchored to: from this long before the gesture
@@ -83,6 +88,31 @@ SCROLL_MAX_LINES = 30  # per second
 FLASH_S = 0.35
 TARGET_SHOWN_S = 0.5  # the control a click went to is outlined this long
 ZOOM_TIMEOUT_S = 10.0  # the zoom closes, unused, after this long
+# The circle is still, for dwell clicking, within this share of its
+# radius (and at least this many mm) of where it settled
+DWELL_RADIUS_SHARE = 0.4
+DWELL_MIN_RADIUS_MM = 3
+# The toolbar's tiles: this big, or a little bigger than the circle
+TOOLBAR_TILE_MM = 16
+DWELL = "dwell"  # what a dwell click is, where a gesture would be
+DWELL_DRAG = "dwell drag"  # the hold of a drag dwell clicks make
+DWELL_CLICKS = dict(
+    left=("left", 1),
+    double=("left", 2),
+    right=("right", 1),
+    middle=("middle", 1),
+)
+# A gesture's click, as the dwell click kind that does the same
+GESTURE_KINDS = dict(
+    left_click="left",
+    double_click="double",
+    right_click="right",
+    middle_click="middle",
+)
+# Positions stop when the face goes, before it counts as lost: a circle
+# without one for this long isn't still, it's frozen
+DWELL_STALE_S = 0.15
+TOOLBAR_SLACK_PX = 8  # a click this near the toolbar is for it
 # A pick in the zoom is anchored on where the user looked from this long
 # after it opened: before, the eyes hadn't moved to what it shows yet
 ZOOM_REACTION_MS = 250
@@ -186,6 +216,9 @@ class View:
     message: str | None = None
     target: tuple | None = None  # (x, y, w, h, age 0..1): clicked control
     zoom: object = None  # the ZoomLayout, while the zoom is open
+    dwell: tuple | None = None  # (x, y, progress 0..1) of a dwell click
+    toolbar: Toolbar | None = None  # with dwell clicking on
+    dwell_kind: str = "left"  # what the next dwell click does
 
 
 @dataclass
@@ -256,6 +289,10 @@ class Controller:
         self._zoom = None  # _Zoom, while it's open
         self._menu = None
         self._mode_before_menu = Mode.TRACKING
+        self._dwell = Dwell()
+        self.dwell_kind = "left"
+        self._toolbar = None
+        self._update_toolbar()
 
     # --- Inputs -------------------------------------------------------------
 
@@ -275,6 +312,43 @@ class Controller:
             self.screen = screen
         if config is not None:
             self.config = config
+            if not config.dwell:
+                self._drop_dwell_drag()
+                self._dwell.reset()
+        self._update_toolbar()
+
+    def _update_toolbar(self):
+        """The toolbar, sized for the circle and the monitor, if it shows."""
+        config = self.config
+        if not (config.dwell and config.dwell_toolbar):
+            # Nothing to choose another kind with: left clicks
+            self._toolbar = None
+            if self.dwell_kind != "left":
+                self._drop_dwell_drag()
+                self.dwell_kind = "left"
+            return
+        tile = max(
+            self.screen.mm_to_px(TOOLBAR_TILE_MM),
+            1.1 * self.screen.mm_to_px(config.diameter_mm),
+        )
+        tile = min(tile, Toolbar.fitting(self.screen.size[1]))
+        dwell_s = config.dwell_ms / 1000
+        toolbar = self._toolbar
+        if (
+            toolbar is None
+            or toolbar.tile_px != tile
+            or toolbar.dwell_s != dwell_s
+        ):
+            self._toolbar = Toolbar(self.screen.size, tile, dwell_s)
+        else:
+            toolbar.resize(self.screen.size)
+
+    def choose_kind(self, kind):
+        """What the next dwell click does (the toolbar's, or a click on it)."""
+        if kind != "drag":
+            self._drop_dwell_drag()
+        self.dwell_kind = kind
+        self._dwell.disarm()  # not a click where the user chose it
 
     def set_connected(self, connected):
         if not connected:
@@ -380,6 +454,8 @@ class Controller:
 
     def release_all(self):
         """Let go of every button, and stop scrolling."""
+        if DWELL_DRAG in self._holds:
+            self.dwell_kind = "left"  # the drop it was for won't come
         for hold in self._holds.values():
             if hold.button:
                 self._out.append(Release(hold.button))
@@ -405,17 +481,37 @@ class Controller:
             if now - hold.started >= MENU_HOLD_S:
                 self.open_menu()
 
+        # Dwell clicks count stillness only while positions come, and not
+        # while the pause gesture is being made
+        dwelling = (
+            self.config.dwell
+            and not self._lost
+            and self._last_seen is not None
+            and now - self._last_seen <= DWELL_STALE_S
+            and self._pause_hold is None
+        )
         if self.mode == Mode.MENU:
             chosen = self._menu.update(
                 None if self._lost else self._cursor, now
             )
             if chosen:
                 self.choose(chosen, now)
+            self._no_dwell(now)
         elif self.mode == Mode.ZOOM:
             if now - self._zoom.opened >= ZOOM_TIMEOUT_S:
                 self._close_zoom(now)
+            elif dwelling and self.dwell_kind != "off":
+                self._dwell_in_zoom(now)
+            else:
+                self._no_dwell(now)
         elif self._can_act(now):
             self._follow(dt, now)
+            if dwelling:
+                self._dwell_tick(now)
+            else:
+                self._no_dwell(now)
+        else:
+            self._no_dwell(now)
         return self.drain()
 
     def drain(self):
@@ -429,6 +525,11 @@ class Controller:
             age = (now - when) / FLASH_S
             if age < 1:
                 flash = (x, y, age)
+        dwell = None
+        if self.config.dwell and self.mode in (Mode.TRACKING, Mode.ZOOM):
+            progress = self._dwell.progress(now, self.config.dwell_ms / 1000)
+            if progress and self.dwell_kind != "off" and self._cursor:
+                dwell = (*self._dwell.anchor, progress)
         target = None
         if self._shown_target is not None:
             rect, when = self._shown_target
@@ -447,6 +548,9 @@ class Controller:
             menu=self._menu,
             target=target,
             zoom=self._zoom.layout if self._zoom else None,
+            dwell=dwell,
+            toolbar=self._toolbar,
+            dwell_kind=self.dwell_kind,
         )
 
     # --- Inside -------------------------------------------------------------
@@ -641,6 +745,25 @@ class Controller:
             self._move(anchor)  # scroll what the user pointed at
             self._holds[gesture] = _Hold(action, None, anchor, now)
             return
+        if self._toolbar is not None and (
+            action == "double_click" or action in HOLD_ACTIONS
+        ):
+            kind = self._toolbar_kind_near(anchor)
+            if kind:  # a click on the toolbar chooses its kind
+                self.choose_kind(kind)
+                self._ignored.add(gesture)
+                return
+        if DWELL_DRAG in self._holds and (
+            action == "double_click" or action in HOLD_ACTIONS
+        ):
+            # A click during a dwell drag drops it, where the user pointed
+            del self._holds[DWELL_DRAG]
+            self._move(anchor)
+            self._click_at(anchor, now)
+            self._out.append(Release("left"))
+            self.dwell_kind = "left"
+            self._ignored.add(gesture)
+            return
         if action == "double_click" and any(
             h.button == "left" for h in self._holds.values()
         ):
@@ -662,6 +785,7 @@ class Controller:
 
     def _click(self, gesture, action, decision, anchor, now):
         """Click (or press) at the decision's point."""
+        self._dwell.disarm()  # one click per look
         point = decision.point
         self._click_at(point, now)
         if decision.target is not None:
@@ -682,7 +806,131 @@ class Controller:
         found = self.targeter(anchor, radius) or ()
         # A finder out of time may not have looked all around
         complete = getattr(found, "complete", True)
-        return resolve(anchor, radius, found, complete)
+        decision = resolve(anchor, radius, found, complete)
+        if self._toolbar is not None and _inside(
+            self._toolbar.rect, decision.point
+        ):
+            # A control under the toolbar can't be clicked: where pointed
+            return Decision(anchor)
+        return decision
+
+    # --- Dwell clicking -----------------------------------------------------
+
+    def _new_look(self):
+        """The next dwell click needs the circle to move first."""
+        self._dwell.reset()
+
+    def _no_dwell(self, now):
+        """Not dwelling now: a new look later, and the toolbar drains."""
+        self._new_look()
+        if self._toolbar is not None:
+            self._toolbar.update(None, now)
+
+    def _toolbar_kind_near(self, point):
+        """The toolbar's tile at or nearest a point on or near it."""
+        toolbar = self._toolbar
+        x, y, w, h = toolbar.rect
+        slack = TOOLBAR_SLACK_PX
+        if not _inside(
+            (x - slack, y - slack, w + 2 * slack, h + 2 * slack), point
+        ):
+            return None
+        return min(
+            toolbar.tiles,
+            key=lambda kind: _rect_distance(toolbar.tiles[kind], point),
+        )
+
+    def _dwell_radius(self):
+        radius = self.screen.mm_to_px(self.config.diameter_mm) / 2
+        return max(
+            self.screen.mm_to_px(DWELL_MIN_RADIUS_MM),
+            DWELL_RADIUS_SHARE * radius,
+        )
+
+    def _dwell_tick(self, now):
+        """The toolbar's dwell, else a dwell click where the circle stays."""
+        cursor = self._cursor
+        toolbar = self._toolbar
+        if toolbar is not None:
+            chosen = toolbar.update(cursor, now)
+            if chosen:
+                self.choose_kind(chosen)
+            if toolbar.item_at(cursor):
+                self._dwell.disarm()  # on the toolbar: no click there
+                return
+        if self.dwell_kind == "off":
+            return
+        if any(key != DWELL_DRAG for key in self._holds):
+            self._dwell.disarm()  # a gesture holds a button, or scrolls
+            return
+        point = self._dwell.update(
+            cursor, now, self._dwell_radius(), self.config.dwell_ms / 1000
+        )
+        if point is not None:
+            self._dwell_click(point, now)
+
+    def _dwell_click(self, point, now):
+        if DWELL_DRAG in self._holds:  # the drop: just where it dwelled
+            del self._holds[DWELL_DRAG]
+            self._move(point)
+            self._click_at(point, now)
+            self._out.append(Release("left"))
+            self.dwell_kind = "left"
+            return
+        decision = self._target(point)
+        can_zoom = (
+            self.can_zoom() if callable(self.can_zoom) else self.can_zoom
+        )
+        zoom = self.config.zoom if can_zoom else "never"
+        if zoom == "always" or (zoom == "when_unsure" and decision.unsure):
+            self._open_zoom((DWELL, self.dwell_kind, decision, point), now)
+            return
+        self._dwell_act(self.dwell_kind, decision, point, now)
+
+    def _dwell_act(self, kind, decision, anchor, now):
+        """A dwell click of `kind` at the decision's point."""
+        point = decision.point
+        self._click_at(point, now)
+        if decision.target is not None:
+            self._shown_target = (decision.target.rect, now)
+        if kind == "drag":
+            # Down until the next dwell, the pointer following the circle
+            hold = _Hold("drag", "left", anchor, now, dragging=True)
+            self._holds[DWELL_DRAG] = hold
+            self._out.append(Press("left", *point))
+            return
+        button, count = DWELL_CLICKS.get(kind, DWELL_CLICKS["left"])
+        self._out.append(Click(button, count, *point))
+        if kind in ONE_SHOT:
+            self.dwell_kind = "left"
+
+    def _drop_dwell_drag(self):
+        """Let go of a drag dwell clicks hold, where the pointer is."""
+        if self._holds.pop(DWELL_DRAG, None) is not None:
+            self._out.append(Release("left"))
+            self.dwell_kind = "left"
+
+    def _dwell_in_zoom(self, now):
+        """A dwell in the zoom picks there, as the click that opened it
+        (a dwell's kind, or the gesture's click); outside, it closes it."""
+        point = self._dwell.update(
+            self._cursor,
+            now,
+            self._dwell_radius(),
+            self.config.dwell_ms / 1000,
+        )
+        if point is None:
+            return
+        layout = self._zoom.layout
+        if not layout.contains(point):
+            self._close_zoom(now)
+            return
+        gesture, action, _, _ = self._zoom.pending
+        kind = action if gesture == DWELL else GESTURE_KINDS[action]
+        source = self.screen.clamp(layout.to_source(point))
+        self._close_zoom()
+        if self._can_act(now):
+            self._dwell_act(kind, Decision(source), point, now)
 
     # --- The zoom -----------------------------------------------------------
 
@@ -696,6 +944,9 @@ class Controller:
             self.screen.area_at(anchor),
         )
         self.release_all()
+        # A dwell in it needs a look at it first: the circle is still on the
+        # unsure point it opened for
+        self._new_look()
         latest = self._history[-1][0] if self._history else 0
         self._zoom = _Zoom(layout, now, latest + ZOOM_REACTION_MS, pending)
         self.mode = Mode.ZOOM
@@ -711,7 +962,11 @@ class Controller:
             return
         gesture, action, decision, anchor = self._zoom.pending
         self._close_zoom()
-        if self._can_act(now):
+        if not self._can_act(now):
+            return
+        if gesture == DWELL:
+            self._dwell_act(action, decision, anchor, now)
+        else:
             self._ignored.discard(gesture)
             self._click(gesture, action, decision, anchor, now)
 
@@ -720,6 +975,7 @@ class Controller:
         if self._zoom is None:
             return
         self._zoom = None
+        self._new_look()  # not a click where the zoom showed something
         if self.mode == Mode.ZOOM:
             self.mode = Mode.TRACKING
         if now is not None:
@@ -788,3 +1044,15 @@ class Controller:
         if mode == Mode.TRACKING:
             self._grace_until = now + GRACE_S
         self._out.append(CloseMenu())
+
+
+def _inside(rect, point):
+    x, y, w, h = rect
+    return x <= point[0] <= x + w and y <= point[1] <= y + h
+
+
+def _rect_distance(rect, point):
+    x, y, w, h = rect
+    dx = max(x - point[0], 0.0, point[0] - (x + w))
+    dy = max(y - point[1], 0.0, point[1] - (y + h))
+    return math.hypot(dx, dy)

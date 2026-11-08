@@ -66,6 +66,30 @@ def draw_flash(painter, flash, radius, config):
     painter.restore()
 
 
+DWELL_RING_GAP = 6  # between the circle and its dwell ring
+DWELL_RING_WIDTH = 4
+
+
+def draw_dwell(painter, center, radius, progress, config):
+    """The ring around the circle that fills as a dwell click nears."""
+    r = radius + DWELL_RING_GAP
+    rect = QRectF(center[0] - r, center[1] - r, 2 * r, 2 * r)
+    painter.save()
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(color(config.color, 0.25), DWELL_RING_WIDTH))
+    painter.drawEllipse(rect)
+    pen = QPen(color(config.color, 0.95), DWELL_RING_WIDTH)
+    pen.setCapStyle(Qt.RoundCap)
+    painter.setPen(pen)
+    # From the top, clockwise (Qt's angles: 1/16 degree, counterclockwise)
+    painter.drawArc(rect, 90 * 16, -round(progress * 360 * 16))
+    painter.restore()
+
+
+def dwell_box(center, radius):
+    return circle_box(center, radius + DWELL_RING_GAP + DWELL_RING_WIDTH)
+
+
 def draw_target(painter, target, config):
     """The outline of the control a click went to, fading."""
     x, y, w, h, age = target

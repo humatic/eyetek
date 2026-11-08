@@ -44,6 +44,9 @@ class MouseConfig:
     magnification: float = 3
     monitor: str | None = None
     lost_after_ms: int = 1000
+    dwell: bool = False  # dwell clicking
+    dwell_ms: int = 800
+    dwell_toolbar: bool = True
 
     @classmethod
     def from_settings(cls, settings):
@@ -55,6 +58,7 @@ class MouseConfig:
             return cls()
         cursor = mouse.get("cursor", {})
         targeting = mouse.get("targeting", {})
+        dwell = mouse.get("dwell") or {}
         defaults = cls()
         return cls(
             bindings={
@@ -73,6 +77,9 @@ class MouseConfig:
             ),
             monitor=mouse.get("monitor"),
             lost_after_ms=mouse.get("lost_after_ms", defaults.lost_after_ms),
+            dwell=dwell.get("enabled", defaults.dwell),
+            dwell_ms=dwell.get("time_ms", defaults.dwell_ms),
+            dwell_toolbar=dwell.get("toolbar", defaults.dwell_toolbar),
         )
 
     def action_for(self, gesture):

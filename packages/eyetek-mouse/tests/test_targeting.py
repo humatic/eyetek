@@ -134,3 +134,27 @@ def test_a_finder_cut_short_is_unsure_beside_a_control():
     assert resolve((100, 100), RADIUS, [ok], complete=False).unsure
     # On it: sure, whatever else there may be
     assert not resolve((130, 100), RADIUS, [ok], complete=False).unsure
+
+
+def test_a_slow_creep_clicks_again_only_a_circle_away():
+    import math
+
+    from eyetek_mouse.core.dwell import Dwell
+
+    dwell, clicks = Dwell(), []
+    dwell.update((0, 0), 0.0, 20, 0.8)
+    for i in range(1, 400):  # 30 px/s for 6.6 s, after a move
+        t = i / 60
+        point = dwell.update((100 + 30 * t, 100), t, 20, 0.8)
+        if point:
+            clicks.append(point)
+    # One where it settled, then one per circle's width (two radii) of creep
+    assert 1 <= len(clicks) <= 3
+    assert all(math.dist(a, b) > 40 for a, b in zip(clicks, clicks[1:]))
+    # Faster: never still
+    dwell = Dwell()
+    dwell.update((0, 0), 0.0, 20, 0.8)
+    assert not any(
+        dwell.update((100 + 40 * i / 60, 100), i / 60, 20, 0.8)
+        for i in range(1, 400)
+    )

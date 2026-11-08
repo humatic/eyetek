@@ -925,3 +925,282 @@ def test_a_finder_out_of_time_makes_a_snap_unsure():
     sim = ready(Sim(finder))
     sim.gesture("PUCKER", True)
     assert len(sim.take(OpenZoom)) == 1
+
+
+# --- Dwell clicking ----------------------------------------------------------
+
+DWELL_S = 0.8
+
+
+def toolbar_tile(sim, kind):
+    x, y, w, h = sim.c.view(sim.now).toolbar.tiles[kind]
+    return (x + w / 2, y + h / 2)
+
+
+def test_dwell_clicking_is_off_until_asked_for():
+    sim = ready(Sim())
+    sim.run(3)
+    assert sim.take(Click, Press) == []
+    assert sim.c.view(sim.now).toolbar is None
+
+
+def settled(sim, x=400, y=400):
+    """Come to (x, y) from elsewhere, a moment: not yet long enough to
+    dwell click there."""
+    sim.look_at(x - 150, y)
+    sim.run(0.3)
+    sim.look_at(x, y)
+    sim.run(0.3)
+    sim.take()
+    return sim
+
+
+def test_holding_still_clicks_once_per_look():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.run(DWELL_S)
+    clicks = sim.take(Click)
+    assert clicks == [
+        Click("left", 1, pytest.approx(400, abs=1), pytest.approx(400, abs=1))
+    ]
+    sim.run(3)  # still: no more
+    assert sim.take(Click) == []
+    # A little wander is still being still
+    sim.look_at(405, 403)
+    sim.run(2)
+    assert sim.take(Click) == []
+    # Elsewhere: a new look, a new click
+    sim.look_at(600, 300)
+    sim.run(0.4)
+    view = sim.c.view(sim.now)
+    assert view.dwell and 0 < view.dwell[2] < 1  # the ring filling
+    sim.run(DWELL_S)
+    (click,) = sim.take(Click)
+    assert (round(click.x), round(click.y)) == (600, 300)
+
+
+def test_the_toolbar_picks_the_next_dwell_clicks_kind():
+    sim = ready(Sim(dwell=True, dwell_ms=800))
+    sim.run(DWELL_S + 0.3)
+    sim.take()
+    sim.look_at(*toolbar_tile(sim, "right"))
+    sim.run(DWELL_S + 0.5)
+    assert sim.take(Click) == []  # choosing isn't clicking
+    assert sim.c.dwell_kind == "right"
+    sim.look_at(300, 300)
+    sim.run(DWELL_S + 0.3)
+    assert [(c.button, c.count) for c in sim.take(Click)] == [("right", 1)]
+    assert sim.c.dwell_kind == "left"  # one shot
+
+    sim.look_at(*toolbar_tile(sim, "double"))
+    sim.run(DWELL_S + 0.5)
+    sim.look_at(500, 300)
+    sim.run(DWELL_S + 0.3)
+    assert [(c.button, c.count) for c in sim.take(Click)] == [("left", 2)]
+
+
+def test_a_dwell_drag_presses_follows_and_drops():
+    sim = ready(Sim(dwell=True, dwell_ms=800))
+    sim.run(DWELL_S + 0.3)
+    sim.c.choose_kind("drag")
+    sim.look_at(300, 300)
+    sim.run(DWELL_S + 0.3)
+    assert sim.take(Press) == [
+        Press("left", pytest.approx(300, abs=1), pytest.approx(300, abs=1))
+    ]
+    sim.look_at(500, 500)
+    sim.run(0.3)
+    assert sim.take(Move)[-1].x > 450  # the pointer follows the circle
+    sim.run(DWELL_S)
+    intents = sim.take(Move, Release)
+    assert intents[-1] == Release("left")
+    assert sim.c.dwell_kind == "left"
+
+
+def test_off_stops_dwell_clicks_until_a_kind_is_chosen():
+    sim = ready(Sim(dwell=True, dwell_ms=800))
+    sim.c.choose_kind("off")
+    sim.look_at(300, 300)
+    sim.run(3)
+    assert sim.take(Click) == []
+    assert sim.c.view(sim.now).dwell is None  # no ring
+    sim.look_at(*toolbar_tile(sim, "left"))
+    sim.run(DWELL_S + 0.5)
+    sim.look_at(300, 300)
+    sim.run(DWELL_S + 0.3)
+    assert len(sim.take(Click)) == 1
+
+
+def test_a_gesture_click_isnt_followed_by_a_dwell_click_there():
+    sim = ready(Sim(dwell=True, dwell_ms=800))
+    sim.look_at(300, 300)
+    sim.run(0.5)
+    sim.tap("PUCKER")
+    sim.run(2)
+    assert sim.take(Click) == []  # the gesture pressed and let go, only
+    sim.look_at(600, 300)
+    sim.run(DWELL_S + 0.3)
+    assert len(sim.take(Click)) == 1
+
+
+def test_dwell_clicks_snap_and_pick_in_the_zoom():
+    ok = Target((420, 390, 60, 24), "button")
+    sim = settled(Sim(Finder(ok), dwell=True, dwell_ms=800))
+    sim.run(DWELL_S)
+    assert sim.take(Click) == [Click("left", 1, 427.5, 400)]
+
+    sim = settled(Sim(Finder(*TWO_BUTTONS), dwell=True, dwell_ms=800))
+    sim.run(DWELL_S)
+    (opened,) = sim.take(OpenZoom)
+    sim.look_at(*opened.layout.to_window((455, 402)))
+    sim.run(DWELL_S + 0.3)
+    intents = sim.take(CloseZoom, Click)
+    assert intents[0] == CloseZoom()
+    click = intents[1]
+    assert click.button == "left"
+    assert click.x == pytest.approx(455, abs=2)
+    assert click.y == pytest.approx(402, abs=2)
+
+
+def test_no_dwell_clicks_while_paused():
+    sim = ready(Sim(dwell=True, dwell_ms=800))
+    sim.c.pause()
+    sim.run(3)
+    assert sim.take(Click) == []
+    assert sim.c.view(sim.now).dwell is None
+
+
+def test_a_gesture_click_on_the_toolbar_chooses_its_kind():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.look_at(*toolbar_tile(sim, "double"))
+    sim.run(0.5)  # not long enough to dwell
+    sim.tap("PUCKER")
+    assert sim.take(Press, Click) == []
+    assert sim.c.dwell_kind == "double"
+
+
+# --- Dwell clicking's edge cases (the review's) ----------------------------
+
+
+def test_a_face_gone_doesnt_dwell_click_before_it_counts_as_lost():
+    sim = settled(Sim(dwell=True, dwell_ms=800, lost_after_ms=2000))
+    sim.position = None  # positions stop: the user turned away
+    sim.run(1.5)  # not yet lost
+    assert sim.take(Click) == []
+    # Back where it was: a new look is needed
+    sim.look_at(400, 400)
+    sim.run(1.5)
+    assert sim.take(Click) == []
+
+
+def test_the_pause_gesture_doesnt_dwell_click():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.gesture("BROWS_UP", True)  # held to open the menu
+    sim.run(1.5)
+    assert sim.take(Click) == [] and sim.c.mode == Mode.MENU
+
+
+def test_closing_the_zoom_or_the_menu_needs_a_new_look():
+    sim = settled(Sim(Finder(*TWO_BUTTONS), dwell=True, dwell_ms=800))
+    sim.run(DWELL_S)
+    (opened,) = sim.take(OpenZoom)
+    sim.look_at(*opened.layout.to_window((455, 402)))
+    sim.run(0.4)
+    sim.gesture("BROWS_UP", True)  # closes it
+    sim.run(2)
+    assert sim.take(Click) == [] and sim.c.mode == Mode.TRACKING
+
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.c.open_menu()
+    sim.look_at(*sim.c.view(sim.now).menu.tiles["resume"][:2])
+    sim.run(3)  # the menu's dwell chooses Resume
+    sim.take()
+    sim.run(2)
+    assert sim.take(Click) == []
+
+
+def test_staying_put_in_the_zoom_doesnt_pick_its_middle():
+    sim = settled(Sim(Finder(*TWO_BUTTONS), dwell=True, dwell_ms=800))
+    sim.run(DWELL_S)
+    assert len(sim.take(OpenZoom)) == 1
+    sim.run(3)  # never looked at it
+    assert sim.take(Click) == [] and sim.c.mode == Mode.ZOOM
+
+
+def test_a_zoom_a_gesture_opened_picks_by_dwell_as_that_gesture():
+    sim = settled(Sim(Finder(*TWO_BUTTONS), dwell=True, dwell_ms=1500))
+    sim.run(0.5)  # the gesture's anchor settled, the dwell not yet done
+    sim.gesture("BLINK_EITHER", True)  # right click
+    (opened,) = sim.take(OpenZoom)
+    sim.look_at(*opened.layout.to_window((455, 402)))
+    sim.run(1.8)
+    (click,) = sim.take(Click)
+    assert click.button == "right"
+    # Off: a dwell doesn't pick
+    sim = settled(Sim(Finder(*TWO_BUTTONS), dwell=True, dwell_ms=1500))
+    sim.run(0.5)
+    sim.c.choose_kind("off")
+    sim.gesture("PUCKER", True)
+    (opened,) = sim.take(OpenZoom)
+    sim.look_at(*opened.layout.to_window((455, 402)))
+    sim.run(2)
+    assert sim.take(Click, Press) == []
+
+
+def test_a_dwell_drag_let_go_otherwise_is_back_to_left():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.c.choose_kind("drag")
+    sim.look_at(300, 300)
+    sim.run(DWELL_S + 0.3)
+    assert len(sim.take(Press)) == 1
+    sim.c.pause()
+    assert sim.c.dwell_kind == "left"
+    # A click gesture during one drops it
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.c.choose_kind("drag")
+    sim.look_at(300, 300)
+    sim.run(DWELL_S + 0.3)
+    sim.take()
+    sim.look_at(500, 300)
+    sim.run(0.5)
+    sim.tap("PUCKER")
+    intents = sim.take(Press, Release)
+    assert intents == [Release("left")] and sim.c.dwell_kind == "left"
+
+
+def test_without_the_toolbar_dwell_clicks_are_left_clicks():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.c.choose_kind("off")
+    sim.c.configure(MouseConfig(dwell=True, dwell_ms=800, dwell_toolbar=False))
+    assert sim.c.view(sim.now).toolbar is None
+    assert sim.c.dwell_kind == "left"
+
+
+def test_clicks_near_the_toolbar_are_for_it():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    toolbar = sim.c.view(sim.now).toolbar
+    x, y, w, h = toolbar.tiles["right"]
+    gap_y = y + h + 3  # between Right and Drag
+    sim.look_at(x + w / 2, gap_y)
+    sim.run(0.5)
+    sim.tap("PUCKER")
+    assert sim.take(Press) == []
+    assert sim.c.dwell_kind in ("right", "drag")
+    # A control under the toolbar isn't snapped onto
+    under = Target((x + 10, y + 10, 30, 20), "button")
+    sim = settled(Sim(Finder(under), dwell=True, dwell_ms=800))
+    sim.look_at(x - 30, y + 20)
+    sim.run(0.5)
+    sim.tap("PUCKER")
+    (press,) = sim.take(Press)
+    assert press.x < x  # where pointed, beside the toolbar
+
+
+def test_the_toolbars_fill_drains_while_paused():
+    sim = settled(Sim(dwell=True, dwell_ms=800))
+    sim.look_at(*toolbar_tile(sim, "right"))
+    sim.run(0.6)  # most of the way
+    sim.c.pause()
+    sim.run(3)
+    sim.c.resume(sim.now)
+    sim.run(0.1)
+    assert sim.c.dwell_kind == "left"

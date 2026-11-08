@@ -27,8 +27,10 @@ from .paint import (
     circle_box,
     draw_badge,
     draw_cursor,
+    draw_dwell,
     draw_flash,
     draw_target,
+    dwell_box,
     flash_box,
     rounded,
     target_box,
@@ -213,6 +215,15 @@ class Overlay(QWidget):
                     flash_box(flash, radius),
                 )
             )
+        if view.dwell is not None and self._shows_cursor(view):
+            *point, progress = view.dwell
+            point = self._shift(point)
+            scene.append(
+                (
+                    ("dwell", rounded(point), round(progress, 2), look),
+                    dwell_box(point, radius),
+                )
+            )
         target = self._target(view)
         if target is not None:
             scene.append(
@@ -242,6 +253,11 @@ class Overlay(QWidget):
             target = self._target(view)
             if target is not None:
                 draw_target(painter, target, config)
+            if view.dwell is not None and self._shows_cursor(view):
+                *point, progress = view.dwell
+                draw_dwell(
+                    painter, self._shift(point), radius, progress, config
+                )
             if self._shows_cursor(view):
                 paused = view.mode == Mode.PAUSED or view.hands_off
                 draw_cursor(

@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from .overlay import show_while_inactive
-from .paint import antialiased, color, draw_cursor, draw_badge
+from .paint import antialiased, color, draw_badge, draw_cursor, draw_dwell
 
 BORDER_PX = 3
 HINT_TOP = 10
@@ -60,7 +60,8 @@ class ZoomWindow(QWidget):
     def show_view(self, view, config, screen):
         self._view, self._config, self._screen = view, config, screen
         cursor = view.cursor and tuple(round(v) for v in view.cursor)
-        drawn = (cursor, view.lost, view.pressed)
+        dwell = view.dwell and round(view.dwell[2], 2)
+        drawn = (cursor, view.lost, view.pressed, dwell)
         if drawn != self._drawn:
             self._drawn = drawn
             self.update()
@@ -104,6 +105,12 @@ class ZoomWindow(QWidget):
                     lost=view.lost,
                     pressed=view.pressed,
                 )
+                if view.dwell is not None:  # a dwell picking
+                    *point, progress = view.dwell
+                    center = self._to_window(point)
+                    draw_dwell(
+                        painter, center, radius * scale, progress, config
+                    )
             if self.hint:
                 draw_badge(painter, self.width(), self.hint, top=HINT_TOP)
         finally:

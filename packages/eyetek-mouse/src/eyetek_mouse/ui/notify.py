@@ -36,6 +36,7 @@ class Notifier:
         if self._conn is None:
             return
         from jeepney import DBusAddress, new_method_call
+        from jeepney.wrappers import unwrap_msg
 
         service = DBusAddress(
             "/org/freedesktop/Notifications",
@@ -66,8 +67,13 @@ class Notifier:
                 ),
                 timeout=1,
             )
-            self._last_id = reply.body[0]
+            # An error reply raises (then the next replaces none)
+            notification_id = unwrap_msg(reply)[0]
+            self._last_id = (
+                notification_id if isinstance(notification_id, int) else 0
+            )
         except Exception:
+            self._last_id = 0
             logger.debug("Can't notify", exc_info=True)
 
     def close(self):

@@ -395,3 +395,87 @@ def test_without_the_circle_its_messages_are_notifications(app):
     app._drain_events(0.4)
     app._redraw(0.4)
     assert sent[-1] == "Tracking is off" and len(sent) == 3
+
+
+def test_the_toolbar_shows_with_dwell_clicking_while_tracking(app):
+    from eyetek_mouse.core.config import MouseConfig
+
+    app.source.queue.put(("connected", True))
+    app.source.queue.put(("event", status_event(gestures=dict(enabled=True))))
+    app.source.queue.put(("event", position_event(1000)))
+    app._drain_events(0.0)
+    app._redraw(0.0)
+    assert not app.toolbar.isVisible()  # dwell clicking is off
+    app.config = MouseConfig(dwell=True)
+    app.controller.configure(app.config)
+    app._redraw(0.1)
+    assert app.toolbar.isVisible()
+    assert app.toolbar in app._own_windows()
+    app.controller.pause()
+    app._redraw(0.2)
+    assert not app.toolbar.isVisible()
+
+
+def test_under_wayland_the_controller_has_no_toolbar(app, monkeypatch):
+    from PySide6.QtGui import QGuiApplication
+
+    from eyetek_mouse.core.config import MouseConfig
+
+    app.config = MouseConfig(dwell=True)
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda: "wayland")
+    app._reconfigure()
+    assert app.controller.view(0).toolbar is None
+
+
+def test_notifications_say_what_matters_once(app):
+    sent = []
+
+    class Notifier:
+        def notify(self, summary, body=""):
+            sent.append(summary)
+
+    app.notifier = Notifier()
+    app.source.queue.put(("error", "refused"))
+    app._drain_events(0.0)
+    app._redraw(0.0)
+    assert sent == ["Can't reach Eyetek"]  # at start, too
+    app.source.queue.put(("connected", True))
+    app.source.queue.put(("event", status_event(gestures=dict(enabled=True))))
+    app.source.queue.put(("event", position_event(1000)))
+    app._drain_events(0.1)
+    app.controller.pause()
+    app._redraw(0.1)
+    # The face lost and found while paused: not paused again
+    app.controller._lost = True
+    app._redraw(0.2)
+    app.controller._lost = False
+    app._redraw(0.3)
+    assert sent.count(sent[-1]) == 1 and sent[-1].startswith("Paused")
+
+
+def test_a_notification_refused_doesnt_stop_the_next():
+    from jeepney import new_error, new_method_return
+
+    from eyetek_mouse.ui.notify import Notifier
+
+    class Connection:
+        def __init__(self):
+            self.sent, self.replies = [], []
+
+        def send_and_get_reply(self, message, timeout):
+            self.sent.append(message.body[1])  # the id it replaces
+            return self.replies.pop(0)(message)
+
+        def close(self):
+            pass
+
+    notifier = Notifier.__new__(Notifier)
+    notifier._conn, notifier._last_id = Connection(), 0
+    notifier._conn.replies = [
+        lambda m: new_method_return(m, "u", (7,)),
+        lambda m: new_error(m, "org.freedesktop.DBus.Error.Failed"),
+        lambda m: new_method_return(m, "u", (9,)),
+    ]
+    for summary in ("a", "b", "c"):
+        notifier.notify(summary)
+    assert notifier._conn.sent == [0, 7, 0] and notifier._last_id == 9

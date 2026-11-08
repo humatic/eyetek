@@ -4,6 +4,7 @@ into the controller, carries out what it asks for with the pointer
 backend, and redraws the overlay and the menu.
 """
 
+import dataclasses
 import logging
 import signal
 import time
@@ -41,6 +42,7 @@ from .targeter import Targeter
 from .ui.capture import ScreenGrab, capture_allowed, exclude_from_capture
 from .ui.menu import MenuWindow
 from .ui.notify import Notifier
+from .ui.toolbar import ToolbarWindow
 from .ui.overlay import Overlay, overlay_supported
 from .ui.tray import Tray
 from .ui.zoom import ZoomWindow
@@ -49,6 +51,8 @@ from .ui.zoom import ZoomWindow
 logger = logging.getLogger(__name__)
 
 TICK_MS = 16
+LOST_MESSAGE = "Can't see your face"
+HANDS_OFF_MESSAGE = "Paused while you use the mouse"
 RAISE_EVERY_S = 1.0  # keep the overlay above windows opened since
 ERROR_SHOWN_S = 5.0
 ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
@@ -118,7 +122,9 @@ class MouseApp:
         self.config = MouseConfig()
         self.screen = self._screen_map()
         self.targeter = self._targeter(options)
-        self.controller = Controller(self.screen, self.config, self.targeter)
+        self.controller = Controller(
+            self.screen, self._controller_config(), self.targeter
+        )
         # Asked at each click: on macOS, a permission may come meanwhile
         self.controller.can_zoom = lambda: (
             self.targeter.grab is not None and capture_allowed()
@@ -154,6 +160,7 @@ class MouseApp:
         )
         self.menu.place(self.screen.monitor)
         self.zoom = ZoomWindow()
+        self.toolbar = ToolbarWindow(self.controller.choose_kind)
         self.tray = Tray(
             on_pause=lambda: self.controller.toggle_pause(time.monotonic()),
             on_menu=self.controller.open_menu,
@@ -197,17 +204,18 @@ class MouseApp:
                 )
                 if hasattr(finder, "own_windows"):  # X11's: by their ids
                     finder.own_windows = lambda: {
-                        int(w.winId())
-                        for w in [*self.overlays, self.menu, self.zoom]
+                        int(w.winId()) for w in self._own_windows()
                     }
         grab = None
         if desktop:
             if self.config.targeting != "exact" or self.config.zoom != "never":
                 capture_allowed(ask=True)  # macOS: its prompt, once
-            grab = ScreenGrab(
-                self.screen, lambda: [*self.overlays, self.menu, self.zoom]
-            )
+            grab = ScreenGrab(self.screen, self._own_windows)
         return Targeter(self.screen, finder, grab)
+
+    def _own_windows(self):
+        """The mouse's windows (left out of grabs and of the finder's)."""
+        return [*self.overlays, self.menu, self.zoom, self.toolbar]
 
     # --- Running ------------------------------------------------------------
 
@@ -406,7 +414,17 @@ class MouseApp:
         self.screen = self.targeter.screen = screen
         if self.targeter.grab is not None:
             self.targeter.grab.screen = screen
-        self.controller.configure(self.config, screen)
+        self.controller.configure(self._controller_config(), screen)
+
+    def _controller_config(self):
+        """
+        The settings, as the controller can use them here: Wayland can't
+        place the toolbar, so there's none there (dwell clicks are left
+        clicks).
+        """
+        if QGuiApplication.platformName().startswith("wayland"):
+            return dataclasses.replace(self.config, dwell_toolbar=False)
+        return self.config
 
     # --- Intents ------------------------------------------------------------
 
@@ -500,33 +518,58 @@ class MouseApp:
             self.menu.show_view(view, self.config, self.screen)
         elif view.mode == Mode.ZOOM:
             self.zoom.show_view(view, self.config, self.screen)
-        if not self.overlays:
+        self._show_toolbar(view)
+        if self.overlays:
+            message = self.message(view, now)
+            for overlay in self.overlays:
+                # The badge on the calibrated monitor, with the menu
+                here = overlay.monitor == self.screen.monitor
+                overlay.show_view(
+                    view, self.config, self.screen, message if here else None
+                )
+        else:
             self._notify(view, now)
-            return
-        message = self.message(view, now)
-        for overlay in self.overlays:
-            # The badge on the calibrated monitor, with the menu
-            here = overlay.monitor == self.screen.monitor
-            overlay.show_view(
-                view, self.config, self.screen, message if here else None
-            )
         if now - self.last_raise > RAISE_EVERY_S:
+            # Above windows opened since: the toolbar, the circle over it
+            # (it lets clicks through to it), and the menu or zoom on top
             self.last_raise = now
+            if self.toolbar.isVisible():
+                self.toolbar.raise_()
             for overlay in self.overlays:
                 overlay.raise_()
             if view.mode == Mode.MENU:
-                self.menu.raise_()  # the menu stays on top
+                self.menu.raise_()
             elif view.mode == Mode.ZOOM:
                 self.zoom.raise_()
 
+    def _show_toolbar(self, view):
+        """Dwell clicking's toolbar, while tracking (Wayland can't place
+        it, so not there)."""
+        shown = (
+            view.toolbar is not None
+            and view.mode in (Mode.TRACKING, Mode.ZOOM)
+            and not QGuiApplication.platformName().startswith("wayland")
+        )
+        if shown:
+            self.toolbar.place(view.toolbar, self.screen.monitor)
+            self.toolbar.show_view(view, self.config)
+            if not self.toolbar.isVisible():
+                self.toolbar.show()
+                self.last_raise = 0.0  # raised in order, at once
+        elif self.toolbar.isVisible():
+            self.toolbar.hide()
+
     def _notify(self, view, now):
         """
-        Notify what the badge would say, when it changes, but for the face
-        being lost a moment (that comes and goes); and the mouse resuming.
+        Notify what the badge would say, when it changes (but for the face
+        lost a moment, and a real mouse in use: they come and go, and the
+        user sees them anyway); and the mouse resuming.
         """
         if self.notifier is None:
             return
-        message = None if view.lost else self.message(view, now)
+        message = self.message(view, now)
+        if message in (LOST_MESSAGE, HANDS_OFF_MESSAGE):
+            message = None
         last_message, last_mode = self._notified
         if (message, view.mode) == self._notified:
             return
@@ -561,9 +604,9 @@ class MouseApp:
                 )
             return "Paused · resume from the tray icon"
         if view.hands_off:
-            return "Paused while you use the mouse"
+            return HANDS_OFF_MESSAGE
         if view.lost:
-            return "Can't see your face"
+            return LOST_MESSAGE
         if self.no_gestures and any(self.config.bindings.values()):
             return f"{self.no_gestures}: the mouse can't click"
         return None
