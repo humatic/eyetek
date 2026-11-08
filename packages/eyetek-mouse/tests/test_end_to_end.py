@@ -162,6 +162,12 @@ def test_doctor_checks_the_setup(server):
     )
     checks = {c.name: c for c in check_server(client)[0]}
     assert checks["Screen size"].status == OK
+    if not client.cameras():
+        # E.g. CI: no camera to detect gestures on, so none to check
+        # (test_doctor checks them, with a fake server's cameras)
+        assert checks["Gestures"].status == FAIL
+        assert checks["Gestures"].detail == "no camera connected"
+        return
     # Nothing's trained yet
     assert checks["Left click: Pucker"].status == FAIL
     assert "not trained" in checks["Left click: Pucker"].detail
