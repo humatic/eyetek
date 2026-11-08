@@ -648,6 +648,27 @@ def test_positions_are_kept_on_the_monitor():
     assert x == pytest.approx(0, abs=1) and y == pytest.approx(799, abs=1)
 
 
+def test_the_circle_goes_onto_the_monitor_beside():
+    right = Monitor("Right", 1000, 0, 1280, 1024)
+    sim = Sim()
+    sim.c.configure(screen=ScreenMap(MONITOR, PX_PER_CM, (MONITOR, right)))
+    sim.position = (30, 22.5)  # (1200, 900): on the right one, low down
+    sim.run(1)
+    x, y = sim.c.view(sim.now).cursor
+    assert x == pytest.approx(1200, abs=1) and y == pytest.approx(900, abs=1)
+    sim.take()
+    sim.tap("PUCKER")
+    assert sim.take(Press) == [
+        Press("left", pytest.approx(1200), pytest.approx(900))
+    ]
+    sim.position = (100, 100)  # past every edge: its corner
+    sim.run(1)
+    assert sim.c.view(sim.now).cursor == (
+        pytest.approx(2279, abs=1),
+        pytest.approx(1023, abs=1),
+    )
+
+
 @pytest.mark.parametrize("held_s", [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7])
 @pytest.mark.parametrize("phase", range(4))
 @pytest.mark.parametrize("late_s", [0.0, 0.03])

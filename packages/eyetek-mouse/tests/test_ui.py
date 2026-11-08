@@ -112,6 +112,44 @@ def test_the_overlay_repaints_only_what_changed(qt):
     assert not overlay.show_view(view, config, SCREEN).isEmpty()
 
 
+def test_each_overlay_draws_the_circle_when_its_on_its_monitor(qt):
+    right = Monitor("Right", 800, 0, 1024, 768)
+    screen = ScreenMap(MONITOR, 40, (MONITOR, right))
+    c = Controller(screen, MouseConfig())
+    c.set_connected(True)
+    c.set_tracking(True)
+    c.on_position(1000, (25, 5), 1.0)  # (1000, 200): on the right one
+    for i in range(30):
+        c.tick(1.0 + i / 60)
+    view = c.view(2.0)
+    overlays = {}
+    for monitor in (MONITOR, right):
+        overlays[monitor.name] = overlay = Overlay()
+        overlay.place(monitor)
+    config = MouseConfig()
+    assert overlays["Main"].show_view(view, config, screen).isEmpty()
+    region = overlays["Right"].show_view(view, config, screen)
+    assert region.contains(QPoint(200, 200))  # in its own pixels
+    assert not overlays["Right"].grab().isNull()
+
+    # It moves back: the right one repaints where it was, the main one
+    # where it is
+    c.on_position(1100, (10, 5), 2.1)
+    for i in range(30):
+        c.tick(2.1 + i / 60)
+    view = c.view(3.0)
+    assert (
+        overlays["Right"]
+        .show_view(view, config, screen)
+        .contains(QPoint(200, 200))
+    )
+    assert (
+        overlays["Main"]
+        .show_view(view, config, screen)
+        .contains(QPoint(400, 200))
+    )
+
+
 def test_the_menu_repaints_only_what_changed(qt):
     menu = MenuWindow(lambda item: None)
     menu.place(MONITOR)

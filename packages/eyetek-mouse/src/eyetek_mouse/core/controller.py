@@ -4,9 +4,10 @@ The mouse's state machine: positions, gestures and the clock in, intents
 to draw out. It knows nothing of Qt or the operating system, so that every
 rule here is tested with plain events.
 
-Coordinates are pixels on the calibrated monitor, from its top-left corner
-(see screen.ScreenMap). Times: `now` is the app's monotonic clock, in
-seconds; event timestamps are the server's capture times, in ms.
+Coordinates are pixels from the calibrated monitor's top-left corner, on
+it or on the monitors beside it (see screen.ScreenMap). Times: `now` is the
+app's monotonic clock, in seconds; event timestamps are the server's
+capture times, in ms.
 
 The rules, in short:
 

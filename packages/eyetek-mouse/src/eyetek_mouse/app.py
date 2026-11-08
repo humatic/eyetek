@@ -44,6 +44,7 @@ TICK_MS = 16
 RAISE_EVERY_S = 1.0  # keep the overlay above windows opened since
 ERROR_SHOWN_S = 5.0
 ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
+NATIVE_ORIGINS = ("xcb", "windows")  # Qt platforms (see core.screen)
 
 
 @dataclass
@@ -101,18 +102,18 @@ class MouseApp:
         self.incompatible = None  # why this Eyetek doesn't work with it
         self.start_error = None  # why tracking couldn't be started
         self.pipeline_error = None  # why tracking stopped
+        self.no_gestures = None  # why tracking runs without gestures
         self.backend_error = None  # (message, until)
         self._errors_logged = {}  # backend error -> when last logged
         self.last_raise = 0.0
 
+        # One on each monitor, as the circle goes onto all of them
         supported, why = overlay_supported()
-        self.overlay = None
-        if options.overlay and supported:
-            self.overlay = Overlay()
-            self.overlay.place(self.screen.monitor)
-            self.overlay.show()
-        elif options.overlay:
+        self.overlays = []
+        self.with_overlays = options.overlay and supported
+        if options.overlay and not supported:
             logger.warning("No overlay: %s", why)
+        self._place_overlays()
         self.menu = MenuWindow(
             lambda item: self.controller.choose(item, time.monotonic())
         )
@@ -229,6 +230,11 @@ class MouseApp:
                 if pipeline.state == "error"
                 else None
             )
+            # A web app session (calibration, recording) runs tracking
+            # without gestures, for a while: not the profile's doing
+            self.no_gestures = (
+                None if event.status.session else self._no_gestures(pipeline)
+            )
             self.controller.set_tracking(
                 pipeline.state == "running", self._joystick_only(pipeline)
             )
@@ -248,6 +254,18 @@ class MouseApp:
         )
         return mode is not None and mode.weights is None
 
+    @staticmethod
+    def _no_gestures(pipeline):
+        """Why tracking runs without detecting gestures, if it does."""
+        if pipeline.state != "running" or pipeline.gesture_cameras:
+            return None
+        gestures = pipeline.config.gestures if pipeline.config else None
+        if gestures is None or not gestures.enabled:
+            return "Gestures are off"
+        if gestures.gestures == []:
+            return "No gestures are reported"
+        return "No gesture model or camera"
+
     def _watch_screen(self, qscreen):
         qscreen.geometryChanged.connect(self._monitors_changed)
         qscreen.logicalDotsPerInchChanged.connect(self._monitors_changed)
@@ -263,7 +281,21 @@ class MouseApp:
         self.monitors = monitors
         # Backends that map positions to their own coordinates per monitor
         self.backend.set_monitors(self.monitors)
+        self._place_overlays()
         self._reconfigure()
+
+    def _place_overlays(self):
+        if not self.with_overlays:
+            return
+        while len(self.overlays) > len(self.monitors):
+            overlay = self.overlays.pop()
+            overlay.hide()
+            overlay.deleteLater()
+        while len(self.overlays) < len(self.monitors):
+            self.overlays.append(Overlay())
+        for overlay, monitor in zip(self.overlays, self.monitors):
+            overlay.place(monitor)
+            overlay.show()
 
     def _screen_map(self):
         monitor, found = choose_monitor(self.monitors, self.config.monitor)
@@ -273,13 +305,17 @@ class MouseApp:
                 self.config.monitor,
                 monitor.name,
             )
-        return ScreenMap(monitor, px_per_cm(self.settings, monitor.width))
+        return ScreenMap(
+            monitor,
+            px_per_cm(self.settings, monitor.width),
+            tuple(self.monitors),
+            # Where Qt scales only the monitors' sizes, not their origins
+            native_origins=QGuiApplication.platformName() in NATIVE_ORIGINS,
+        )
 
     def _reconfigure(self):
         screen = self._screen_map()
-        if screen != self.screen and self.overlay is not None:
-            self.overlay.place(screen.monitor)
-        if screen != self.screen:
+        if screen.monitor != self.screen.monitor:
             self.menu.place(screen.monitor)
         self.screen = screen
         self.controller.configure(self.config, screen)
@@ -287,10 +323,9 @@ class MouseApp:
     # --- Intents ------------------------------------------------------------
 
     def execute(self, intents):
-        monitor = self.screen.monitor
         for intent in intents:
             try:
-                self._execute(intent, monitor)
+                self._execute(intent)
             except BackendError as e:
                 self._backend_failed(str(e), time.monotonic())
 
@@ -305,17 +340,21 @@ class MouseApp:
             logger.error("%s", message)
         self.backend_error = (message, now + ERROR_SHOWN_S)
 
-    def _execute(self, intent, monitor):
+    def _move(self, x, y):
+        """To a point from the calibrated monitor's corner, on any monitor."""
+        self.backend.move(*self.screen.locate((x, y)))
+
+    def _execute(self, intent):
         b = self.backend
         if isinstance(intent, Move):
-            b.move(monitor, intent.x, intent.y)
+            self._move(intent.x, intent.y)
         elif isinstance(intent, Press):
-            b.move(monitor, intent.x, intent.y)
+            self._move(intent.x, intent.y)
             b.press(intent.button)
         elif isinstance(intent, Release):
             b.release(intent.button)
         elif isinstance(intent, Click):
-            b.move(monitor, intent.x, intent.y)
+            self._move(intent.x, intent.y)
             b.click(intent.button, intent.count)
         elif isinstance(intent, Scroll):
             b.scroll(intent.lines)
@@ -343,14 +382,19 @@ class MouseApp:
         self.tray.set_paused(view.mode == Mode.PAUSED)
         if view.mode == Mode.MENU:
             self.menu.show_view(view, self.config, self.screen)
-        if self.overlay is None:
+        if not self.overlays:
             return
-        self.overlay.show_view(
-            view, self.config, self.screen, self.message(view, now)
-        )
+        message = self.message(view, now)
+        for overlay in self.overlays:
+            # The badge on the calibrated monitor, with the menu
+            here = overlay.monitor == self.screen.monitor
+            overlay.show_view(
+                view, self.config, self.screen, message if here else None
+            )
         if now - self.last_raise > RAISE_EVERY_S:
             self.last_raise = now
-            self.overlay.raise_()
+            for overlay in self.overlays:
+                overlay.raise_()
             if view.mode == Mode.MENU:
                 self.menu.raise_()  # the menu stays on top
 
@@ -372,7 +416,7 @@ class MouseApp:
             return "Tracking is off"
         if view.mode == Mode.PAUSED:
             pause = self.config.bindings.get("pause")
-            if pause:
+            if pause and not self.no_gestures:
                 return (
                     f"Paused · {gesture_label(pause)} to resume, "
                     "hold it for the menu"
@@ -382,10 +426,14 @@ class MouseApp:
             return "Paused while you use the mouse"
         if view.lost:
             return "Can't see your face"
+        if self.no_gestures and any(self.config.bindings.values()):
+            return f"{self.no_gestures}: the mouse can't click"
         return None
 
     def _menu_hint(self):
         hint = "Look at a tile until it fills"
+        if self.no_gestures:
+            return hint
         left = self.config.bindings.get("left_click")
         if left:
             hint += f", or {gesture_label(left).lower()} to choose it"

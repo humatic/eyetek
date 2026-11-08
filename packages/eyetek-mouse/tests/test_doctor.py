@@ -36,6 +36,9 @@ def test_display_checks():
     checks = check_display([MAIN], "HDMI-1", (False, "wayland"))
     assert [c.status for c in checks] == [OK, WARN, WARN]
     assert "no monitor named 'HDMI-1'" in checks[1].detail
+    side = Monitor("HDMI-1", 1920, 0, 1280, 1024)
+    checks = check_display([MAIN, side], None, (True, "xcb"))
+    assert checks[1].detail == "DP-1; the circle goes onto the others"
     assert check_display([], None, (True, "xcb"))[0].status == FAIL
 
 

@@ -143,15 +143,16 @@ def check_display(monitors, monitor_name, overlay):
         return [Check("Monitors", FAIL, "none found")]
     checks = [Check("Monitors", OK, "; ".join(m.describe() for m in monitors))]
     monitor, found = choose_monitor(monitors, monitor_name)
+    others = "" if len(monitors) == 1 else "; the circle goes onto the others"
     if found:
-        checks.append(Check("Calibrated monitor", OK, monitor.name))
+        checks.append(Check("Calibrated monitor", OK, monitor.name + others))
     else:
         checks.append(
             Check(
                 "Calibrated monitor",
                 WARN,
                 f"no monitor named {monitor_name!r} (Mouse → Screen); "
-                f"using {monitor.name}",
+                f"using {monitor.name}{others}",
             )
         )
     supported, why = overlay

@@ -26,17 +26,26 @@ from eyetek_mouse.platform.fake import RecordingBackend
 QUIT_SIGNAL = signal.SIGINT if sys.platform == "win32" else signal.SIGTERM
 
 
-def status_event(state="running", error=None):
-    """A StatusEvent, as the server sends it."""
+def status_event(state="running", error=None, gestures=None):
+    """
+    A StatusEvent, as the server sends it; `gestures`: the pipeline's
+    gesture config, with a gesture camera if they're on.
+    """
+    config = None
+    if gestures is not None:
+        config = dict(tracking=dict(mode="head_eyes"), gestures=gestures)
+    # As the server runs them: on, and reporting some (None: all)
+    on = bool(gestures and gestures.get("enabled"))
+    on = on and gestures.get("gestures") != []
     pipeline = dict(
         state=state,
         error=error,
-        config=None,
+        config=config,
         started_ms=None,
         cameras=[],
         tracking_cameras=[],
         models={},
-        gesture_cameras=[],
+        gesture_cameras=["cam1"] if on else [],
         gesture_model_ids=[],
         gestures=[],
         overrides=None,
@@ -244,6 +253,74 @@ def test_the_badge_says_what_is_wrong(app):
     # Started by someone else since
     assert badge(app, ("event", status_event())) == "Can't see your face"
     assert app.start_error is None and app.pipeline_error is None
+
+
+def test_the_badge_says_when_gestures_cant_click(app):
+    found = ("event", position_event(1000))
+    app.controller.tick(1.0)
+    off = ("event", status_event(gestures=dict(enabled=False)))
+    assert badge(app, ("connected", True), off, found) == (
+        "Gestures are off: the mouse can't click"
+    )
+    none = ("event", status_event(gestures=dict(enabled=True, gestures=[])))
+    assert badge(app, none) == (
+        "No gestures are reported: the mouse can't click"
+    )
+    # On, but no camera detects them (no model, or not connected)
+    untrained = status_event(gestures=dict(enabled=True))
+    untrained.status.pipeline.gesture_cameras = []
+    assert badge(app, ("event", untrained)) == (
+        "No gesture model or camera: the mouse can't click"
+    )
+    assert app._menu_hint() == "Look at a tile until it fills"
+    # A web app session runs tracking without gestures for a while
+    calibrating = status_event(gestures=dict(enabled=False))
+    calibrating.status.session = models.SessionInfo(owner="web", since_ms=0)
+    assert badge(app, ("event", calibrating)) is None
+    assert "pucker to choose it" in app._menu_hint()
+    assert badge(app, ("event", untrained)) is not None
+    # Paused: the gesture can't resume it
+    app.controller.pause()
+    assert badge(app) == "Paused · resume from the tray icon"
+    app.controller.resume(0.0)
+    on = ("event", status_event(gestures=dict(enabled=True)))
+    assert badge(app, on) is None
+
+
+def test_points_past_the_calibrated_monitor_go_to_the_one_beside(app):
+    from eyetek_mouse.core.screen import Monitor
+
+    app.monitors = [
+        Monitor("Left", 0, 0, 1920, 1080, primary=True),
+        Monitor("Right", 1920, 0, 1280, 1024),
+    ]
+    app._reconfigure()
+    app.execute([Move(2000, 500), Move(100, 100), Move(5000, 5000)])
+    assert app.backend.calls == [
+        ("move", "Right", 80, 500),
+        ("move", "Left", 100, 100),
+        ("move", "Right", 1279, 1023),
+    ]
+
+
+def test_an_overlay_on_each_monitor(app):
+    from eyetek_mouse.core.screen import Monitor
+
+    app.with_overlays = True
+    app.monitors = [
+        Monitor("Left", 0, 0, 1920, 1080, primary=True),
+        Monitor("Right", 1920, 0, 1280, 1024),
+    ]
+    app._place_overlays()
+    assert [o.monitor.name for o in app.overlays] == ["Left", "Right"]
+    app._reconfigure()
+    app._redraw(0.0)  # the badge on the calibrated one only
+    assert app.overlays[0]._message and not app.overlays[1]._message
+    app.monitors = app.monitors[1:]
+    app._place_overlays()
+    assert [o.monitor.name for o in app.overlays] == ["Right"]
+    for overlay in app.overlays:
+        overlay.hide()
 
 
 def test_pages_open_on_the_server(monkeypatch):

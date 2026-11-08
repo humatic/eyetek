@@ -1,7 +1,8 @@
 """
-The cursor overlay: a transparent window over the calibrated monitor that
-draws the circle and the mouse's state, and lets every click through to the
-windows under it.
+The cursor overlay: a transparent window over a monitor that draws the
+circle when it's there, and lets every click through to the windows under
+it. There's one on each monitor, as the circle goes onto all of them; the
+calibrated monitor's also shows the mouse's state.
 
 On GNOME under Wayland, an app can't keep a window above the others, nor
 place it, so there's no overlay there: the pointer itself still moves.
@@ -114,6 +115,7 @@ class Overlay(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setWindowTitle("Eyetek Mouse")
         show_while_inactive(self)
+        self.monitor = None
         self._view = None
         self._config = None
         self._screen = None
@@ -121,7 +123,24 @@ class Overlay(QWidget):
         self._scene = ()  # what was last asked to be drawn
 
     def place(self, monitor):
+        self.monitor = monitor
         self.setGeometry(monitor.x, monitor.y, monitor.width, monitor.height)
+
+    def _shift(self, point):
+        """
+        A point from the calibrated monitor's corner (the screen map's), in
+        this window's pixels, plus anything after (x, y) as it is.
+        """
+        x, y, _ = self._screen.on_monitor(
+            point, self.monitor or self._screen.monitor
+        )
+        return (x, y) + tuple(point[2:])
+
+    def _radius(self):
+        """The circle's radius, in this window's pixels."""
+        screen = self._screen
+        _, _, scale = screen.on_monitor((0, 0), self.monitor or screen.monitor)
+        return screen.mm_to_px(self._config.diameter_mm) / 2 * scale
 
     def show_view(self, view, config, screen, message=None):
         """
@@ -143,14 +162,18 @@ class Overlay(QWidget):
         super().resizeEvent(event)
 
     def _describe(self):
-        """What paintEvent draws, as (what, box) pairs."""
+        """
+        What paintEvent draws, as (what, box) pairs: what's on this monitor
+        (the circle may be on another).
+        """
         view, config, screen = self._view, self._config, self._screen
         if view is None or config is None or screen is None:
             return ()
-        radius = screen.mm_to_px(config.diameter_mm) / 2
+        radius = self._radius()
         look = (config.color, config.opacity, config.crosshair, radius)
         scene = []
         if view.mode != Mode.MENU and view.cursor is not None:
+            cursor = self._shift(view.cursor)
             state = (
                 view.lost or not view.running,
                 view.mode == Mode.PAUSED or view.hands_off,
@@ -158,18 +181,21 @@ class Overlay(QWidget):
             )
             scene.append(
                 (
-                    ("cursor", rounded(view.cursor), state, look),
-                    circle_box(view.cursor, radius),
+                    ("cursor", rounded(cursor), state, look),
+                    circle_box(cursor, radius),
                 )
             )
         if view.flash is not None:
-            x, y, age = view.flash
+            flash = self._shift(view.flash)
+            x, y, age = flash
             scene.append(
                 (
                     ("flash", rounded((x, y)), round(age, 3), look),
-                    flash_box(view.flash, radius),
+                    flash_box(flash, radius),
                 )
             )
+        whole = self.rect()
+        scene = [item for item in scene if item[1].intersects(whole)]
         if self._message:
             scene.append(
                 (
@@ -185,12 +211,12 @@ class Overlay(QWidget):
             return
         painter = antialiased(self)
         try:
-            radius = screen.mm_to_px(config.diameter_mm) / 2
+            radius = self._radius()
             if view.mode != Mode.MENU and view.cursor is not None:
                 paused = view.mode == Mode.PAUSED or view.hands_off
                 draw_cursor(
                     painter,
-                    view.cursor,
+                    self._shift(view.cursor),
                     radius,
                     config,
                     lost=view.lost or not view.running,
@@ -198,7 +224,7 @@ class Overlay(QWidget):
                     pressed=view.pressed,
                 )
             if view.flash is not None:
-                draw_flash(painter, view.flash, radius, config)
+                draw_flash(painter, self._shift(view.flash), radius, config)
             if self._message:
                 draw_badge(painter, self.width(), self._message)
         finally:

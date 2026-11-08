@@ -32,9 +32,54 @@ def test_pixels_per_cm_from_the_screen_size():
     assert screen.to_px((2, 3)) == (80, 120)
     assert screen.mm_to_px(25) == 100
     assert screen.clamp((-5, 2000)) == (0, 1079)
-    assert screen.to_global((10, 20)) == (10, 20)
-    assert ScreenMap(RIGHT, 40).to_global((10, 20)) == (1930, 20)
     assert screen == ScreenMap(LEFT, 40)  # by value
+
+
+def test_positions_go_on_onto_the_other_monitors():
+    # Calibrated on the right one; the smaller one on its left sits lower
+    small = Monitor("HDMI-1", 0, 200, 1280, 1024)
+    main = Monitor("DP-1", 1280, 0, 1920, 1080, primary=True)
+    screen = ScreenMap(main, 40, (small, main))
+    assert screen.size == (1920, 1080)  # the calibrated one's
+    assert screen.clamp((100, 100)) == (100, 100)
+    assert screen.locate((100, 100)) == (main, 100, 100)
+    # Past its left edge: on the other monitor
+    assert screen.clamp((-100, 500)) == (-100, 500)
+    assert screen.locate((-100, 500)) == (small, 1180, 300)
+    # Above the smaller one, off both: the nearest point on one
+    assert screen.clamp((-50, 100)) == (0, 100)
+    assert screen.clamp((-500, 0)) == (-500, 200)
+    assert screen.locate((-500, 0)) == (small, 780, 0)
+    # Past every edge
+    assert screen.clamp((5000, -50)) == (1919, 0)
+    assert screen.clamp((-2000, 5000)) == (-1280, 1223)
+
+
+def test_scaled_monitors_are_side_by_side_in_native_pixels():
+    # X11 or Windows at 150%: Qt keeps the origins native, and scales the
+    # sizes, so the logical rects leave a gap
+    a = Monitor("A", 0, 0, 1280, 720, scale=1.5, primary=True)
+    b = Monitor("B", 1920, 0, 1280, 720, scale=1.5)
+    screen = ScreenMap(a, 40, (a, b), native_origins=True)
+    assert screen.locate((1300, 300)) == (b, pytest.approx(20), 300)
+    assert screen.clamp((1279.5, 10)) == (1279, 10)  # no gap, half a px
+    # Elsewhere (macOS, Wayland) the logical rects are the layout
+    logical = ScreenMap(a, 40, (a, Monitor("B", 1280, 0, 1280, 720)))
+    assert logical.locate((1300, 300))[1:] == (20, 300)
+
+    # The calibrated one at 100%, a 4K one at 200% beside it: as many
+    # pixels again, each B pixel two of the calibrated one's
+    a = Monitor("A", 0, 0, 1920, 1080, primary=True)
+    b = Monitor("B", 1920, 0, 1920, 1080, scale=2)
+    screen = ScreenMap(a, 40, (a, b), native_origins=True)
+    assert screen.locate((2020, 100)) == (b, 50, 50)
+    assert screen.clamp((5000, 5000)) == (5000, 2159)
+    assert screen.clamp((9000, 5000)) == (5759, 2159)
+    assert screen.on_monitor((2020, 100), b) == (50, 50, 0.5)
+    # Calibrated on the scaled one: its own pixels are these
+    screen = ScreenMap(b, 40, (a, b), native_origins=True)
+    assert screen.locate((100, 100)) == (b, 100, 100)
+    assert screen.locate((-100, 100)) == (a, 1720, 200)
 
 
 def test_config_from_the_servers_settings():
