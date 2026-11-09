@@ -3,6 +3,7 @@
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -10,6 +11,8 @@ from eyetek_mouse.platform.a11y import ThreadedFinder, probe, samples
 from eyetek_mouse.platform.base import BackendError
 
 BUTTON = ((10, 10, 40, 20), "button", "OK")
+# A budget no runner runs out, however slow: find() returns once answered
+WAIT_S = 30
 
 
 class Finder(ThreadedFinder):
@@ -40,38 +43,37 @@ def test_queries_run_on_their_thread_while_the_caller_pumps():
     finder = Finder()
     pumped = []
     finder.pump = lambda: (pumped.append(1), time.sleep(0.001))
-    found = finder.find((0, 0), 50)
+    found = finder.find((0, 0), 50, budget_s=WAIT_S)
     assert found == [BUTTON] and found.complete
     assert finder.threads == {"eyetek-a11y"}
     finder.close()
 
 
 def test_a_slow_query_gives_what_it_found_and_holds_the_next_off():
-    finder = Finder(delay=5)
+    # Margins wide enough for a slow runner: a budget for its thread to
+    # start in, and a late call far later than that
+    finder = Finder(delay=60)
     start = time.monotonic()
-    found = finder.find((0, 0), 50, budget_s=0.05)
-    assert time.monotonic() - start < 0.5  # given up, not waited for
+    found = finder.find((0, 0), 50, budget_s=1)
+    assert time.monotonic() - start < 30  # given up, not waited for
     # What it had found before the late call, said to be partial
     assert found == [BUTTON] and not found.complete
     # Still running: the next click doesn't queue behind it
     found = finder.find((0, 0), 50, budget_s=0.05)
     assert found == [] and not found.complete
     finder.release.set()
-    for _ in range(100):
-        if finder._idle.is_set():
-            break
-        time.sleep(0.01)
+    assert finder._idle.wait(30)
     finder.delay = 0
-    assert finder.find((0, 0), 50) == [BUTTON]
+    assert finder.find((0, 0), 50, budget_s=WAIT_S) == [BUTTON]
     finder.close()
 
 
 def test_a_failing_query_finds_nothing():
     finder = Finder(answer=OSError("element went away"))
-    found = finder.find((0, 0), 50)
+    found = finder.find((0, 0), 50, budget_s=WAIT_S)
     assert found == [] and not found.complete
     finder.answer = (BUTTON,)
-    assert finder.find((0, 0), 50) == [BUTTON]
+    assert finder.find((0, 0), 50, budget_s=WAIT_S) == [BUTTON]
     finder.close()
 
 
@@ -157,17 +159,27 @@ def test_app_windows_are_matched_to_x_windows():
     assert _units((0, 0, 0, 0), x_rect) is None
 
 
-def test_atspi_stops_at_its_deadline_with_what_it_found():
+def test_atspi_stops_at_its_deadline_with_what_it_found(monkeypatch):
+    from eyetek_mouse.platform import a11y_atspi
     from eyetek_mouse.platform.a11y_atspi import AtspiFinder, _Units
 
+    # Its clock, which each call moves on 2 ms: not the runner's, so a slow
+    # one can't run the time out before the button is found
+    now = [0.0]
+    monkeypatch.setattr(
+        a11y_atspi, "time", types.SimpleNamespace(monotonic=lambda: now[0])
+    )
     finder = AtspiFinder.__new__(AtspiFinder)  # no bus: its calls are faked
     finder._deadline = None
     window, button = ("app", "/win"), ("app", "/ok")
     finder._window_at = lambda point: (window, _Units())
 
-    def child_at(ref, point):
+    def call():
         finder._timeout()  # as every D-Bus call does
-        time.sleep(0.002)
+        now[0] += 0.002
+
+    def child_at(ref, point):
+        call()
         return button if ref == window else None
 
     finder._child_at = child_at
@@ -178,7 +190,7 @@ def test_atspi_stops_at_its_deadline_with_what_it_found():
 
     def ask(attr):
         def get(ref):
-            finder._timeout()
+            call()
             return info[ref][attr]
 
         return get
