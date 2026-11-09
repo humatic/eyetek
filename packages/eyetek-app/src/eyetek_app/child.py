@@ -39,6 +39,20 @@ def interrupt_at_eof(fd):
     _thread.interrupt_main(signal.SIGINT)
 
 
+def take_stdin():
+    """
+    Stdin's pipe, for a thread to read, with stdin itself on the null
+    device. On Windows, while a thread waits reading a pipe, any other use
+    of its handle waits too: C runtimes look at the standard handles as
+    their libraries load, and an import (numpy's) hangs.
+    """
+    fd = os.dup(sys.stdin.fileno())
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, sys.stdin.fileno())  # SetStdHandle too, on Windows
+    os.close(null)
+    return fd
+
+
 class InterruptOnce:
     """A signal handler: KeyboardInterrupt the first time, then nothing."""
 
@@ -82,7 +96,7 @@ def main():
     if sys.stdin is not None:
         threading.Thread(
             target=interrupt_at_eof,
-            args=(sys.stdin.fileno(),),
+            args=(take_stdin(),),
             name="eyetek-parent",
             daemon=True,
         ).start()

@@ -91,6 +91,20 @@ class Options:
     controlled: bool = False
 
 
+def take_stdin():
+    """
+    Stdin's pipe, for a thread to read, with stdin itself on the null
+    device. On Windows, while a thread waits reading a pipe, any other use
+    of its handle waits too: C runtimes look at the standard handles as
+    their libraries load, and an import (numpy's) hangs.
+    """
+    fd = os.dup(sys.stdin.fileno())
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, sys.stdin.fileno())  # SetStdHandle too, on Windows
+    os.close(null)
+    return fd
+
+
 def read_commands(fd, put):
     """
     Eyetek's app's commands, one per line ("pause" toggles, "menu" opens
@@ -263,7 +277,7 @@ class MouseApp:
         if self.options.controlled:
             threading.Thread(
                 target=read_commands,
-                args=(sys.stdin.fileno(), self.commands.put),
+                args=(take_stdin(), self.commands.put),
                 name="eyetek-commands",
                 daemon=True,
             ).start()
