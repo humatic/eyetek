@@ -116,7 +116,7 @@ repository, need a public one, or would only fail until then.
 | Private vulnerability reporting, `SECURITY.md` | Only for public repositories | Settings > Advanced Security; `SECURITY.md` says how to report |
 | Dependabot version updates | Each update pull request runs CI | A `.github/dependabot.yml` for `github-actions`, `npm` (`/webui`) and `uv`: monthly, grouped |
 | Code scanning (CodeQL) | Free on public repositories | Settings > Advanced Security > Code scanning: default setup |
-| Docs website and landing page | Waits for the domain and the AWS setup | `site/` builds both (Astro): the landing page, and the docs copied from the checkout at build time, under `/docs`. Set up S3, CloudFront and DNS for `dev.eyetek.io` as [`site/infra/README.md`](site/infra/README.md) says, deploy with `just site-build && just site-deploy`, replace the video and image placeholders in `site/src/pages/index.astro`, then link the package READMEs to it |
+| Docs website and landing page | Waits for the domain and the AWS setup | `site/` builds both (Astro): the landing page, and the docs copied from the checkout at build time, under `/docs`. Set up S3, CloudFront and DNS for `dev.eyetek.io` as [`site/infra/README.md`](site/infra/README.md) says, deploy with `just site-build && just site-deploy`, replace the video placeholder in `site/src/pages/index.astro`, then link the package READMEs to it |
 | Community files | Only useful with outside contributors | `CONTRIBUTING.md` exists. Still to add: issue and pull request templates, and a code of conduct (it needs a contact for reports) |
 | Repository profile | Only seen once public | Description, website, topics, social preview image |
 

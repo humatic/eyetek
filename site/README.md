@@ -38,13 +38,37 @@ npm run build     # type-checks, then builds into dist/
 npm run preview   # serves dist/
 ```
 
-The landing page is `src/pages/index.astro`; its two image placeholders
-and the video placeholder are `Placeholder` components with a brief for
-the asset that replaces each. Layouts are in `src/layouts/`, and the
-theme (colors, type, the docs' prose styles) in `src/styles/global.css`.
-The design is deliberately plain: near-black on near-white, hairline
-rules, Inter, and the logo's blue as the one accent. Dark mode follows the
-system, with a toggle in the header that remembers a choice.
+The landing page is `src/pages/index.astro`. Its video is still a
+`Placeholder` component, with a brief for the video that replaces it.
+Layouts are in `src/layouts/`, and the theme (colors, type, the docs'
+prose styles) in `src/styles/global.css`. The design is deliberately
+plain: near-black on near-white, hairline rules, Inter, and the logo's
+blue as the one accent. Dark mode follows the system, with a toggle in
+the header that remembers a choice.
+
+## Illustrations
+
+The page's two illustrations are in `src/assets/illustrations/`, each in
+a light and a dark version of the same size and composition:
+`hero-*.webp` (4:3) and `pipeline-*.webp` (16:7). `ThemedImage` shows the
+one for the current theme, and Astro resizes both at build time into AVIF
+and WebP at several widths. Only the visible version is downloaded.
+
+To replace one, keep its proportions and its name, and save it as WebP at
+quality 95, about 2048 pixels wide: larger adds nothing, as the page shows
+them at most about 550 pixels wide (1100 on high-density screens). They're
+flat illustrations in the site's palette, with no text:
+
+| Use | Light | Dark |
+|---|---|---|
+| Background | `#f3f3f3` | `#141414` |
+| Ink | `#0f0f0f` | `#e8e8e8` |
+| Mid gray | `#868686` | `#989898` |
+| Light gray | `#d7d7d7` | `#262626` |
+| Accent, for the one element that matters | `#2e64a6` | `#79a7e2` |
+
+Make the light version first, then the dark one as an edit of it, which
+keeps the composition identical.
 
 ## Deploying
 

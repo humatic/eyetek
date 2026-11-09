@@ -1,7 +1,12 @@
 ---
 import { Code } from "astro:components"
 
+import heroDark from "@/assets/illustrations/hero-dark.webp"
+import heroLight from "@/assets/illustrations/hero-light.webp"
+import pipelineDark from "@/assets/illustrations/pipeline-dark.webp"
+import pipelineLight from "@/assets/illustrations/pipeline-light.webp"
 import Placeholder from "@/components/Placeholder.astro"
+import ThemedImage from "@/components/ThemedImage.astro"
 import Base from "@/layouts/Base.astro"
 import { GITHUB, RELEASES, SITE_DESCRIPTION, STORY } from "@/lib/site"
 
@@ -155,10 +160,11 @@ const transports = [
           Eyetek reports where on the screen you point and which gestures you make, many times a second. Eyetek Mouse
           turns that into clicks. Your apps can turn it into anything.
         </p>
-        <Placeholder
-          kind="image"
-          brief="A person at a laptop, the gaze circle on a button on screen, mid-smile as it clicks."
-          aspect="4 / 3"
+        <ThemedImage
+          light={heroLight}
+          dark={heroDark}
+          alt="A person looks at their laptop's screen. A dotted line runs from their eye to a blue circle, Eyetek's pointer, resting on a button."
+          sizes="(min-width: 1024px) 460px, calc(100vw - 4rem)"
           class="mt-10"
         />
       </div>
@@ -214,10 +220,11 @@ const transports = [
           </div>
           <Code code={snippet} lang="python" themes={{ light: "github-light", dark: "github-dark" }} defaultColor={false} />
         </div>
-        <Placeholder
-          kind="image"
-          brief="How it works: webcam, to face and body landmarks, to Eyetek's gaze and gesture models, to events, to your app."
-          aspect="16 / 7"
+        <ThemedImage
+          light={pipelineLight}
+          dark={pipelineDark}
+          alt="How Eyetek works, left to right: a webcam, then the face and body landmarks found in its video, then Eyetek's models, then a stream of events, reaching an app's window, where a blue pointer rests on a button."
+          sizes="(min-width: 1024px) 550px, calc(100vw - 4rem)"
         />
       </div>
     </div>
