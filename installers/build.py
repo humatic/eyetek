@@ -206,8 +206,7 @@ def pack(launcher, pyapp, version):
         command += [
             "--icon",
             mac_icon(),
-            "--bundleId",
-            BUNDLE_ID,
+            # With the bundle id (vpk takes it or a plist, not both)
             "--plist",
             plist,
         ]
