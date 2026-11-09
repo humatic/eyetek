@@ -142,6 +142,7 @@
 }
 .docs-prose :where(code):not(pre code) {
   @apply bg-surface rounded px-1.5 py-0.5 font-normal text-[0.9em];
+  overflow-wrap: anywhere; /* long paths wrap rather than widen the page */
 }
 .docs-prose :where(code):not(pre code)::before,
 .docs-prose :where(code):not(pre code)::after {
@@ -152,6 +153,19 @@
 }
 .docs-prose :where(table) {
   @apply text-[0.95em];
+}
+/* On narrow screens, a wide table scrolls sideways within itself, rather
+   than squeezing its columns or pushing the page wider */
+@media (max-width: 48rem) {
+  .docs-prose :where(table) {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .docs-prose :where(table td, table th) {
+    white-space: normal;
+    min-width: 7rem;
+  }
 }
 .docs-prose :where(img) {
   @apply border border-rule rounded-lg;
