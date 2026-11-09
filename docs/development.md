@@ -98,8 +98,8 @@ just cov                    # with a coverage report
 ```
 
 The tests live in `packages/eyetek/tests/`,
-`packages/eyetek-client/tests/` and `packages/eyetek-mouse/tests/`, and
-use pytest. Fixtures in
+`packages/eyetek-client/tests/`, `packages/eyetek-mouse/tests/` and
+`packages/eyetek-app/tests/`, and use pytest. Fixtures in
 `packages/eyetek/tests/conftest.py` keep them self-contained:
 
 - **`app_dir`** (automatic): points Eyetek's data folder at a temporary
@@ -230,12 +230,81 @@ Some screenshots are still placeholders, listed in
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 
-## Bundling Eyetek Mouse as an app
+## Packaging the desktop app
 
-Eyetek Mouse runs as a Python command for now (`eyetek-mouse`, the entry
-point `eyetek_mouse.cli:main`). Bundling it as an app (a macOS `.app`, a
-Windows installer, a Linux package) is still to do. These notes are what
-the mouse needs from a bundle.
+What installers start is the desktop app, `eyetek-app` (the entry point
+`eyetek_app.cli:main`): a tray icon that runs the server and Eyetek Mouse
+as child processes (see its package's modules). The plan is a
+[PyApp](https://ofek.dev/pyapp/) executable, which installs Python and
+`eyetek-app` from PyPI into a hidden folder on first run, inside a
+[Velopack](https://velopack.io) installer (Setup.exe, a `.pkg`, an
+AppImage). None of it is built yet; these notes are what the app needs
+from it.
+
+**PyApp**
+
+- Build with `PYAPP_PROJECT_NAME=eyetek-app`,
+  `PYAPP_EXEC_SPEC=eyetek_app.cli:main` and `PYAPP_UV_ENABLED=1`.
+- Build with `PYAPP_PASS_LOCATION=1`: PyApp then puts its executable's
+  path in `$PYAPP` (else it's `1`), which **Start at login** registers
+  (`autostart.launch_command`). `sys.executable` is no use there: it's in
+  PyApp's folder for one version.
+- `PYAPP_IS_GUI=1` on Windows only (pythonw.exe, no console window; the
+  app runs its children as python.exe, windowless). Never on macOS: there
+  PyApp then starts Python and exits, and launchd kills what a login item
+  leaves behind. Check whether the Windows executable flashes a console
+  window anyway.
+- On Linux, PyPI's torch brings CUDA's libraries (gigabytes). Point uv at
+  the CPU wheels (e.g. `--torch-backend cpu` in the install's arguments),
+  and check on a built executable that they reach the install.
+- The first run downloads for minutes, with nothing on screen when it's
+  started from a shortcut: it needs some sign of progress.
+- After an update, launching the new version asks the old one, if it
+  still runs, to open the web app: the update takes effect after Quit.
+
+**macOS**
+
+- PyApp replaces itself with Python (`execvp`), so the `.app` must not
+  have PyApp's executable as its own: the Python it becomes, with no
+  `Info.plist`, would be the app that macOS asks the permissions for, and
+  without `NSCameraUsageDescription` the camera fails without a prompt.
+  Make the bundle's executable a small native launcher that starts
+  PyApp's (in `Contents/Resources`), waits for it, and passes signals on.
+- `Info.plist`: `CFBundleIdentifier` `com.humaticlabs.eyetek` (the
+  LaunchAgent's label, `autostart.APP_ID`), `NSCameraUsageDescription`,
+  and `LSUIElement` (the app and the mouse also hide their Dock icons
+  themselves, being Pythons with no bundle of their own).
+- Unsigned, permissions belong to each build (see below): keep the native
+  launcher byte for byte the same between releases, or sign with one
+  self-signed certificate kept for CI.
+- Started from Downloads or a disk image, the app runs from a random
+  place: **Start at login** asks to move it to Applications first.
+
+**Windows**
+
+- Still to do: the server child in a Job Object (kill on close, and
+  `TerminateJobObject` when it doesn't quit in time), so that killing it
+  doesn't leave its workers holding the camera. On Linux and macOS each
+  child leads a process group, which the app kills (`processes.py`). A venv's python.exe is a
+  redirector whose children break away from jobs: start the base Python
+  with `__PYVENV_LAUNCHER__`, as multiprocessing does.
+
+**Linux**
+
+- Velopack's AppImage doesn't add a menu entry: write
+  `~/.local/share/applications/eyetek.desktop` (the app's Qt desktop file
+  name is `eyetek`) and its icon, unless something else did. Pack it with
+  the id `eyetek` (`vpk pack --packId eyetek`): the app trusts `$APPIMAGE`
+  only when `$APPDIR` has `eyetek.desktop` (`autostart.PACK_ID`), as other
+  AppImages' processes have theirs.
+- Check whether the AppImage's runtime needs libfuse2, which recent
+  Ubuntu and Fedora don't install.
+- Qt 6.5 and later need libxcb-cursor0 under X11: the app tries Qt in
+  another process first, and says what's missing in a notification.
+
+### What Eyetek Mouse needs from a bundle
+
+These notes are what the mouse needs, whatever runs it.
 
 **Everywhere**
 
@@ -303,9 +372,9 @@ the mouse needs from a bundle.
   it (`DESKTOP_ENTRY` in `ui/notify.py`), and GNOME calls their sender
   "Unknown" without it.
 
-Starting the mouse at login is still to do too: it has to run in the
-desktop session (an XDG autostart entry, a LaunchAgent, a Startup folder
-shortcut), not as a service.
+Started at login, the mouse has to run in the desktop session, not as a
+service: the desktop app's **Start at login** does that (an XDG autostart
+entry, a LaunchAgent, the registry's Run key).
 
 
 ## Branches and pull requests

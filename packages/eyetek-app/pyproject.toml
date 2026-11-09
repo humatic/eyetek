@@ -1,0 +1,64 @@
+[project]
+name = "eyetek-app"
+description = "Eyetek as one desktop app: a tray icon that runs Eyetek's server and Eyetek Mouse, for installers to start."
+readme = "README.md"
+authors = [{name = "Robert Taylor", email = "robert@humaticlabs.com"}]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+# The server's floor
+requires-python = ">=3.12"
+dynamic = ["version"]
+keywords = [
+    "eye tracking",
+    "head tracking",
+    "head mouse",
+    "hands-free",
+    "assistive technology",
+    "accessibility",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Adaptive Technologies",
+    "Topic :: Scientific/Engineering :: Human Machine Interfaces",
+]
+dependencies = [
+    # The app runs these. The mouse's --controlled came after 0.10.0; raise
+    # both whenever what the app asks of them changes
+    "eyetek>0.10.0",
+    "eyetek-mouse>0.10.0",
+    # Qt for the tray icon (it comes with the mouse too)
+    "pyside6-essentials>=6.8",
+]
+
+[project.scripts]
+eyetek-app = "eyetek_app.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/humatic/eyetek"
+Source = "https://github.com/humatic/eyetek"
+Issues = "https://github.com/humatic/eyetek/issues"
+
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Same version as the eyetek package (see packages/eyetek/pyproject.toml)
+raw-options = {root = "../..", scm = {git = {describe_command = "git describe --dirty --tags --long --match v[0-9]*"}}}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eyetek_app"]

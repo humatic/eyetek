@@ -30,8 +30,11 @@ eyetek/
 │   │   └── tests/
 │   ├── eyetek-demo/         # the eyetek-demo package: Qt demo app
 │   │   └── src/eyetek_demo/
-│   └── eyetek-mouse/        # the eyetek-mouse package: Eyetek Mouse
-│       ├── src/eyetek_mouse/
+│   ├── eyetek-mouse/        # the eyetek-mouse package: Eyetek Mouse
+│   │   ├── src/eyetek_mouse/
+│   │   └── tests/
+│   └── eyetek-app/          # the eyetek-app package: the desktop app
+│       ├── src/eyetek_app/
 │       └── tests/
 ├── webui/                   # the web app's source (React, TypeScript)
 ├── api/openapi.json         # the HTTP API's schema: the clients' contract
@@ -47,7 +50,7 @@ eyetek/
 
 ## Packages
 
-The repository builds four Python packages, which share a version:
+The repository builds five Python packages, which share a version:
 
 - **`eyetek`**: the server, the `eyetek` command and the built web app. It
   needs PyTorch, MediaPipe and OpenCV, and Python 3.12 or newer.
@@ -64,6 +67,11 @@ The repository builds four Python packages, which share a version:
   icon), python-xlib on Linux (XTest) and pyobjc's Quartz on macOS.
   Windows needs nothing more. Its tests are in
   `packages/eyetek-mouse/tests`, which pytest runs with the others.
+- **`eyetek-app`**: the desktop app (`eyetek-app`), a tray icon that runs
+  the server and Eyetek Mouse as child processes, for installers to
+  start. It depends on both, so on Python 3.12 or newer. Its tests are in
+  `packages/eyetek-app/tests`; their files' names mustn't repeat the
+  mouse's (`test_app.py`), as neither folder is a Python package.
 
 All use the `src/` layout, and are built with
 [hatchling](https://hatch.pypa.io/).
@@ -73,7 +81,7 @@ All use the `src/` layout, and are built with
 
 The root `pyproject.toml` makes the repository a
 [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/):
-`uv sync` installs all four packages in editable mode into one `.venv`, with
+`uv sync` installs all five packages in editable mode into one `.venv`, with
 the development tools (the `dev` dependency group: pytest, ruff, and
 friends). `uv.lock` locks every dependency for reproducible environments;
 update it with `uv lock`.
@@ -103,7 +111,7 @@ the wheel includes the web app.
 
 ## Versions
 
-All four packages take their version from git tags, with
+All five packages take their version from git tags, with
 [hatch-vcs](https://github.com/ofek/hatch-vcs):
 
 - A tag `vX.Y.Z` on a commit makes that commit version X.Y.Z.

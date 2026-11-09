@@ -1,8 +1,8 @@
 # Changelog
 
 Notable changes to Eyetek, newest first. Its packages, `eyetek`,
-`eyetek-client`, `eyetek-demo` and `eyetek-mouse`, share these versions,
-which come from the repository's `v*` tags. See
+`eyetek-client`, `eyetek-demo`, `eyetek-mouse` and `eyetek-app`, share
+these versions, which come from the repository's `v*` tags. See
 [Status and roadmap](docs/status.md) for what's planned.
 
 
@@ -48,6 +48,21 @@ which come from the repository's `v*` tags. See
   can't be drawn (Wayland, X11 without a compositor), desktop
   notifications say what its badge would, and the menu opens full screen. It has only been tried on Linux with X11 so far. A source
   install includes it; with pip, `pip install eyetek-mouse`.
+- **Eyetek App** (`eyetek-app`, a package of its own) runs Eyetek as one
+  desktop app, for installers to start: a tray icon (a menu bar item on
+  macOS) that starts Eyetek's server and Eyetek Mouse as its child
+  processes, opens the web app once the server answers, and stops both on
+  **Quit**. Its menu opens Eyetek, pauses or resumes the mouse, turns
+  **Mouse control** on or off (remembered), opens the mouse's settings,
+  turns **Start at login** on or off (an XDG autostart entry, a
+  LaunchAgent, or the registry's Run key, with `--login`: no browser), and
+  opens the logs folder (the app's, the server's and the mouse's logs, in
+  Eyetek's data folder). A server or the mouse that crashes starts again,
+  until it has crashed three times in a minute. A server already running,
+  or starting, is used and left running. Starting the app again while it
+  runs opens the web app. Where there's no tray, a small window has the
+  same actions. Run it with `eyetek-app`. It has only been tried on Linux
+  so far, and isn't packaged as an installer yet.
 - **Mouse** in the web app, a new page after Gestures, holds the settings
   of Eyetek Mouse. **Mouse → Gestures** chooses the gesture for each
   action (left, double, right and middle click, scroll, pause and

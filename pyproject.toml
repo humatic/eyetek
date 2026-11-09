@@ -6,6 +6,7 @@ members = ["packages/*"]
 [dependency-groups]
 dev = [
     "eyetek",
+    "eyetek-app",
     "eyetek-client",
     "eyetek-demo",
     "eyetek-mouse",
@@ -21,6 +22,7 @@ default-groups = ["dev"]
 
 [tool.uv.sources]
 eyetek = {workspace = true}
+eyetek-app = {workspace = true}
 eyetek-client = {workspace = true}
 eyetek-demo = {workspace = true}
 eyetek-mouse = {workspace = true}
@@ -44,6 +46,7 @@ select = ["E", "F", "W"]
 [tool.pytest.ini_options]
 testpaths = [
     "packages/eyetek/tests",
+    "packages/eyetek-app/tests",
     "packages/eyetek-client/tests",
     "packages/eyetek-mouse/tests",
 ]
