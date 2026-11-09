@@ -238,7 +238,9 @@ as child processes (see its package's modules). `installers/build.py`
 builds the installer for the system it runs on, in `installers/out/Releases`:
 a [Velopack](https://velopack.io) Setup.exe (Windows), `.pkg` (macOS) or
 AppImage (Linux). The **Installers** workflow (`installers.yml`) runs it on
-all three. To build one here, you need uv, Rust (`cargo`), the .NET SDK
+all three, then tries each installer as a user would
+(`installers/smoke.py`): install, first run (with PyTorch for the CPU, as
+runners have no GPU), the server answering, and quitting. To build one here, you need uv, Rust (`cargo`), the .NET SDK
 and Velopack's `vpk` (`dotnet tool install -g vpk`), and the web app built:
 
 ```bash

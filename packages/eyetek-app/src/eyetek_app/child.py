@@ -16,6 +16,7 @@ server's cleanup would cut it short.
 """
 
 import _thread
+import faulthandler
 import importlib
 import os
 import signal
@@ -50,6 +51,12 @@ class InterruptOnce:
             raise KeyboardInterrupt
 
 
+# Every this many seconds, the stacks of all threads to stderr (the log):
+# where a child that says nothing hangs (e.g. in CI, see installers/smoke.py).
+# Not a PYTHON* variable, which the children's -I ignores.
+STACKS_ENV = "EYETEK_STACKS_EVERY_S"
+
+
 def run(spec, args):
     module, _, name = spec.partition(":")
     main = getattr(importlib.import_module(module), name)
@@ -69,6 +76,9 @@ def main():
         signum = getattr(signal, name, None)  # no SIGHUP on Windows
         if signum is not None and signal.getsignal(signum) != signal.SIG_IGN:
             signal.signal(signum, handler)
+    every = os.environ.get(STACKS_ENV)
+    if every:
+        faulthandler.dump_traceback_later(float(every), repeat=True)
     if sys.stdin is not None:
         threading.Thread(
             target=interrupt_at_eof,

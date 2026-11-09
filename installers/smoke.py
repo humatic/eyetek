@@ -82,7 +82,7 @@ def stop(process):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("command", nargs="+")
-    parser.add_argument("--timeout", type=float, default=1800)
+    parser.add_argument("--timeout", type=float, default=900)
     args = parser.parse_args()
 
     if answers():
@@ -97,6 +97,8 @@ def main():
         # A browser that does nothing (webbrowser runs $BROWSER's command)
         BROWSER=f'"{sys.executable}" -c pass %s',
         APPIMAGE_EXTRACT_AND_RUN="1",  # no FUSE needed
+        # Where the server is, in its log, should it hang (eyetek_app.child)
+        EYETEK_STACKS_EVERY_S="120",
     )
 
     start = time.monotonic()
