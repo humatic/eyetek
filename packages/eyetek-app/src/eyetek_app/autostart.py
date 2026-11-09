@@ -4,8 +4,8 @@ Starting the app at login, the system's own way: an XDG autostart entry
 Whether it's on is what the system has, never a copy of it.
 
 The command is how the app was started: the installed app, not the
-Python inside it. That's the AppImage on Linux, else PyApp's executable
-(built with PYAPP_PASS_LOCATION, PyApp puts its path in $PYAPP), the
+Python inside it. That's the AppImage on Linux, else the installers'
+launcher (it puts its path in $EYETEK_LAUNCHER: see installers/), the
 executable inside the .app on macOS; else this Python, for a source or
 pip install. An installed app can move, so the app refreshes the entry at
 each start, if it's on and an installed app runs: a copy run from source
@@ -24,6 +24,7 @@ APP_ID = "com.humaticlabs.eyetek"  # the LaunchAgent's label
 # Velopack's pack id (vpk --packId): its AppImage has <id>.desktop at the top
 PACK_ID = "eyetek"
 LOGIN_ARGS = ["--login"]
+LAUNCHER_ENV = "EYETEK_LAUNCHER"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 # Where Task Manager's Startup apps turn a Run entry off, leaving it be: a
 # binary value of the same name, whose first byte is odd when it's off
@@ -52,9 +53,15 @@ def appimage():
     return path
 
 
+def launcher():
+    """The installers' launcher that started this app, if one did."""
+    path = os.environ.get(LAUNCHER_ENV, "")
+    return path if os.path.isabs(path) and os.path.isfile(path) else None
+
+
 def installed():
-    """Whether this is an installed app: an AppImage, PyApp's executable."""
-    return bool(appimage()) or os.path.isabs(os.environ.get("PYAPP", ""))
+    """Whether this is an installed app: an AppImage, the launcher's."""
+    return bool(appimage()) or launcher() is not None
 
 
 def read_only(path):
@@ -90,11 +97,10 @@ def launch_command():
     """
     if sys.platform.startswith("linux") and appimage():
         return [appimage()], None
-    pyapp = os.environ.get("PYAPP", "")  # "1" unless built to pass its path
-    if os.path.isabs(pyapp) and os.path.isfile(pyapp):
-        bundle = bundle_of(pyapp) if sys.platform == "darwin" else None
+    if launcher():
+        bundle = bundle_of(launcher()) if sys.platform == "darwin" else None
         if bundle is None:
-            return [pyapp], None
+            return [launcher()], None
         # A Mac app run from the Downloads folder or a disk image runs
         # from a random place, or one that's gone once it's ejected (but
         # an app on another disk is fine)

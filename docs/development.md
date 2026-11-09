@@ -234,46 +234,60 @@ Some screenshots are still placeholders, listed in
 
 What installers start is the desktop app, `eyetek-app` (the entry point
 `eyetek_app.cli:main`): a tray icon that runs the server and Eyetek Mouse
-as child processes (see its package's modules). The plan is a
-[PyApp](https://ofek.dev/pyapp/) executable, which installs Python and
-`eyetek-app` from PyPI into a hidden folder on first run, inside a
-[Velopack](https://velopack.io) installer (Setup.exe, a `.pkg`, an
-AppImage). None of it is built yet; these notes are what the app needs
-from it.
+as child processes (see its package's modules). `installers/build.py`
+builds the installer for the system it runs on, in `installers/out/Releases`:
+a [Velopack](https://velopack.io) Setup.exe (Windows), `.pkg` (macOS) or
+AppImage (Linux). The **Installers** workflow (`installers.yml`) runs it on
+all three. To build one here, you need uv, Rust (`cargo`), the .NET SDK
+and Velopack's `vpk` (`dotnet tool install -g vpk`), and the web app built:
 
-**PyApp**
+```bash
+just webui-build
+python installers/build.py
+```
 
-- Build with `PYAPP_PROJECT_NAME=eyetek-app`,
-  `PYAPP_EXEC_SPEC=eyetek_app.cli:main` and `PYAPP_UV_ENABLED=1`.
-- Build with `PYAPP_PASS_LOCATION=1`: PyApp then puts its executable's
-  path in `$PYAPP` (else it's `1`), which **Start at login** registers
-  (`autostart.launch_command`). `sys.executable` is no use there: it's in
-  PyApp's folder for one version.
-- `PYAPP_IS_GUI=1` on Windows only (pythonw.exe, no console window; the
-  app runs its children as python.exe, windowless). Never on macOS: there
-  PyApp then starts Python and exits, and launchd kills what a login item
-  leaves behind. Check whether the Windows executable flashes a console
-  window anyway.
-- On Linux, PyPI's torch brings CUDA's libraries (gigabytes). Point uv at
-  the CPU wheels (e.g. `--torch-backend cpu` in the install's arguments),
-  and check on a built executable that they reach the install.
-- The first run downloads for minutes, with nothing on screen when it's
-  started from a shortcut: it needs some sign of progress.
+What's in an installer, about 16 MB:
+
+- **PyApp's executable** (`eyetek-pyapp`), built by the script from
+  [PyApp](https://ofek.dev/pyapp/)'s source. It embeds one wheel, merged
+  from the four packages' (`installers/merge_wheels.py`, as they aren't on
+  PyPI), whose dependencies are pinned to `uv.lock`'s versions. On first
+  run it installs Python and those dependencies into a hidden folder
+  (`~/.local/share/pyapp`, `~/Library/Application Support/pyapp`,
+  `%LOCALAPPDATA%\pyapp`), with uv's `--torch-backend auto`: PyTorch built
+  for the machine's NVIDIA GPU and driver if it has one, else for its CPU.
+  That's minutes, and gigabytes with CUDA.
+- **The launcher** (`installers/launcher`, in Rust), the installed app's
+  executable, in front of PyApp's. Velopack runs it with its install,
+  update and uninstall arguments, which it handles (Velopack's own
+  `VelopackApp`) and exits, before PyApp would start a download that
+  Velopack kills after 30 s. Otherwise it starts PyApp's executable and
+  waits for it, passing signals on: PyApp replaces itself with Python, and
+  on macOS the process at the top is the one the permissions are asked
+  for, the only one with the `.app`'s `Info.plist`. It puts its own path
+  in `$EYETEK_LAUNCHER`, which **Start at login** registers
+  (`autostart.launch_command`).
+
+Known gaps:
+
+- The first run downloads for minutes with nothing on screen on macOS and
+  Linux. On Windows, after an install or update, the launcher runs
+  PyApp's `self restore` in a console window first, which shows progress.
 - After an update, launching the new version asks the old one, if it
   still runs, to open the web app: the update takes effect after Quit.
+- Uninstalling leaves PyApp's folder (gigabytes): `eyetek-pyapp self
+  remove` removes it.
+- Nothing is signed yet: macOS and Windows warn before the first run
+  (macOS: **System Settings → Privacy & Security → Open Anyway**;
+  Windows: **More info → Run anyway**).
 
 **macOS**
 
-- PyApp replaces itself with Python (`execvp`), so the `.app` must not
-  have PyApp's executable as its own: the Python it becomes, with no
-  `Info.plist`, would be the app that macOS asks the permissions for, and
-  without `NSCameraUsageDescription` the camera fails without a prompt.
-  Make the bundle's executable a small native launcher that starts
-  PyApp's (in `Contents/Resources`), waits for it, and passes signals on.
-- `Info.plist`: `CFBundleIdentifier` `com.humaticlabs.eyetek` (the
-  LaunchAgent's label, `autostart.APP_ID`), `NSCameraUsageDescription`,
-  and `LSUIElement` (the app and the mouse also hide their Dock icons
-  themselves, being Pythons with no bundle of their own).
+- `Info.plist` (`build.py`'s `info_plist`): `CFBundleIdentifier`
+  `com.humaticlabs.eyetek` (the LaunchAgent's label, `autostart.APP_ID`),
+  `NSCameraUsageDescription` (without it, the camera fails without a
+  prompt), and `LSUIElement` (the app and the mouse also hide their Dock
+  icons themselves, being Pythons with no bundle of their own).
 - Unsigned, permissions belong to each build (see below): keep the native
   launcher byte for byte the same between releases, or sign with one
   self-signed certificate kept for CI.
@@ -285,20 +299,21 @@ from it.
 - Still to do: the server child in a Job Object (kill on close, and
   `TerminateJobObject` when it doesn't quit in time), so that killing it
   doesn't leave its workers holding the camera. On Linux and macOS each
-  child leads a process group, which the app kills (`processes.py`). A venv's python.exe is a
-  redirector whose children break away from jobs: start the base Python
-  with `__PYVENV_LAUNCHER__`, as multiprocessing does.
+  child leads a process group, which the app kills (`processes.py`). A
+  venv's python.exe is a redirector whose children break away from jobs:
+  start the base Python with `__PYVENV_LAUNCHER__`, as multiprocessing
+  does.
 
 **Linux**
 
-- Velopack's AppImage doesn't add a menu entry: write
+- Velopack's AppImage doesn't add a menu entry: still to do, write
   `~/.local/share/applications/eyetek.desktop` (the app's Qt desktop file
-  name is `eyetek`) and its icon, unless something else did. Pack it with
-  the id `eyetek` (`vpk pack --packId eyetek`): the app trusts `$APPIMAGE`
-  only when `$APPDIR` has `eyetek.desktop` (`autostart.PACK_ID`), as other
+  name is `eyetek`) and its icon, unless something else did.
+- It's packed with the id `eyetek`: the app trusts `$APPIMAGE` only when
+  `$APPDIR` has `eyetek.desktop` (`autostart.PACK_ID`), as other
   AppImages' processes have theirs.
-- Check whether the AppImage's runtime needs libfuse2, which recent
-  Ubuntu and Fedora don't install.
+- Velopack's AppImage runtime (AppImageKit's) needs libfuse2, which recent
+  Ubuntu and Fedora don't install (`libfuse2t64` on Ubuntu 24.04).
 - Qt 6.5 and later need libxcb-cursor0 under X11: the app tries Qt in
   another process first, and says what's missing in a notification.
 

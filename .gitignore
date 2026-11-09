@@ -28,3 +28,7 @@ site/
 *.sqlite3-journal
 .DS_Store
 /.claude
+
+# Installers (see installers/)
+installers/launcher/target/
+installers/out/

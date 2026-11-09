@@ -111,31 +111,31 @@ def test_an_appimage_only_if_its_this_apps(monkeypatch, tmp_path):
     assert autostart.launch_command() == ([str(image)], None)
 
 
-def test_pyapp_passes_its_path_or_just_1(monkeypatch, tmp_path):
+def test_the_launcher_passes_its_path(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("PYAPP", "1")
+    monkeypatch.setenv("EYETEK_LAUNCHER", "launcher")  # not a path
     assert autostart.launch_command()[0][0] == sys.executable
-    stub = tmp_path / "eyetek"
-    stub.write_text("")
-    monkeypatch.setenv("PYAPP", str(stub))
-    assert autostart.launch_command() == ([str(stub)], None)
+    launcher = tmp_path / "eyetek"
+    launcher.write_text("")
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(launcher))
+    assert autostart.launch_command() == ([str(launcher)], None)
 
 
 def make_bundle(root, name="Eyetek"):
     bundle = root / f"{name}.app"
     (bundle / "Contents" / "MacOS").mkdir(parents=True)
     (bundle / "Contents" / "Resources").mkdir()
-    stub = bundle / "Contents" / "Resources" / "eyetek-pyapp"
-    stub.write_text("")
+    launcher = bundle / "Contents" / "MacOS" / "eyetek"
+    launcher.write_text("")
     info = dict(CFBundleExecutable=name, CFBundleIdentifier="com.x.eyetek")
     (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
-    return bundle, stub
+    return bundle, launcher
 
 
 def test_a_mac_app_starts_from_its_executable(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "darwin")
-    bundle, stub = make_bundle(tmp_path)
-    monkeypatch.setenv("PYAPP", str(stub))
+    bundle, launcher = make_bundle(tmp_path)
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(launcher))
     command, bundle_id = autostart.launch_command()
     assert command == [str(bundle / "Contents" / "MacOS" / "Eyetek")]
     assert bundle_id == "com.x.eyetek"
@@ -152,7 +152,7 @@ def test_a_mac_app_on_a_disk_image_cant_start_at_login(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(autostart, "bundle_executable", lambda b: (b, None))
     bundle = "/Volumes/Eyetek/Eyetek.app"
-    monkeypatch.setenv("PYAPP", bundle + "/Contents/Resources/eyetek")
+    monkeypatch.setenv("EYETEK_LAUNCHER", bundle + "/Contents/MacOS/eyetek")
     monkeypatch.setattr(autostart.os.path, "isfile", lambda p: True)
     monkeypatch.setattr(autostart, "read_only", lambda p: True)
     with pytest.raises(CantStartAtLogin):
@@ -168,14 +168,14 @@ def test_refreshed_only_by_an_installed_app_that_moved(monkeypatch, tmp_path):
     assert not path.exists()
     autostart.enable()
     first = path.read_bytes()
-    stub = tmp_path / "eyetek"
-    stub.write_text("")
-    monkeypatch.setenv("PYAPP", "1")  # a copy run from source
+    launcher = tmp_path / "eyetek"
+    launcher.write_text("")
+    monkeypatch.delenv("EYETEK_LAUNCHER", raising=False)  # run from source
     autostart.refresh()
     assert path.read_bytes() == first
-    monkeypatch.setenv("PYAPP", str(stub))  # the installed app
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(launcher))  # the installed app
     autostart.refresh()
-    assert str(stub).encode() in path.read_bytes()
+    assert str(launcher).encode() in path.read_bytes()
     writes = []
     monkeypatch.setattr(autostart, "_write", lambda *a: writes.append(a))
     autostart.refresh()  # the same: not written again
@@ -186,8 +186,8 @@ def test_a_translocated_mac_app_cant_start_at_login(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "darwin")
     root = tmp_path / "AppTranslocation" / "1234" / "d"
     root.mkdir(parents=True)
-    _, stub = make_bundle(root)
-    monkeypatch.setenv("PYAPP", str(stub))
+    _, launcher = make_bundle(root)
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(launcher))
     with pytest.raises(CantStartAtLogin, match="Applications folder"):
         autostart.launch_command()
 
@@ -233,7 +233,7 @@ def test_windows_run_entry(winreg, monkeypatch, tmp_path):
     exe = tmp_path / "My Apps" / "Eyetek.exe"
     exe.parent.mkdir()
     exe.write_text("")
-    monkeypatch.setenv("PYAPP", str(exe))
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(exe))
     assert not autostart.is_enabled()
     autostart.enable()
     line = winreg.values[autostart.RUN_KEY, "Eyetek"]
@@ -257,7 +257,7 @@ def test_windows_refuses_a_command_too_long(winreg, monkeypatch, tmp_path):
     exe = tmp_path / ("x" * 250) / "Eyetek.exe"
     exe.parent.mkdir()
     exe.write_text("")
-    monkeypatch.setenv("PYAPP", str(exe))
+    monkeypatch.setenv("EYETEK_LAUNCHER", str(exe))
     with pytest.raises(CantStartAtLogin, match="too long"):
         autostart.enable()
     assert winreg.values == {}

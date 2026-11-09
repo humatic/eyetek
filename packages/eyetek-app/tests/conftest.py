@@ -14,5 +14,5 @@ def app_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("APPIMAGE", raising=False)
-    monkeypatch.delenv("PYAPP", raising=False)
+    monkeypatch.delenv("EYETEK_LAUNCHER", raising=False)
     return home

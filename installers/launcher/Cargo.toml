@@ -1,0 +1,23 @@
+[package]
+name = "eyetek-launcher"
+version = "0.0.0"  # its own; the app's version is the installer's
+edition = "2021"
+publish = false
+description = "The installed Eyetek app's executable, in front of PyApp's"
+license = "Apache-2.0"
+
+[[bin]]
+name = "eyetek"
+path = "src/main.rs"
+
+[dependencies]
+velopack = "=1.2.161"  # vpk's version (see .github/workflows/installers.yml)
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+signal-hook = "0.3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

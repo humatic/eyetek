@@ -1,0 +1,76 @@
+name: Installers
+
+# Builds the desktop app's installers (installers/build.py): a Setup.exe
+# for Windows, a .pkg for macOS and an AppImage for Linux, with Velopack.
+# On v* tags, and on the pyapp branch while packaging is being set up
+# (workflow_dispatch only works from the default branch). macOS minutes
+# count 10x on a private repository: see MAINTAINING.md.
+
+on:
+  push:
+    branches: [pyapp]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VPK_VERSION: "1.2.161"  # the launcher's velopack crate's (Cargo.toml)
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu: the executables need its glibc or
+          # a newer one
+          - {name: linux, os: ubuntu-22.04}
+          - {name: windows, os: windows-latest}
+          - {name: macos, os: macos-latest}  # Apple silicon
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags are needed for the version
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "9.0.x"
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            installers/out/pyapp-*
+            installers/launcher/target
+          key: cargo-${{ matrix.os }}-${{ hashFiles('installers/build.py', 'installers/launcher/Cargo.lock') }}
+      - name: Build the web app
+        working-directory: webui
+        run: |
+          npm ci
+          npm run build
+      - name: Build the installer
+        run: uv run --no-project --python 3.12 installers/build.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: eyetek-${{ matrix.name }}
+          path: installers/out/Releases/
+          retention-days: 7
