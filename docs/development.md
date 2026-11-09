@@ -115,6 +115,30 @@ Warnings fail the tests, so fix new ones rather than letting them pile up.
 Training is replaced by quick stand-ins where a test is about something
 else (see `tests/test_sessions.py`).
 
+A test's outcome mustn't depend on how fast the machine is: CI's runners
+can be many times slower than a laptop, and a test that passes there only
+most of the time hides real failures. So:
+
+- Wait for what should happen, not for a time: a loop until a condition
+  holds, with a deadline far longer than it needs (30 to 60 s), that
+  only a broken test reaches. The same for safety timers that end an
+  event loop.
+- Never sleep to let a ZeroMQ subscription "propagate": send until
+  something comes back (`subscribe_engine_events` in
+  `tests/test_engine.py`, `test_ingest_websocket`).
+- Drive a sequence by what the code under test did, not by a timeline
+  (the publisher in `eyetek-mouse/tests/test_end_to_end.py`).
+- Where the code under test reads the clock, give it a fake one
+  (`test_atspi_stops_at_its_deadline_with_what_it_found`).
+
+To shake out such tests, run them on one busy CPU core:
+
+```bash
+taskset -c 0 sh -c 'while :; do :; done' &
+taskset -c 0 just test
+kill %1
+```
+
 
 ## Code style
 

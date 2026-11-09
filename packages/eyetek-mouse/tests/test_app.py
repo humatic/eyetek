@@ -174,7 +174,7 @@ def test_quitting_lets_go_of_a_held_button(app, errors):
 
     app.timer.timeout.disconnect()
     app.timer.timeout.connect(ticked)
-    timers = [later(10_000, app.qt.quit)]  # in case the signal is lost
+    timers = [later(60_000, app.qt.quit)]  # in case the signal is lost
     try:
         app.run()
         assert signal.getsignal(QUIT_SIGNAL) is before  # restored

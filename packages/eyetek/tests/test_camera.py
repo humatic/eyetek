@@ -65,7 +65,7 @@ def test_file_camera_streams_in_a_loop(tmp_path, bus_ports):
         for t in threads:
             t.start()
         try:
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 60
             while len(headers) < 25 and time.monotonic() < deadline:
                 if socket.poll(200):
                     _, msg = socket.recv_multipart()

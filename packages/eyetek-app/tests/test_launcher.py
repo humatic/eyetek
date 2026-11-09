@@ -25,6 +25,10 @@ from eyetek_app.app import SERVER_BAD_SETUP, EyetekApp
 
 from test_processes import FakeChild
 
+# Ends an event loop that would otherwise run on, failing the test: long
+# enough for any runner to get there first, however slow
+SAFETY_MS = 60_000
+
 
 @pytest.fixture
 def qt():
@@ -241,7 +245,7 @@ def test_a_signal_before_qts_loop_runs_still_quits(make_app):
     safety = QTimer()
     safety.setSingleShot(True)
     safety.timeout.connect(lambda: app.qt.exit(1))  # the quit was lost
-    safety.start(5000)
+    safety.start(SAFETY_MS)
     try:
         assert app.run() == 0
     finally:
@@ -276,15 +280,20 @@ def test_one_app_at_a_time(qt, app_dir):
         "from PySide6.QtCore import QCoreApplication\n"
         "from eyetek_app.instance import ask_running\n"
         "app = QCoreApplication([])\n"
-        f"sys.exit(0 if ask_running({name!r}, wait_s=5) else 1)\n"
+        f"sys.exit(0 if ask_running({name!r}, wait_s=30) else 1)\n"
     )
     other = subprocess.Popen([sys.executable, "-c", code])
-    deadline = time.monotonic() + 30
-    while other.poll() is None and time.monotonic() < deadline:
+    try:
+        deadline = time.monotonic() + 60
+        while other.poll() is None and time.monotonic() < deadline:
+            qt.processEvents()
+            time.sleep(0.01)
         qt.processEvents()
-        time.sleep(0.01)
-    qt.processEvents()
-    assert other.wait(5) == 0 and asked
+        assert other.poll() == 0 and asked
+    finally:
+        if other.poll() is None:
+            other.kill()
+            other.wait()
     running.close()
     first.unlock()
     assert instance.claim() is not None
@@ -307,7 +316,7 @@ def test_quitting_with_the_window_open(make_app, how):
     safety = timers[1]
     safety.setSingleShot(True)
     safety.timeout.connect(lambda: app.qt.exit(1))  # quit refused
-    safety.start(5000)
+    safety.start(SAFETY_MS)
     try:
         assert app.run() == 0
     finally:

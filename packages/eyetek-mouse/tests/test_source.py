@@ -133,7 +133,7 @@ def running():
         s.stop()
 
 
-def take(q, count, timeout=5):
+def take(q, count, timeout=30):
     """The next `count` items of the queue."""
     items = []
     for _ in range(count):
@@ -144,7 +144,7 @@ def take(q, count, timeout=5):
     return items
 
 
-def take_until(q, kind, timeout=5):
+def take_until(q, kind, timeout=30):
     """The items up to the first of `kind` (included)."""
     items = []
     while not items or items[-1][0] != kind:
