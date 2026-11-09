@@ -182,6 +182,7 @@ def test_refreshed_only_by_an_installed_app_that_moved(monkeypatch, tmp_path):
     assert writes == [] and autostart.registered() == autostart.entry()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="macOS's / paths")
 def test_a_translocated_mac_app_cant_start_at_login(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "darwin")
     root = tmp_path / "AppTranslocation" / "1234" / "d"

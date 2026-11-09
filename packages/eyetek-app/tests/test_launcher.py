@@ -9,6 +9,7 @@ import json
 import logging
 import signal
 import sys
+import time
 
 import pytest
 
@@ -268,10 +269,10 @@ def test_one_app_at_a_time(qt, app_dir):
     asked = []
     running.opened.connect(lambda: asked.append(True))
     assert instance.ask_running(name, wait_s=1)
-    for _ in range(50):
-        if asked:
-            break
+    deadline = time.monotonic() + 5  # a named pipe, on Windows, takes a while
+    while not asked and time.monotonic() < deadline:
         qt.processEvents()
+        time.sleep(0.01)
     assert asked
     running.close()
     first.unlock()

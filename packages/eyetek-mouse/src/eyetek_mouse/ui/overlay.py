@@ -13,7 +13,6 @@ day.
 """
 
 import logging
-import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -87,7 +86,8 @@ def show_while_inactive(widget):
     on every Space, and over full-screen apps.
     """
     widget.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
-    if sys.platform != "darwin":
+    # Only Cocoa's window ids are views (not the offscreen platform's)
+    if QGuiApplication.platformName() != "cocoa":
         return
     try:
         import objc

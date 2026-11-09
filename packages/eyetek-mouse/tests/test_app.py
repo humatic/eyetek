@@ -454,6 +454,9 @@ def test_notifications_say_what_matters_once(app):
     assert sent.count(sent[-1]) == 1 and sent[-1].startswith("Paused")
 
 
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="jeepney is Linux's"
+)
 def test_a_notification_refused_doesnt_stop_the_next():
     from jeepney import new_error, new_method_return
 

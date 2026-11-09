@@ -55,6 +55,9 @@ def ask_running(name, wait_s=ASK_FOR_S):
             socket.write(OPEN)
             socket.waitForBytesWritten(CONNECT_MS)
             socket.disconnectFromServer()
+            # Until it's gone through: this process may quit right after
+            if socket.state() != QLocalSocket.UnconnectedState:
+                socket.waitForDisconnected(CONNECT_MS)
             return True
         if time.monotonic() >= end:
             return False
