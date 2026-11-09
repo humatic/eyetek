@@ -10,12 +10,14 @@
 //!   asked for, and only this one has the .app's Info.plist.
 //! - It sets EYETEK_LAUNCHER to its own path: what starting at login runs
 //!   (see eyetek_app/autostart.py).
-//! - On Windows it has no console window, nor does the app it starts,
-//!   except on the first run after an install or update: PyApp then
-//!   installs Python and the packages, which takes minutes, and its
-//!   console shows how far along it is.
+//! - Before the first run, and after an update, PyApp installs Python and
+//!   the packages, which takes minutes: in a window that says how far
+//!   along it is (setup.rs).
+//! - On Windows it has no console window, nor does the app it starts.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod setup;
 
 use std::env;
 use std::path::PathBuf;
@@ -31,16 +33,26 @@ fn main() {
 
     let exe = env::current_exe().unwrap_or_else(|e| fail(&format!("own path: {e}")));
     let stub: PathBuf = exe.with_file_name(STUB);
-    #[cfg(windows)]
-    setup_with_console(&stub);
+    if env::args_os().nth(1).is_some_and(|a| a == setup::ARG) {
+        setup::run(&stub);
+    }
+    if !setup::ready(&stub) {
+        // Cancelled, or failed (its window said why): no app. Should the
+        // setup's process not start, PyApp installs without a window.
+        if Command::new(&exe)
+            .arg(setup::ARG)
+            .status()
+            .is_ok_and(|s| !s.success())
+        {
+            exit(1);
+        }
+    }
 
     let mut command = Command::new(&stub);
-    command.args(env::args_os().skip(1)).env("EYETEK_LAUNCHER", &exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    command
+        .args(env::args_os().skip(1))
+        .env("EYETEK_LAUNCHER", &exe);
+    no_window(&mut command);
     let mut child = command
         .spawn()
         .unwrap_or_else(|e| fail(&format!("can't start {}: {e}", stub.display())));
@@ -55,23 +67,17 @@ fn fail(message: &str) -> ! {
     exit(1)
 }
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// After an install or an update (Velopack says which), PyApp installs
-/// Python and the packages first: in a console window, which shows its
-/// progress, before the app starts without one.
-#[cfg(windows)]
-fn setup_with_console(stub: &PathBuf) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    if env::var_os("VELOPACK_FIRSTRUN").is_none() && env::var_os("VELOPACK_RESTART").is_none() {
-        return;
+/// PyApp's executable is a console one: on Windows, without the console
+/// window it would open.
+fn no_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    let _ = Command::new(stub)
-        .args(["self", "restore"])
-        .creation_flags(CREATE_NEW_CONSOLE)
-        .status();
+    #[cfg(not(windows))]
+    let _ = command;
 }
 
 /// Ctrl+C, a logout's SIGTERM, a closed terminal's SIGHUP: to the app too,
@@ -80,8 +86,8 @@ fn setup_with_console(stub: &PathBuf) {
 fn forward_signals(pid: u32) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use signal_hook::iterator::Signals;
-    let mut signals = Signals::new([SIGINT, SIGTERM, SIGHUP])
-        .unwrap_or_else(|e| fail(&format!("signals: {e}")));
+    let mut signals =
+        Signals::new([SIGINT, SIGTERM, SIGHUP]).unwrap_or_else(|e| fail(&format!("signals: {e}")));
     std::thread::spawn(move || {
         for signal in signals.forever() {
             unsafe {

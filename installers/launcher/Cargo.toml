@@ -12,6 +12,17 @@ path = "src/main.rs"
 
 [dependencies]
 velopack = "=1.2.161"  # vpk's version (see .github/workflows/installers.yml)
+# The setup window (src/setup.rs). OpenGL, not wgpu: smaller, and works in
+# VMs too (Mesa's llvmpipe). X11 only, as on Wayland desktops XWayland
+# draws it: 6 MB, not 9 with Wayland and AccessKit too
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "x11",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

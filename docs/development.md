@@ -248,7 +248,7 @@ just webui-build
 python installers/build.py
 ```
 
-What's in an installer, about 16 MB:
+What's in an installer, about 18 MB:
 
 - **PyApp's executable** (`eyetek-pyapp`), built by the script from
   [PyApp](https://ofek.dev/pyapp/)'s source. It embeds one wheel, merged
@@ -259,7 +259,8 @@ What's in an installer, about 16 MB:
   (`~/.local/share/pyapp`, `~/Library/Application Support/pyapp`,
   `%LOCALAPPDATA%\pyapp`), with uv's `--torch-backend auto`: PyTorch built
   for the machine's NVIDIA GPU and driver if it has one, else for its CPU.
-  That's minutes, and gigabytes with CUDA.
+  That's minutes, and gigabytes with CUDA, which uv downloads into
+  `eyetek-app/uv-cache` there (kept: an update's setup reuses them).
 - **The launcher** (`installers/launcher`, in Rust), the installed app's
   executable, in front of PyApp's. Velopack runs it with its install,
   update and uninstall arguments, which it handles (Velopack's own
@@ -270,16 +271,22 @@ What's in an installer, about 16 MB:
   for, the only one with the `.app`'s `Info.plist`. It puts its own path
   in `$EYETEK_LAUNCHER`, which **Start at login** registers
   (`autostart.launch_command`).
+- **The setup window** (`installers/launcher/src/setup.rs`, with
+  [egui](https://github.com/emilk/egui)): when PyApp's install isn't
+  complete (the first run, after an update, after a setup that was
+  stopped), the launcher runs PyApp's `self restore` in a process of its
+  own, `eyetek --eyetek-setup`, whose window says what it's getting, how
+  much so far, and for how long; or why it failed, with PyApp's output
+  (also in `setup.log`). It marks the install complete (`.eyetek-ready`
+  in it: PyApp only looks for the folder). Without a display or OpenGL,
+  it runs without the window, and on Windows prints to a console instead.
 
 Known gaps:
 
-- The first run downloads for minutes with nothing on screen on macOS and
-  Linux. On Windows, after an install or update, the launcher runs
-  PyApp's `self restore` in a console window first, which shows progress.
 - After an update, launching the new version asks the old one, if it
   still runs, to open the web app: the update takes effect after Quit.
-- Uninstalling leaves PyApp's folder (gigabytes): `eyetek-pyapp self
-  remove` removes it.
+- Uninstalling leaves PyApp's folder (gigabytes, with uv's downloads):
+  `eyetek-pyapp self remove` removes the install, not the downloads.
 - Nothing is signed yet: macOS and Windows warn before the first run
   (macOS: **System Settings → Privacy & Security → Open Anyway**;
   Windows: **More info → Run anyway**).
