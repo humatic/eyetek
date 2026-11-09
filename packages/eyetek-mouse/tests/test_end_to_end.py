@@ -60,44 +60,45 @@ def server(tmp_path):
 
 
 class Publisher(threading.Thread):
-    """Publishes what a running pipeline would, on a timeline."""
+    """
+    Publishes what a running pipeline would: positions and status all
+    along, and the script's gestures, each once its `ready()` is true, so
+    once the app has acted on the one before: not on a timeline, which a
+    slow runner's app falls behind. `finished` is set when it all was.
+    """
 
-    def __init__(self, sink_port, status):
+    def __init__(self, sink_port, status, script, finished):
         super().__init__(daemon=True)
         self.sink_port = sink_port
         self.status = dict(status)
         self.status["pipeline"] = dict(status["pipeline"], state="running")
+        self.script = list(script)  # [(ready, gesture or None, state)]
+        self.finished = finished
         self.done = threading.Event()
 
     def run(self):
-        start = time.monotonic()
-        sent = set()
         with ZmqManager() as zmq_mgr:
             sink = zmq_mgr.connect("PUB", f"tcp://127.0.0.1:{self.sink_port}")
-            last_status = 0
+            last_status = 0.0
             while not self.done.wait(1 / 30):
-                t = time.monotonic() - start
                 ms = int(time.time() * 1000)
                 send_event(sink, FilteredPosition(ms, *[(10.0, 8.0)] * 8))
-                if t - last_status > 0.5:
-                    last_status = t
+                if time.monotonic() - last_status > 0.5:
+                    last_status = time.monotonic()
                     send_event(
                         sink,
                         EngineEvent(dict(type="status", status=self.status)),
                     )
-                for when, gesture, state in (
-                    (2.0, Gesture.PUCKER, 1),
-                    (2.2, Gesture.PUCKER, 0),
-                    (2.8, Gesture.SMILE, 1),
-                    (2.9, Gesture.SMILE, 0),
-                ):
-                    key = (when, gesture)
-                    if t >= when and key not in sent:
-                        sent.add(key)
-                        stamp = ms - 150 if state else ms
-                        send_event(
-                            sink, DiscreteGesture(stamp, gesture.value, state)
-                        )
+                if self.script and self.script[0][0]():
+                    _, gesture, state = self.script.pop(0)
+                    if gesture is None:
+                        self.finished.set()
+                        continue
+                    # A gesture's start is detected a little after it began
+                    stamp = ms - 150 if state else ms
+                    send_event(
+                        sink, DiscreteGesture(stamp, gesture.value, state)
+                    )
 
 
 def test_the_app_moves_and_clicks(server, monkeypatch):
@@ -106,6 +107,7 @@ def test_the_app_moves_and_clicks(server, monkeypatch):
     options = Options(url=client.url, backend="dry-run", start_tracking=False)
     app = MouseApp(options)
     app.backend = backend = RecordingBackend()
+    calls = backend.calls
     # Qt prints what its slots (the clock's tick) raise, and goes on
     errors = []
     monkeypatch.setattr(sys, "excepthook", lambda *a: errors.append(a[1]))
@@ -113,12 +115,44 @@ def test_the_app_moves_and_clicks(server, monkeypatch):
         signal.getsignal(signal.SIGINT),
         signal.getsignal(signal.SIGTERM),
     )
-    publisher = Publisher(sink_port, client.status().model_dump(mode="json"))
+    press, release = ("press", "left"), ("release", "left")
+    double = ("click", "left", 2)
+
+    def acting():
+        # It moves the pointer, and its grace after finding the face is over
+        return any(c[0] == "move" for c in calls) and (
+            time.monotonic() > app.controller._grace_until
+        )
+
+    finished = threading.Event()
+    publisher = Publisher(
+        sink_port,
+        client.status().model_dump(mode="json"),
+        [
+            (acting, Gesture.PUCKER, 1),
+            (lambda: press in calls, Gesture.PUCKER, 0),
+            (lambda: release in calls, Gesture.SMILE, 1),
+            (lambda: True, Gesture.SMILE, 0),
+            (lambda: double in calls, None, None),
+        ],
+        finished,
+    )
+    # Quits once the script has played out, or after long enough to say
+    # it didn't (the asserts below say where it stopped)
+    deadline = time.monotonic() + 120
+    check = QTimer()
+    check.timeout.connect(
+        lambda: (
+            (finished.is_set() or time.monotonic() > deadline)
+            and app.qt.quit()
+        )
+    )
+    check.start(50)
     publisher.start()
-    QTimer.singleShot(4000, app.qt.quit)
     try:
         app.run()
     finally:
+        check.stop()
         publisher.done.set()
         publisher.join(5)
     assert not errors
@@ -130,16 +164,14 @@ def test_the_app_moves_and_clicks(server, monkeypatch):
 
     # The settings came with the events
     assert app.config.diameter_mm == 40
-    calls = backend.calls
     # 10 cm across at 96 pixels per inch (the screen's size isn't set)
     moves = [c for c in calls if c[0] == "move"]
     assert (
         moves and abs(moves[-1][2] - 378) <= 2 and abs(moves[-1][3] - 302) <= 2
     )
-    # In the timeline's order: the pucker's end let go (not quitting), and
+    # In the script's order: the pucker's end let go (not quitting), and
     # the smile double-clicked after
-    press, release = ("press", "left"), ("release", "left")
-    double = ("click", "left", 2)
+    assert finished.is_set(), calls
     assert press in calls and release in calls and double in calls
     assert calls.index(press) < calls.index(release) < calls.index(double)
     assert calls.count(press) == calls.count(release) == 1
