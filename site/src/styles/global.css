@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* Dark mode is the .dark class on <html>, set before paint (see Base.astro) */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Theme: editorial monochrome. Near-black on near-white, hairline rules,
+ * and one accent (the logo's blue, which the web app also uses) for the
+ * primary action, links on hover, and the gaze circle. Meant to age well:
+ * type and spacing do the work, not color.
+ */
+:root {
+  --background: oklch(0.99 0 0);
+  --foreground: oklch(0.17 0 0);
+  --muted: oklch(0.46 0 0);
+  --faint: oklch(0.62 0 0);
+  --rule: oklch(0.88 0 0);
+  --rule-strong: oklch(0.17 0 0);
+  --surface: oklch(0.965 0 0);
+  --accent: oklch(0.5 0.12 255);
+  --accent-foreground: oklch(0.99 0 0);
+  --selection: oklch(0.9 0.04 255);
+}
+
+.dark {
+  --background: oklch(0.15 0 0);
+  --foreground: oklch(0.93 0 0);
+  --muted: oklch(0.68 0 0);
+  --faint: oklch(0.52 0 0);
+  --rule: oklch(0.27 0 0);
+  --rule-strong: oklch(0.93 0 0);
+  --surface: oklch(0.19 0 0);
+  --accent: oklch(0.72 0.1 255);
+  --accent-foreground: oklch(0.15 0 0);
+  --selection: oklch(0.32 0.05 255);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-surface: var(--surface);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--selection);
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility tracking-heading {
+  letter-spacing: -0.025em;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The gaze circle: Eyetek Mouse's pointer, used once, in the hero */
+@utility gaze-ring {
+  border: 1.5px solid var(--accent);
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+}
+
+/* Documentation prose: the typography plugin, in monochrome */
+.docs-prose {
+  @apply prose prose-neutral dark:prose-invert max-w-none;
+  --tw-prose-body: var(--foreground);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-links: var(--foreground);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted);
+  --tw-prose-bullets: var(--faint);
+  --tw-prose-hr: var(--rule);
+  --tw-prose-quotes: var(--foreground);
+  --tw-prose-quote-borders: var(--rule-strong);
+  --tw-prose-captions: var(--muted);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-th-borders: var(--rule-strong);
+  --tw-prose-td-borders: var(--rule);
+  --tw-prose-invert-body: var(--foreground);
+  --tw-prose-invert-headings: var(--foreground);
+  --tw-prose-invert-links: var(--foreground);
+  --tw-prose-invert-bold: var(--foreground);
+  --tw-prose-invert-counters: var(--muted);
+  --tw-prose-invert-bullets: var(--faint);
+  --tw-prose-invert-hr: var(--rule);
+  --tw-prose-invert-quotes: var(--foreground);
+  --tw-prose-invert-quote-borders: var(--rule-strong);
+  --tw-prose-invert-captions: var(--muted);
+  --tw-prose-invert-code: var(--foreground);
+  --tw-prose-invert-th-borders: var(--rule-strong);
+  --tw-prose-invert-td-borders: var(--rule);
+}
+.docs-prose :where(h1, h2, h3, h4) {
+  @apply tracking-heading font-semibold scroll-mt-24;
+}
+.docs-prose :where(h1) {
+  @apply text-4xl mb-8;
+}
+.docs-prose :where(h2) {
+  @apply text-2xl mt-14 pt-6 border-t border-rule;
+}
+.docs-prose :where(h3) {
+  @apply text-xl mt-10;
+}
+.docs-prose :where(a) {
+  @apply underline decoration-rule-strong/40 underline-offset-[3px] transition-colors hover:text-accent hover:decoration-accent;
+}
+.docs-prose :where(code):not(pre code) {
+  @apply bg-surface rounded px-1.5 py-0.5 font-normal text-[0.9em];
+}
+.docs-prose :where(code):not(pre code)::before,
+.docs-prose :where(code):not(pre code)::after {
+  content: none;
+}
+.docs-prose :where(pre) {
+  @apply border border-rule rounded-lg text-[0.875rem] leading-relaxed;
+}
+.docs-prose :where(table) {
+  @apply text-[0.95em];
+}
+.docs-prose :where(img) {
+  @apply border border-rule rounded-lg;
+}
+.docs-prose :where(blockquote) {
+  @apply font-normal not-italic text-muted;
+}
+.docs-prose :where(blockquote p:first-of-type)::before,
+.docs-prose :where(blockquote p:last-of-type)::after {
+  content: none;
+}
+/* Diagrams draw at their natural size and scroll sideways when wider than
+   the column, rather than shrinking until unreadable */
+.docs-prose :where(pre.mermaid) {
+  @apply bg-transparent border-0 overflow-x-auto;
+}
+.docs-prose :where(pre.mermaid svg) {
+  max-width: none;
+  height: auto;
+}
+
+/* Shiki renders both themes; the .dark class picks one */
+.astro-code,
+.astro-code span {
+  color: var(--shiki-light);
+  background-color: var(--shiki-light-bg);
+}
+.docs-prose .astro-code {
+  background-color: var(--surface) !important;
+}
+.dark .astro-code,
+.dark .astro-code span {
+  color: var(--shiki-dark);
+  background-color: var(--shiki-dark-bg);
+}
+.dark .docs-prose .astro-code {
+  background-color: var(--surface) !important;
+}

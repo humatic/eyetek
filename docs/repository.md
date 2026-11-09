@@ -37,6 +37,7 @@ eyetek/
 │       ├── src/eyetek_app/
 │       └── tests/
 ├── webui/                   # the web app's source (React, TypeScript)
+├── site/                    # the landing page and docs site (eyetek.io)
 ├── api/openapi.json         # the HTTP API's schema: the clients' contract
 ├── docs/                    # documentation
 ├── .github/workflows/       # CI

@@ -23,12 +23,16 @@ for a public repository until it goes public.
       git tag -a v0.7.0 -m "eyetek 0.7.0: <summary>"
       git push origin v0.7.0
 
+  Then, from the tagged commit, rebuild and deploy the site
+  ([`site/README.md`](site/README.md)), so that eyetek.io's docs are the
+  release's: `just site-build && just site-deploy`.
+
 
 ## Workflows
 
 | Workflow | Runs on | Jobs |
 |---|---|---|
-| `ci.yml` (CI) | pushes to `main` and `dev`; pull requests into any branch; by hand | lint, web UI (lint, typecheck, test, build), tests and generated-code check (Linux, Python 3.12), distributions build. Linux only: about 15 minutes per run. |
+| `ci.yml` (CI) | pushes to `main` and `dev`; pull requests into any branch; by hand | lint, web UI (lint, typecheck, test, build), site (build), tests and generated-code check (Linux, Python 3.12), distributions build. Linux only: about 15 minutes per run. |
 | `platforms.yml` (Platforms) | by hand only (Actions > Platforms > Run workflow) | tests on Linux with Python 3.12, 3.13 and 3.14, and on macOS and Windows with 3.12 |
 
 Every job has a timeout, workflows only get read access to the repository,
@@ -112,7 +116,7 @@ repository, need a public one, or would only fail until then.
 | Private vulnerability reporting, `SECURITY.md` | Only for public repositories | Settings > Advanced Security; `SECURITY.md` says how to report |
 | Dependabot version updates | Each update pull request runs CI | A `.github/dependabot.yml` for `github-actions`, `npm` (`/webui`) and `uv`: monthly, grouped |
 | Code scanning (CodeQL) | Free on public repositories | Settings > Advanced Security > Code scanning: default setup |
-| Docs website and landing page | Waits for the domain; GitHub Pages from a private repository needs a paid plan | `docs/` is ready for a static site generator (e.g. MkDocs Material): plain Markdown, relative links inside `docs/`, absolute GitHub URLs to files outside it, images in `docs/images/`, Mermaid diagrams. Add a `docs.yml` workflow that builds it on pull requests and deploys it from `main`, and a landing page from the README's introduction and features; then link the package READMEs to it |
+| Docs website and landing page | Waits for the domain and the AWS setup | `site/` builds both (Astro): the landing page, and the docs copied from the checkout at build time, under `/docs`. Set up S3, CloudFront and DNS for `dev.eyetek.io` as [`site/infra/README.md`](site/infra/README.md) says, deploy with `just site-build && just site-deploy`, replace the video and image placeholders in `site/src/pages/index.astro`, then link the package READMEs to it |
 | Community files | Only useful with outside contributors | `CONTRIBUTING.md` exists. Still to add: issue and pull request templates, and a code of conduct (it needs a contact for reports) |
 | Repository profile | Only seen once public | Description, website, topics, social preview image |
 

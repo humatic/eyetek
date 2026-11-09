@@ -20,8 +20,11 @@ node_modules/
 # The web UI's build output, which the eyetek package serves
 packages/eyetek/src/eyetek/webui/
 
-# Docs
-site/
+# The landing site (site/): generated docs copy and Astro's cache
+site/src/content/docs/
+site/src/generated/
+site/public/docs/
+site/.astro/
 
 # Misc
 *.sqlite3

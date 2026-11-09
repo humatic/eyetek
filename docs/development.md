@@ -54,6 +54,8 @@ sets up a CPU-only environment instead; see `.github/workflows/ci.yml`.
 | `just webui-dev` | Run the web app's development server |
 | `just webui-check` | Lint, typecheck and test the web app |
 | `just webui-build` | Build the web app into the `eyetek` package |
+| `just site-dev` | Run the landing and docs site's development server (`site/`) |
+| `just site-build` | Build the site into `site/dist` |
 | `just build` | Build the distributions into `dist/`, with the web app |
 | `just doctor`, `just demo` | `eyetek doctor`, `eyetek demo` |
 | `just clean` | Remove build and test artifacts |

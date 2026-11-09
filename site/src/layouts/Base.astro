@@ -1,0 +1,68 @@
+---
+import "@fontsource-variable/inter"
+import "@/styles/global.css"
+
+import Footer from "@/components/Footer.astro"
+import Header from "@/components/Header.astro"
+
+interface Props {
+  title: string
+  description: string
+  /** Page width: the landing page is wide, the docs wider still */
+  wide?: boolean
+}
+
+const { title, description, wide = false } = Astro.props
+const canonical = new URL(Astro.url.pathname, Astro.site)
+---
+
+<!doctype html>
+<html lang="en" class="h-full">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Eyetek" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfcfc" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111111" />
+    <script is:inline>
+      // Applies the theme before the first paint: the saved choice, else
+      // the system's. The toggle in the header saves a choice.
+      ;(() => {
+        let saved = null
+        try {
+          saved = localStorage.getItem("theme")
+        } catch {}
+        const system = matchMedia("(prefers-color-scheme: dark)")
+        const apply = (dark) => document.documentElement.classList.toggle("dark", dark)
+        apply(saved ? saved === "dark" : system.matches)
+        system.addEventListener("change", (e) => {
+          let current = null
+          try {
+            current = localStorage.getItem("theme")
+          } catch {}
+          if (!current) apply(e.matches)
+        })
+      })()
+    </script>
+  </head>
+  <body class="flex min-h-full flex-col">
+    <Header />
+    <main class:list={["mx-auto w-full flex-1 px-5 sm:px-8", wide ? "max-w-7xl" : "max-w-6xl"]}>
+      <slot />
+    </main>
+    <Footer />
+  </body>
+</html>

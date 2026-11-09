@@ -1,0 +1,193 @@
+---
+import type { CollectionEntry } from "astro:content"
+import type { MarkdownHeading } from "astro"
+import { getCollection } from "astro:content"
+
+import version from "@/generated/version.json"
+import Base from "@/layouts/Base.astro"
+import { DOCS_NAV, SHORT_TITLES, docsPath } from "@/lib/docs-nav"
+import { GITHUB } from "@/lib/site"
+import { versionLabel } from "@/lib/version"
+
+interface Props {
+  doc: CollectionEntry<"docs">
+  headings: MarkdownHeading[]
+}
+
+const { doc, headings } = Astro.props
+const all = await getCollection("docs")
+const byId = new Map(all.map((d) => [d.id, d]))
+const listed = new Set(DOCS_NAV.flatMap((g) => g.slugs))
+
+const groups = DOCS_NAV.map((group) => ({
+  label: group.label,
+  pages: group.slugs.flatMap((slug) => {
+    const page = byId.get(slug)
+    return page ? [{ slug, title: SHORT_TITLES[slug] ?? page.data.title }] : []
+  }),
+}))
+const unlisted = all.filter((d) => !listed.has(d.id)).map((d) => ({ slug: d.id, title: d.data.title }))
+if (unlisted.length) groups.push({ label: "More", pages: unlisted })
+
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3)
+const source = `${GITHUB}/blob/main/${doc.data.source}`
+const label = versionLabel(version)
+const title = doc.id === "index" ? "Eyetek documentation" : `${doc.data.title} · Eyetek documentation`
+const description = `Eyetek documentation: ${doc.data.title}. For Eyetek ${label}.`
+---
+
+<Base title={title} description={description} wide>
+  <div class="grid gap-10 py-10 lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_13rem] xl:gap-14">
+    <!-- Sidebar -->
+    <nav aria-label="Documentation" class="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto">
+      <details class="group lg:hidden">
+        <summary class="flex cursor-pointer list-none items-center justify-between rounded-md border border-rule px-4 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <span>{SHORT_TITLES[doc.id] ?? doc.data.title}</span>
+          <svg class="size-4 text-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"></path>
+          </svg>
+        </summary>
+        <div class="mt-3 rounded-md border border-rule p-4">
+          <Fragment set:html="" />
+          {
+            groups.map((group) => (
+              <div class="mb-5 last:mb-0">
+                <p class="text-xs font-medium uppercase tracking-wider text-faint">{group.label}</p>
+                <ul class="mt-2 space-y-1.5 text-sm">
+                  {group.pages.map((page) => (
+                    <li>
+                      <a
+                        href={docsPath(page.slug)}
+                        aria-current={page.slug === doc.id ? "page" : undefined}
+                        class:list={["block py-0.5", page.slug === doc.id ? "font-medium" : "text-muted hover:text-foreground"]}
+                      >
+                        {page.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+        </div>
+      </details>
+      <div class="hidden lg:block">
+        {
+          groups.map((group) => (
+            <div class="mb-7">
+              <p class="text-xs font-medium uppercase tracking-wider text-faint">{group.label}</p>
+              <ul class="mt-2.5 space-y-0.5 text-sm">
+                {group.pages.map((page) => (
+                  <li>
+                    <a
+                      href={docsPath(page.slug)}
+                      aria-current={page.slug === doc.id ? "page" : undefined}
+                      class:list={[
+                        "-ml-3 block rounded-md border-l-2 py-1 pl-3 transition-colors",
+                        page.slug === doc.id
+                          ? "border-foreground font-medium"
+                          : "border-transparent text-muted hover:border-rule hover:text-foreground",
+                      ]}
+                    >
+                      {page.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </div>
+    </nav>
+
+    <!-- Article -->
+    <article class="min-w-0">
+      <div class="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-faint">
+        <p class="tabular">For Eyetek {label}</p>
+        <a href={source} class="hover:text-foreground" rel="noopener">View this page's source on GitHub</a>
+      </div>
+      <div class="docs-prose">
+        <slot />
+      </div>
+      <div class="mt-16 flex flex-wrap justify-between gap-4 border-t border-rule pt-6 text-sm text-muted">
+        <a href={`${GITHUB}/issues`} class="hover:text-foreground" rel="noopener">Found a problem on this page? Open an issue.</a>
+        <a href="#top" class="hover:text-foreground">Back to top</a>
+      </div>
+    </article>
+
+    <!-- On this page -->
+    {
+      toc.length > 0 && (
+        <nav aria-label="On this page" class="hidden xl:block xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:self-start xl:overflow-y-auto">
+          <p class="text-xs font-medium uppercase tracking-wider text-faint">On this page</p>
+          <ul class="mt-2.5 space-y-1 text-sm">
+            {toc.map((h) => (
+              <li>
+                <a
+                  href={`#${h.slug}`}
+                  data-toc={h.slug}
+                  class:list={["block py-0.5 text-muted transition-colors hover:text-foreground", h.depth === 3 && "pl-3 text-[0.8rem]"]}
+                >
+                  {h.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+  </div>
+</Base>
+
+<script>
+  // Highlights the "On this page" entry for the section in view
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[data-toc]"))
+  if (links.length) {
+    const byId = new Map(links.map((a) => [a.dataset.toc!, a]))
+    const headings = Array.from(byId.keys())
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null)
+    let active: HTMLAnchorElement | null = null
+    const set = (id: string) => {
+      const link = byId.get(id)
+      if (!link || link === active) return
+      active?.classList.remove("text-foreground", "font-medium")
+      active?.classList.add("text-muted")
+      link.classList.add("text-foreground", "font-medium")
+      link.classList.remove("text-muted")
+      active = link
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) set(entry.target.id)
+        }
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    )
+    headings.forEach((h) => observer.observe(h))
+  }
+
+  // Renders mermaid diagrams, on the pages that have one
+  const diagrams = document.querySelectorAll<HTMLElement>("pre.mermaid")
+  if (diagrams.length) {
+    const sources = Array.from(diagrams, (el) => el.textContent ?? "")
+    const draw = async () => {
+      const { default: mermaid } = await import("mermaid")
+      const dark = document.documentElement.classList.contains("dark")
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? "dark" : "neutral",
+        fontFamily: "Inter Variable, sans-serif",
+        flowchart: { useMaxWidth: false },
+      })
+      diagrams.forEach((el, i) => {
+        el.removeAttribute("data-processed")
+        el.textContent = sources[i] ?? ""
+      })
+      await mermaid.run({ nodes: diagrams })
+    }
+    draw()
+    document.addEventListener("themechange", () => draw())
+  }
+</script>

@@ -1,0 +1,298 @@
+---
+import { Code } from "astro:components"
+
+import Placeholder from "@/components/Placeholder.astro"
+import Base from "@/layouts/Base.astro"
+import { GITHUB, RELEASES, SITE_DESCRIPTION, STORY } from "@/lib/site"
+
+const title = "Eyetek: hands-free input from an ordinary webcam"
+
+const facts = [
+  { head: "Any webcam", body: "A laptop's built-in camera or any USB webcam. No infrared, no special hardware." },
+  { head: "Runs on your computer", body: "Video is processed as it arrives and never uploaded. No account, no internet connection." },
+  { head: "Open source", body: "Apache License 2.0. Free to use, change and share, including in commercial products." },
+]
+
+const features = [
+  {
+    title: "Head and eye tracking that holds still",
+    body: "Webcam eye tracking alone is thrown off by light and posture. Eyetek fuses where your eyes point with where your head points, for a position steady enough to hit real buttons. A short calibration at the corners of the screen fits it to your camera and your seat.",
+  },
+  {
+    title: "Gestures, trained on you",
+    body: "Eighteen gestures: blinks and winks, raised and lowered brows, smiles, puckers and smirks, head turns, nods and tilts, and shrugs. Each takes about half a minute to record, and one training covers them all. Apps get a clean start and stop for each one.",
+  },
+  {
+    title: "Eyetek Mouse",
+    body: "A hands-free mouse, included. The pointer follows your gaze. Gestures click, double-click, right-click, drag and scroll. Clicks snap to the likeliest control nearby, a zoom resolves close calls, and dwell clicking takes over when gestures tire.",
+  },
+  {
+    title: "Set up in the browser",
+    body: "Calibrate, teach gestures, watch what the cameras see and configure the mouse from a web app with large controls, in light or dark. A helper can do all of it from a phone or tablet on the same network, while you stay at your screen.",
+  },
+  {
+    title: "Private by design",
+    body: "Your gaze and gesture models are trained from your own recordings, on your own machine, and stay there. Eyetek answers only to your computer unless you choose otherwise, and sends nothing to Humatic Labs or anyone else.",
+  },
+  {
+    title: "Runs where you are",
+    body: "Linux, macOS and Windows, with an NVIDIA GPU or without one. On a Raspberry Pi 5 it becomes a small tracking box that any device on the network can use. One desktop app runs the server and the mouse from the system tray.",
+  },
+]
+
+const audiences = [
+  {
+    head: "People who can't easily use a mouse or keyboard",
+    body: "Browse, click and run the software you already have, with your head, eyes and face. Eyetek Mouse works with anything that takes pointer input, including communication boards.",
+  },
+  {
+    head: "Developers of accessible apps and games",
+    body: "Gaze positions and gestures arrive as events, in any language, in a few lines of code. Build the interface; Eyetek handles the camera.",
+  },
+  {
+    head: "Researchers in gaze, gesture and interaction",
+    body: "Time-aligned recordings of video, face and body landmarks, positions and your own data streams, with open tools to train and evaluate models.",
+  },
+  {
+    head: "Makers and installations",
+    body: "Hands-free kiosks and exhibits on a Raspberry Pi. Open source, scriptable, and free of per-seat licenses.",
+  },
+]
+
+const more = [
+  ["Several cameras", "Combined into one position, each weighted by how well it was calibrated."],
+  ["Profiles", "Several people on one computer, each with their own calibration, gestures and mouse settings."],
+  ["Body mode", "Lean to steer the pointer like a joystick, with no calibration at all."],
+  ["Live monitor", "Every camera's video with the face and body landmarks Eyetek finds drawn over it."],
+  ["Recording", "Video, landmarks, positions and external data, time-aligned, for research."],
+  ["Remote setup", "A caregiver configures it from another device on the network, with a token."],
+  ["Start at login", "Eyetek and the mouse come up with the desktop."],
+  ["Doctor", "One command checks the camera, the GPU, permissions and the mouse's setup."],
+]
+
+const snippet = `from eyetek_client import Eyetek
+
+with Eyetek() as eyetek:
+    eyetek.start()  # start tracking with your saved settings
+    for event in eyetek.events(["position", "gesture"]):
+        if event.type == "position":
+            x_cm, y_cm = event.mixed_pos  # from the screen's top-left corner
+        elif event.type == "gesture":
+            print(event.gesture, event.state)  # e.g. SMILE ACTIVE`
+
+const transports = [
+  ["WebSocket", "JSON events in any language; what the web app itself uses."],
+  ["ZeroMQ", "The same events for native apps that already speak it."],
+  ["Python client", "Typed events, sync and async, with no PyTorch or OpenCV dependency."],
+  ["HTTP API", "Start and stop tracking, settings, profiles and models, with an OpenAPI schema."],
+]
+---
+
+<Base title={title} description={SITE_DESCRIPTION}>
+  <!-- Hero -->
+  <section class="pt-20 pb-16 sm:pt-28 sm:pb-20">
+    <p class="text-sm font-medium text-muted">
+      Open source &middot; Linux, macOS, Windows and Raspberry&nbsp;Pi
+    </p>
+    <h1 class="mt-5 max-w-4xl text-5xl font-semibold leading-[1.02] tracking-heading text-balance sm:text-6xl lg:text-7xl">
+      Point with your head and eyes. <span class="text-muted">Act with a smile.</span>
+    </h1>
+    <p class="mt-8 max-w-2xl text-lg leading-relaxed text-muted sm:text-xl">
+      Eyetek turns an ordinary webcam into a hands-free input device. It follows where you look and recognizes the
+      gestures you teach it, then hands both to your apps, or moves your mouse. Everything runs on your own computer.
+    </p>
+    <div class="mt-10 flex flex-wrap items-center gap-3">
+      <a
+        href={RELEASES}
+        class="inline-flex h-11 items-center rounded-md bg-foreground px-5 text-sm font-medium text-background transition-colors hover:bg-accent hover:text-accent-foreground"
+        rel="noopener"
+      >
+        Download Eyetek
+      </a>
+      <a
+        href="/docs/installation/"
+        class="inline-flex h-11 items-center rounded-md border border-rule-strong/30 px-5 text-sm font-medium transition-colors hover:border-foreground"
+      >
+        Read the docs
+      </a>
+      <a href={GITHUB} class="px-2 text-sm text-muted underline-offset-[3px] hover:text-foreground hover:underline" rel="noopener">
+        View on GitHub
+      </a>
+    </div>
+  </section>
+
+  <!-- Video -->
+  <section aria-label="Introduction video" class="pb-24">
+    <!-- Replace with: <video controls poster="/video/poster.jpg" preload="none"><source src="/video/eyetek-intro.mp4" type="video/mp4" /></video> -->
+    <Placeholder
+      kind="video"
+      brief="A two-minute introduction: pointing, teaching a gesture, Eyetek Mouse clicking, and the events arriving in an app."
+      class="shadow-sm"
+    />
+  </section>
+
+  <!-- In brief -->
+  <section class="grid gap-8 border-t border-rule-strong py-12 sm:grid-cols-3 sm:gap-12">
+    {
+      facts.map((fact) => (
+        <div>
+          <h2 class="font-medium">{fact.head}</h2>
+          <p class="mt-2 text-sm leading-relaxed text-muted">{fact.body}</p>
+        </div>
+      ))
+    }
+  </section>
+
+  <!-- Features -->
+  <section id="features" class="scroll-mt-20 border-t border-rule-strong py-20">
+    <div class="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
+      <div class="lg:sticky lg:top-28 lg:self-start">
+        <p class="text-sm font-medium text-muted">Features</p>
+        <h2 class="mt-3 text-3xl font-semibold tracking-heading text-balance sm:text-4xl">
+          A hands-free input engine, and a mouse built on it.
+        </h2>
+        <p class="mt-5 max-w-md leading-relaxed text-muted">
+          Eyetek reports where on the screen you point and which gestures you make, many times a second. Eyetek Mouse
+          turns that into clicks. Your apps can turn it into anything.
+        </p>
+        <Placeholder
+          kind="image"
+          brief="A person at a laptop, the gaze circle on a button on screen, mid-smile as it clicks."
+          aspect="4 / 3"
+          class="mt-10"
+        />
+      </div>
+      <ol class="divide-y divide-rule">
+        {
+          features.map((feature, i) => (
+            <li class="grid gap-3 py-7 first:pt-0 sm:grid-cols-[3rem_1fr]">
+              <span class="tabular text-sm text-faint">{String(i + 1).padStart(2, "0")}</span>
+              <div>
+                <h3 class="text-lg font-medium tracking-heading">{feature.title}</h3>
+                <p class="mt-2 leading-relaxed text-muted">{feature.body}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <!-- Developers -->
+  <section id="developers" class="scroll-mt-20 border-t border-rule-strong py-20">
+    <div class="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
+      <div>
+        <p class="text-sm font-medium text-muted">Developers</p>
+        <h2 class="mt-3 text-3xl font-semibold tracking-heading text-balance sm:text-4xl">Built to be built on.</h2>
+        <p class="mt-5 max-w-md leading-relaxed text-muted">
+          Eyetek runs as a local server. Positions arrive in centimeters from the screen's corner, gestures as start and
+          stop events, over whichever connection suits your stack. Connecting an app takes a few lines.
+        </p>
+        <dl class="mt-8 divide-y divide-rule border-y border-rule text-sm">
+          {
+            transports.map(([name, body]) => (
+              <div class="grid gap-1 py-3 sm:grid-cols-[8rem_1fr]">
+                <dt class="font-medium">{name}</dt>
+                <dd class="text-muted">{body}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <a
+          href="/docs/integration/"
+          class="mt-8 inline-flex items-center gap-1.5 text-sm font-medium underline-offset-[3px] hover:text-accent hover:underline"
+        >
+          Read the integration guide
+          <span aria-hidden="true">&rarr;</span>
+        </a>
+      </div>
+      <div class="space-y-6">
+        <div class="overflow-hidden rounded-xl border border-rule bg-surface text-[0.85rem] leading-relaxed [&_pre]:overflow-x-auto [&_pre]:p-5 [&_pre]:!bg-transparent">
+          <div class="flex items-center justify-between border-b border-rule px-5 py-2.5 text-xs text-faint">
+            <span>app.py</span>
+            <span>pip install eyetek-client</span>
+          </div>
+          <Code code={snippet} lang="python" themes={{ light: "github-light", dark: "github-dark" }} defaultColor={false} />
+        </div>
+        <Placeholder
+          kind="image"
+          brief="How it works: webcam, to face and body landmarks, to Eyetek's gaze and gesture models, to events, to your app."
+          aspect="16 / 7"
+        />
+      </div>
+    </div>
+  </section>
+
+  <!-- Who it's for -->
+  <section class="border-t border-rule-strong py-20">
+    <p class="text-sm font-medium text-muted">Who it's for</p>
+    <h2 class="mt-3 max-w-2xl text-3xl font-semibold tracking-heading text-balance sm:text-4xl">
+      For the people who need it, and the people who build for them.
+    </h2>
+    <div class="mt-12 grid gap-x-12 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+      {
+        audiences.map((a) => (
+          <div class="border-t border-rule pt-5">
+            <h3 class="font-medium tracking-heading text-balance">{a.head}</h3>
+            <p class="mt-2.5 text-sm leading-relaxed text-muted">{a.body}</p>
+          </div>
+        ))
+      }
+    </div>
+    <p class="mt-12 max-w-2xl text-sm leading-relaxed text-faint">
+      Eyetek provides input. It isn't a communication system or a medical device by itself, and it doesn't type: apps
+      built on it do that. The included demo keyboard shows how.
+    </p>
+  </section>
+
+  <!-- And also -->
+  <section class="border-t border-rule-strong py-20">
+    <div class="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
+      <div>
+        <p class="text-sm font-medium text-muted">And also</p>
+        <h2 class="mt-3 text-3xl font-semibold tracking-heading sm:text-4xl">The rest of the kit.</h2>
+      </div>
+      <dl class="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+        {
+          more.map(([name, body]) => (
+            <div>
+              <dt class="text-sm font-medium">{name}</dt>
+              <dd class="mt-1 text-sm leading-relaxed text-muted">{body}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </div>
+  </section>
+
+  <!-- Get started -->
+  <section class="border-t border-rule-strong py-20">
+    <div class="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
+      <div>
+        <h2 class="text-3xl font-semibold tracking-heading text-balance sm:text-4xl">Try it with the webcam you have.</h2>
+        <p class="mt-4 max-w-lg leading-relaxed text-muted">
+          Install, calibrate at four corners, teach it a smile. A few minutes from download to your first hands-free
+          click.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <a
+          href={RELEASES}
+          class="inline-flex h-11 items-center rounded-md bg-foreground px-5 text-sm font-medium text-background transition-colors hover:bg-accent hover:text-accent-foreground"
+          rel="noopener"
+        >
+          Download Eyetek
+        </a>
+        <a
+          href="/docs/user-guide/"
+          class="inline-flex h-11 items-center rounded-md border border-rule-strong/30 px-5 text-sm font-medium transition-colors hover:border-foreground"
+        >
+          User guide
+        </a>
+      </div>
+    </div>
+    <p class="mt-10 text-sm text-faint">
+      Eyetek began as the engine behind Humatic Labs' work on <a href={STORY} class="underline underline-offset-[3px] hover:text-foreground" rel="noopener">webcam-powered assistive communication</a>. That story is where the gestures came from.
+    </p>
+  </section>
+</Base>

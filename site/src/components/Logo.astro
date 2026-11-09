@@ -1,0 +1,18 @@
+---
+// Eyetek's mark (docs/images/logo.svg), as inline SVG so it takes a class
+interface Props {
+  class?: string
+}
+const { class: className } = Astro.props
+---
+
+<svg viewBox="0 0 32 32" class={className} aria-hidden="true">
+  <rect width="32" height="32" rx="8" fill="#2e64a6"></rect>
+  <path
+    d="M5 16c3-5.3 6.7-8 11-8s8 2.7 11 8c-3 5.3-6.7 8-11 8s-8-2.7-11-8z"
+    fill="none"
+    stroke="#f9fafb"
+    stroke-width="2.2"
+    stroke-linejoin="round"></path>
+  <circle cx="16" cy="16" r="3.6" fill="#f9fafb"></circle>
+</svg>
