@@ -34,6 +34,8 @@ PYTHON_VERSION = "3.12"
 PACK_ID = "eyetek"  # eyetek_app.autostart.PACK_ID
 BUNDLE_ID = "com.humaticlabs.eyetek"  # eyetek_app.autostart.APP_ID
 TITLE = "Eyetek"
+# What the app is made of (merge_wheels.PACKAGES): not the demo
+PACKAGES = ("eyetek", "eyetek-client", "eyetek-mouse", "eyetek-app")
 ICONS = os.path.join(ROOT, "webui", "public")
 
 WINDOWS = sys.platform == "win32"
@@ -55,7 +57,17 @@ def build_wheels():
         )
     ):
         sys.exit("Build the web app first: just webui-build")
-    run("uv", "build", "--all-packages", "--wheel", "-o", wheels, cwd=ROOT)
+    for package in PACKAGES:
+        run(
+            "uv",
+            "build",
+            "--package",
+            package,
+            "--wheel",
+            "-o",
+            wheels,
+            cwd=ROOT,
+        )
     return wheels
 
 
