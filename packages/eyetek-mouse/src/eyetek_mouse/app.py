@@ -6,7 +6,11 @@ backend, and redraws the overlay and the menu.
 
 import dataclasses
 import logging
+import os
+import queue
 import signal
+import sys
+import threading
 import time
 import webbrowser
 
@@ -44,7 +48,7 @@ from .ui.menu import MenuWindow
 from .ui.notify import Notifier
 from .ui.toolbar import ToolbarWindow
 from .ui.overlay import Overlay, overlay_supported
-from .ui.tray import Tray
+from .ui.tray import Tray, hide_from_dock
 from .ui.zoom import ZoomWindow
 
 
@@ -59,6 +63,9 @@ ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
 NATIVE_ORIGINS = ("xcb", "windows")  # Qt platforms (see core.screen)
 # Qt platforms whose screen can't be grabbed, nor its controls found
 NO_DESKTOP = ("offscreen", "minimal", "wayland", "wayland-egl")
+# The exit code when the pointer can't be moved here (e.g. no permission):
+# for Eyetek's app, which then doesn't start the mouse again and again
+EXIT_NO_POINTER = 3
 
 
 def grabbable_desktop(qt_platform):
@@ -79,6 +86,28 @@ class Options:
     start_tracking: bool = True
     overlay: bool = True
     find_controls: bool = True  # targeting through the accessibility tree
+    # Run by Eyetek's app, whose tray icon stands in for the mouse's: it
+    # sends commands on stdin (see read_commands)
+    controlled: bool = False
+
+
+def read_commands(fd, put):
+    """
+    Eyetek's app's commands, one per line ("pause" toggles, "menu" opens
+    the menu), until the pipe closes: then quit, since the app quit, or
+    died, and nothing else would stop the mouse. Read from the descriptor,
+    not sys.stdin: a thread still waiting in sys.stdin when the mouse quits
+    by itself holds its lock, and Python aborts at exit.
+    """
+    pending = b""
+    try:
+        while chunk := os.read(fd, 4096):
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                put(line.decode(errors="replace").strip())
+    except OSError:
+        pass
+    put("quit")
 
 
 def qt_monitors():
@@ -107,6 +136,8 @@ class MouseApp:
         self.qt = QApplication.instance() or QApplication([])
         self.qt.setApplicationName("Eyetek Mouse")
         self.qt.setQuitOnLastWindowClosed(False)
+        if options.controlled:
+            hide_from_dock()
 
         self.url, self.token = address(options.url, options.token)
         self.monitors = qt_monitors()
@@ -166,7 +197,9 @@ class MouseApp:
             on_menu=self.controller.open_menu,
             on_settings=lambda: self.open_page("/mouse"),
             on_quit=self.qt.quit,
+            shown=not options.controlled,
         )
+        self.commands = queue.Queue()  # from Eyetek's app (read_commands)
 
         # Monitors plugged in or out, moved, resized or rescaled
         self.qt.screenAdded.connect(self._screen_added)
@@ -227,6 +260,13 @@ class MouseApp:
         for signum in (signal.SIGINT, signal.SIGTERM):
             previous[signum] = signal.signal(signum, self._quit_on_signal)
         self.source.start()
+        if self.options.controlled:
+            threading.Thread(
+                target=read_commands,
+                args=(sys.stdin.fileno(), self.commands.put),
+                name="eyetek-commands",
+                daemon=True,
+            ).start()
         self.timer.start(TICK_MS)
         try:
             return self.qt.exec()
@@ -265,6 +305,7 @@ class MouseApp:
 
     def _tick(self):
         now = time.monotonic()
+        self._drain_commands(now)
         self._drain_events(now)
         try:
             if self.backend.external_motion():
@@ -275,6 +316,21 @@ class MouseApp:
         self._redraw(now)
 
     # --- Events -------------------------------------------------------------
+
+    def _drain_commands(self, now):
+        while True:
+            try:
+                command = self.commands.get_nowait()
+            except queue.Empty:
+                return
+            if command == "pause":
+                self.controller.toggle_pause(now)
+            elif command == "menu":
+                self.controller.open_menu()
+            elif command == "quit":
+                self.qt.quit()
+            elif command:
+                logger.warning("Unknown command: %s", command)
 
     def _drain_events(self, now):
         while True:
@@ -630,5 +686,5 @@ def run(options):
     except BackendError as e:
         logger.error("Can't move the pointer here: %s", e)
         logger.error("Run `eyetek-mouse doctor` for details")
-        return 1
+        return EXIT_NO_POINTER
     return app.run()

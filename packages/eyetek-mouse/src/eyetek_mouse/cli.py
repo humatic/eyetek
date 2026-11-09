@@ -58,6 +58,11 @@ def get_parser():
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="log more detail"
     )
+    # Run by Eyetek's app (eyetek-app), whose tray icon stands in for the
+    # mouse's: commands come on stdin, and its end quits
+    parser.add_argument(
+        "--controlled", action="store_true", help=argparse.SUPPRESS
+    )
     return parser
 
 
@@ -83,5 +88,6 @@ def main(argv=None):
             backend="dry-run" if args.dry_run else args.backend,
             start_tracking=not args.no_start,
             overlay=not args.no_overlay,
+            controlled=args.controlled,
         )
     )

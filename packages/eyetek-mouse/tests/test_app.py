@@ -5,6 +5,7 @@ says when Eyetek or tracking is wrong.
 """
 
 import logging
+import os
 import queue
 import signal
 import sys
@@ -17,8 +18,8 @@ from PySide6.QtGui import QGuiApplication
 
 from eyetek_client import models
 
-from eyetek_mouse.app import MouseApp, Options
-from eyetek_mouse.core.controller import GRACE_S, Move
+from eyetek_mouse.app import MouseApp, Options, read_commands
+from eyetek_mouse.core.controller import GRACE_S, Mode, Move
 from eyetek_mouse.platform import BackendError
 from eyetek_mouse.platform.fake import RecordingBackend
 
@@ -479,3 +480,44 @@ def test_a_notification_refused_doesnt_stop_the_next():
     for summary in ("a", "b", "c"):
         notifier.notify(summary)
     assert notifier._conn.sent == [0, 7, 0] and notifier._last_id == 9
+
+
+def test_commands_end_with_quit_when_the_pipe_closes():
+    got = []
+    read, write = os.pipe()
+    try:
+        os.write(write, b"pause\n\nme")
+        os.write(write, b"nu\n")
+        os.close(write)
+        read_commands(read, got.append)
+    finally:
+        os.close(read)
+    assert got == ["pause", "", "menu", "quit"]
+
+
+def test_a_command_can_come_in_pieces(monkeypatch):
+    chunks = [b"pa", b"use\nme", b"nu\n", b""]
+    monkeypatch.setattr(os, "read", lambda fd, n: chunks.pop(0))
+    got = []
+    read_commands(0, got.append)
+    assert got == ["pause", "menu", "quit"]
+
+
+def test_eyetek_apps_commands(app, monkeypatch, caplog):
+    quits = []
+    monkeypatch.setattr(app.qt, "quit", lambda: quits.append(True))
+    for command in ("pause", "", "dance"):
+        app.commands.put(command)
+    with caplog.at_level(logging.WARNING, logger="eyetek_mouse.app"):
+        app._drain_commands(time.monotonic())
+    assert app.controller.mode == Mode.PAUSED
+    assert "Unknown command: dance" in caplog.text
+
+    app.commands.put("pause")
+    app.commands.put("menu")
+    app._drain_commands(time.monotonic())
+    assert app.controller.mode == Mode.MENU
+
+    app.commands.put("quit")
+    app._drain_commands(time.monotonic())
+    assert len(quits) == 1
