@@ -55,6 +55,7 @@ def test_closing_stdin_interrupts_the_child(importable):
         ]
     finally:
         process.kill()
+        process.wait()  # not left for a later test to warn about
         process.stdout.close()
 
 
@@ -82,6 +83,7 @@ def test_a_child_stops_on_sigterm_with_its_pipe_open(importable):
         assert "Fatal" not in process.stderr.read()
     finally:
         process.kill()
+        process.wait()
         for pipe in (process.stdin, process.stdout, process.stderr):
             pipe.close()
 
@@ -143,7 +145,7 @@ def test_killing_a_child_kills_what_it_started(tmp_path):
         except OSError:
             return False
 
-    wait_for(gone, timeout=10)
+    wait_for(gone)
 
 
 def test_logs_too_big_are_moved_aside(tmp_path):

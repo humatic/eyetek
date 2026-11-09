@@ -5,8 +5,11 @@ import time
 
 
 def main():
-    print("ready", sys.argv[1:], flush=True)
     try:
+        # Ready once an interrupt is caught: the tests interrupt it as soon
+        # as they read this, which on a slow machine can be before a line
+        # outside the try would have run
+        print("ready", sys.argv[1:], flush=True)
         while True:
             time.sleep(0.1)
     except KeyboardInterrupt:
