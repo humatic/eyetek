@@ -8,6 +8,7 @@ a time.
 import json
 import logging
 import signal
+import subprocess
 import sys
 import time
 
@@ -268,12 +269,22 @@ def test_one_app_at_a_time(qt, app_dir):
     running = instance.Instance(name)
     asked = []
     running.opened.connect(lambda: asked.append(True))
-    assert instance.ask_running(name, wait_s=1)
-    deadline = time.monotonic() + 5  # a named pipe, on Windows, takes a while
-    while not asked and time.monotonic() < deadline:
+    # Another launch: another process, as the running app answers on its
+    # event loop
+    code = (
+        "import sys\n"
+        "from PySide6.QtCore import QCoreApplication\n"
+        "from eyetek_app.instance import ask_running\n"
+        "app = QCoreApplication([])\n"
+        f"sys.exit(0 if ask_running({name!r}, wait_s=5) else 1)\n"
+    )
+    other = subprocess.Popen([sys.executable, "-c", code])
+    deadline = time.monotonic() + 30
+    while other.poll() is None and time.monotonic() < deadline:
         qt.processEvents()
         time.sleep(0.01)
-    assert asked
+    qt.processEvents()
+    assert other.wait(5) == 0 and asked
     running.close()
     first.unlock()
     assert instance.claim() is not None

@@ -69,6 +69,22 @@ jobs:
           npm run build
       - name: Build the installer
         run: uv run --no-project --python 3.12 installers/build.py
+      # The first run, as a user's: installs Python and the packages (CPU
+      # PyTorch, as runners have no GPU), starts the server, then quits
+      - name: Try it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # MediaPipe's native library links against EGL and OpenGL ES
+          sudo apt-get update && sudo apt-get install -y libegl1 libgles2
+          python3 installers/smoke.py installers/out/Releases/eyetek.AppImage
+      - name: Try it (Windows)
+        if: runner.os == 'Windows'
+        run: python installers/smoke.py installers/out/Releases/eyetek-win-Setup.exe
+      - name: Try it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k installers/out/Releases/eyetek-osx-Portable.zip "$RUNNER_TEMP/portable"
+          python3 installers/smoke.py "$RUNNER_TEMP/portable/Eyetek.app/Contents/MacOS/eyetek"
       - uses: actions/upload-artifact@v6
         with:
           name: eyetek-${{ matrix.name }}

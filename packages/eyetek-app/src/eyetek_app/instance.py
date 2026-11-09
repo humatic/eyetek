@@ -25,8 +25,10 @@ from eyetek.common.system import get_app_dir
 logger = logging.getLogger(__name__)
 
 CONNECT_MS = 500
+ANSWER_MS = 2000  # the first reads on its clock, every quarter second
 ASK_FOR_S = 3.0  # the first may still be starting: its socket comes soon
 OPEN = b"open\n"
+OK = b"ok\n"
 
 
 def server_name(app_dir=None):
@@ -45,7 +47,9 @@ def claim(app_dir=None):
 def ask_running(name, wait_s=ASK_FOR_S):
     """
     Ask the running app to open Eyetek. Whether it answered within
-    `wait_s` (it may be starting, without its socket yet).
+    `wait_s` (it may be starting, without its socket yet). It says "ok"
+    once it has read the request: hanging up sooner may lose it (Windows'
+    named pipes).
     """
     end = time.monotonic() + wait_s
     while True:
@@ -54,10 +58,9 @@ def ask_running(name, wait_s=ASK_FOR_S):
         if socket.waitForConnected(CONNECT_MS):
             socket.write(OPEN)
             socket.waitForBytesWritten(CONNECT_MS)
+            if not socket.waitForReadyRead(ANSWER_MS):
+                logger.warning("The running app didn't say it got the request")
             socket.disconnectFromServer()
-            # Until it's gone through: this process may quit right after
-            if socket.state() != QLocalSocket.UnconnectedState:
-                socket.waitForDisconnected(CONNECT_MS)
             return True
         if time.monotonic() >= end:
             return False
@@ -93,8 +96,10 @@ class Instance(QObject):
 
     def _read(self, socket):
         if bytes(socket.readAll()).startswith(OPEN.strip()):
+            socket.write(OK)
+            socket.flush()
             self.opened.emit()
-        socket.close()
+        socket.disconnectFromServer()
 
     def close(self):
         self.server.close()
