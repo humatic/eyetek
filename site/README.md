@@ -38,8 +38,10 @@ npm run build     # type-checks, then builds into dist/
 npm run preview   # serves dist/
 ```
 
-The landing page is `src/pages/index.astro`. Its video is still a
-`Placeholder` component, with a brief for the video that replaces it.
+The landing page is `src/pages/index.astro`. Its introduction video is
+hosted apart from the site (the page names where), with its poster in
+`public/video/`. For an image or video that isn't made yet, the
+`Placeholder` component holds its place and says what goes there.
 Layouts are in `src/layouts/`, and the theme (colors, type, the docs'
 prose styles) in `src/styles/global.css`. The design is deliberately
 plain: near-black on near-white, hairline rules, Inter, and the logo's

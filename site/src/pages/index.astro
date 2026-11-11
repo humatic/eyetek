@@ -5,10 +5,14 @@ import heroDark from "@/assets/illustrations/hero-dark.webp"
 import heroLight from "@/assets/illustrations/hero-light.webp"
 import pipelineDark from "@/assets/illustrations/pipeline-dark.webp"
 import pipelineLight from "@/assets/illustrations/pipeline-light.webp"
-import Placeholder from "@/components/Placeholder.astro"
 import ThemedImage from "@/components/ThemedImage.astro"
 import Base from "@/layouts/Base.astro"
 import { GITHUB, RELEASES, SITE_DESCRIPTION, STORY } from "@/lib/site"
+
+// The introduction video is hosted apart from the site: it's too big for
+// the repository. The poster is in public/video. Its captions are part of
+// the picture.
+const VIDEO = "https://share.humaticlabs.com/site/videos"
 
 const title = "Eyetek: hands-free input from an ordinary webcam"
 
@@ -128,12 +132,20 @@ const transports = [
 
   <!-- Video -->
   <section aria-label="Introduction video" class="pb-24">
-    <!-- Replace with: <video controls poster="/video/poster.jpg" preload="none"><source src="/video/eyetek-intro.mp4" type="video/mp4" /></video> -->
-    <Placeholder
-      kind="video"
-      brief="A two-minute introduction: pointing, teaching a gesture, Eyetek Mouse clicking, and the events arriving in an app."
-      class="shadow-sm"
-    />
+    <video
+      controls
+      playsinline
+      preload="none"
+      poster="/video/eyetek-intro-poster.jpg"
+      width="1920"
+      height="1080"
+      aria-label="Introduction to Eyetek, a video of a minute and a half, with captions"
+      class="aspect-video h-auto w-full rounded-xl border border-rule bg-surface shadow-sm"
+    >
+      <source src={`${VIDEO}/eyetek-intro-720p.mp4`} type="video/mp4" media="(max-width: 767px)" />
+      <source src={`${VIDEO}/eyetek-intro-1080p.mp4`} type="video/mp4" />
+      <a href={`${VIDEO}/eyetek-intro-1080p.mp4`}>Watch the introduction video</a>
+    </video>
   </section>
 
   <!-- In brief -->
