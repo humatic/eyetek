@@ -61,3 +61,5 @@ mouse pointer and clicks. New here? Start with the
   contributing.
 - [Repository and builds](repository.md): the repository's layout,
   packaging, versions, generated code, and CI.
+- [Release QA](release-qa.md): the checklists to run before tagging a
+  release.
