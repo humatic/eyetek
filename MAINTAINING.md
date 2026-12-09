@@ -55,10 +55,17 @@ them there, and update this list.
 
 - **Rulesets** (Settings > Rules > Rulesets):
   - **main and dev**, on both branches, for everyone (no bypass list):
-    no deletion, no force push, changes only through a pull request (no
-    approvals required, as you can't approve your own; merge commits or
-    squash), and CI's `lint`, `webui`, `site`, `test` and `build` checks
-    must pass (from GitHub Actions only).
+    no deletion, no force push, changes only through a pull request
+    (merge commits or squash), and CI's `lint`, `webui`, `site`, `test`
+    and `build` checks must pass (from GitHub Actions only).
+  - **main and dev: approval**, on both branches: a pull request needs
+    one approval, from someone other than whoever pushed last; a new push
+    dismisses it. Repository admins may bypass this, in pull requests
+    only. GitHub never lets you approve your own pull request, so as an
+    admin you merge your own by ticking "Merge without waiting for
+    requirements to be met (bypass rules)"; CI must still pass, as the
+    other ruleset has no bypass. It's a ruleset of its own so that the
+    bypass covers only the approval.
   - **release tags**, on `v*`: tags can't be moved or deleted. Release
     tags set versions, so they must never move.
 - **General**: default branch `main`; Wiki and Projects off; merge
