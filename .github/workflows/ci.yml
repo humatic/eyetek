@@ -1,8 +1,7 @@
 name: CI
 
-# Runs on Linux only, to keep a private repo's Actions minutes low. The
-# other platforms and Python versions are in platforms.yml. See
-# MAINTAINING.md for what runs when.
+# Runs on Linux, with Python 3.12. The other platforms and Python
+# versions are in platforms.yml.
 
 on:
   push:
