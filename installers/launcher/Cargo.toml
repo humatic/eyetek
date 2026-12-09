@@ -11,7 +11,7 @@ name = "eyetek"
 path = "src/main.rs"
 
 [dependencies]
-velopack = "=1.2.161"  # vpk's version (see .github/workflows/installers.yml)
+velopack = "=1.3.39-g8d2844f"  # vpk's version (see .github/workflows/installers.yml)
 # The setup window (src/setup.rs). OpenGL, not wgpu: smaller, and works in
 # VMs too (Mesa's llvmpipe). X11 only, as on Wayland desktops XWayland
 # draws it: 6 MB, not 9 with Wayland and AccessKit too
