@@ -1,11 +1,16 @@
 name: Platforms
 
 # The test suite on every supported Python version, and on macOS and
-# Windows. macOS and Windows minutes cost a private repo 10x and 2x, so for
-# now this only runs when started by hand (Actions > Platforms > Run
-# workflow). See MAINTAINING.md for when it should run automatically.
+# Windows: on pull requests into main (so every release is tested on all
+# of them), weekly on main (schedules use the default branch; this catches
+# runner image changes breaking a platform), and by hand (Actions >
+# Platforms > Run workflow, from any branch).
 
 on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
   workflow_dispatch:
 
 permissions:

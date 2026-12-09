@@ -16,8 +16,13 @@
   <a href="https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm">Watch a demo</a>
 </p>
 
-<!-- Badges (CI, coverage, PyPI, Python versions, license) go here once the
-     repository is public: see MAINTAINING.md. -->
+<p align="center">
+  <a href="https://github.com/humatic/eyetek/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/humatic/eyetek/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/humatic/eyetek" alt="License: Apache 2.0"></a>
+</p>
+
+<!-- More badges (coverage, PyPI version, Python versions) once there's a
+     PyPI release and coverage reporting: see MAINTAINING.md. -->
 
 <!-- Hero: to be replaced by a short video or GIF of Eyetek in use. -->
 <picture>
