@@ -1,16 +1,14 @@
 # Maintaining Eyetek
 
 Notes for maintainers: how the GitHub repository is set up, and what is
-left to do. The repository is private for now; the setup keeps Actions
-minutes low and leaves everything that only makes sense (or is only free)
-for a public repository until it goes public.
+left to do.
 
 
 ## Branches and releases
 
 - `main` holds releases. It only changes through pull requests.
-- `dev` is where work lands. Feature branches go into `dev` (squash merge
-  is fine); `dev` goes into `main` with a merge commit (not squash, or the
+- `dev` is where work lands, also only through pull requests. Feature
+  branches go into `dev` (squash merge is fine); `dev` goes into `main` with a merge commit (not squash, or the
   two branches' histories drift apart and every later merge conflicts).
 - A release is a `vX.Y.Z` tag on `main`, which also sets the packages'
   version (see [Versions](docs/repository.md#versions)). To release:
@@ -23,9 +21,10 @@ for a public repository until it goes public.
       git tag -a v0.7.0 -m "eyetek 0.7.0: <summary>"
       git push origin v0.7.0
 
-  Then, from the tagged commit, rebuild and deploy the site
-  ([`site/README.md`](site/README.md)), so that eyetek.io's docs are the
-  release's: `just site-build && just site-deploy`.
+  Then deploy the site from the tag, so that eyetek.io's docs are the
+  release's ([`site/infra/README.md`](site/infra/README.md)):
+
+      gh workflow run site.yml --ref v0.7.0 -f site=eyetek.io
 
 
 ## Workflows
@@ -33,92 +32,68 @@ for a public repository until it goes public.
 | Workflow | Runs on | Jobs |
 |---|---|---|
 | `ci.yml` (CI) | pushes to `main` and `dev`; pull requests into any branch; by hand | lint, web UI (lint, typecheck, test, build), site (build), tests and generated-code check (Linux, Python 3.12), distributions build. Linux only: about 15 minutes per run. |
-| `platforms.yml` (Platforms) | by hand only (Actions > Platforms > Run workflow) | tests on Linux with Python 3.12, 3.13 and 3.14, and on macOS and Windows with 3.12 |
+| `platforms.yml` (Platforms) | pull requests into `main`; weekly on `main`; by hand | tests on Linux with Python 3.12, 3.13 and 3.14, and on macOS and Windows with 3.12 |
+| `installers.yml` (Installers) | `v*` tags; pushes to `pyapp`; by hand | the desktop installers for Linux, Windows and macOS, each tried once |
+| `site.yml` (Site) | by hand only | builds `site/` and deploys it to `dev.eyetek.io` or `eyetek.io` ([`site/infra/README.md`](site/infra/README.md)) |
+| CodeQL | GitHub's default setup (Settings > Advanced Security), not a file here | code scanning of Python, JavaScript/TypeScript and the workflows |
+
+Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens
+grouped version-update pull requests into `dev` monthly, and security
+updates as they come.
 
 Every job has a timeout, workflows only get read access to the repository,
-and a newer run on the same branch cancels the older one.
+and a newer run on the same branch cancels the older one (except a site
+deploy, which finishes first).
 
-Private repositories pay for Actions minutes beyond the plan's quota, with
-macOS minutes counting 10x and Windows 2x. That's why the full platform
-matrix doesn't run on its own yet.
-
-
-## Setting up GitHub (private repository)
-
-A one-time setup, in the repository's settings on github.com.
-
-1. **Check the plan.** On GitHub Free, rulesets (step 4) and required
-   checks don't apply to private repositories; that step then waits until
-   the repository is public or the organization upgrades (Team). Under the
-   organization's billing settings, set an Actions budget that stops usage
-   at the amount you're willing to pay (e.g. $0), so the quota can't
-   overrun.
-
-2. **Push, and let CI run once.** Required checks can only be chosen
-   after they've run.
-
-       git push origin main dev --follow-tags
-
-   Then check Actions > CI. The jobs to require are `lint`, `webui`,
-   `test` and `build`.
-
-3. **General settings** (Settings > General):
-   - Default branch: `main`.
-   - Features: turn off Wiki and Projects unless used.
-   - Pull Requests: allow merge commits and squash merging; turn off rebase
-     merging. Turn on "Automatically delete head branches".
-
-4. **Rulesets** (Settings > Rules > Rulesets):
-   - New branch ruleset **main**: enforcement Active; target the default
-     branch. Rules: Restrict deletions; Block force pushes; Require a pull
-     request before merging (0 required approvals, since you can't approve
-     your own; allowed methods Merge and Squash); Require status checks to
-     pass, adding `lint`, `webui`, `test` and `build`. Leave the bypass
-     list empty.
-   - New branch ruleset **dev**: target `dev`. Rules: Restrict deletions;
-     Block force pushes. Direct pushes stay allowed.
-   - New tag ruleset **releases**: target the pattern `v*`. Rules:
-     Restrict updates; Restrict deletions. Release tags set versions, so
-     they must never move.
-
-5. **Actions settings** (Settings > Actions > General):
-   - Workflow permissions: "Read repository contents and packages
-     permissions"; don't allow Actions to create or approve pull requests.
-   - Artifact and log retention: 7 days (storage counts against a private
-     repository's quota too).
-
-6. **Security** (Settings > Advanced Security): turn on Dependabot alerts
-   and Dependabot security updates (free for private repositories; the
-   occasional security update pull request runs CI).
-
-7. **Check it works.** A direct push to `main` should be refused:
-
-       git push origin dev:main
-
-   and a pull request from `dev` into `main` should wait for the four
-   checks.
+Actions minutes are free on a public repository, on every platform.
 
 
-## When the repository goes public
+## How GitHub is set up
 
-Not done yet, on purpose: these cost minutes or money on a private
-repository, need a public one, or would only fail until then.
+Settings that live on github.com rather than in the repository. Change
+them there, and update this list.
 
-| To do | Why it waits | How |
-|---|---|---|
-| Review the history before publishing | Anything in it becomes public | Look for secrets, private data and large files (`git log --all --stat`); models were stripped at import. |
-| Run Platforms automatically | macOS and Windows minutes are costly on a private repo; free on a public one | In `platforms.yml`, add `pull_request: branches: [main]` and a weekly `schedule`; then require the macOS and Windows checks on `main` |
-| More Python versions in CI | Minutes | Add a `python` matrix (3.12, 3.14) to `ci.yml`'s `test` job |
-| Coverage report and badge | Codecov is free for public repositories | Run the CI tests with `--cov --cov-report=xml`, upload with `codecov/codecov-action`, connect the repository at codecov.io |
-| README badges | They don't show for visitors of a private repository; PyPI's need a release | CI status (`ci.yml` on `main`), coverage, PyPI version, Python versions, license |
-| Rulesets (if on GitHub Free) | Free plans only enforce them on public repositories | Step 4 above |
-| Secret scanning and push protection | Free on public repositories (paid on private) | Settings > Advanced Security |
-| Private vulnerability reporting, `SECURITY.md` | Only for public repositories | Settings > Advanced Security; `SECURITY.md` says how to report |
-| Dependabot version updates | Each update pull request runs CI | A `.github/dependabot.yml` for `github-actions`, `npm` (`/webui`) and `uv`: monthly, grouped |
-| Code scanning (CodeQL) | Free on public repositories | Settings > Advanced Security > Code scanning: default setup |
-| Docs website and landing page | Waits for the domain and the AWS setup | `site/` builds both (Astro): the landing page, and the docs copied from the checkout at build time, under `/docs`. Set up S3, CloudFront and DNS for `dev.eyetek.io` as [`site/infra/README.md`](site/infra/README.md) says, deploy with `just site-build && just site-deploy`, replace the video placeholder in `site/src/pages/index.astro`, then link the package READMEs to it |
-| Community files | Only useful with outside contributors | `CONTRIBUTING.md` exists. Still to add: issue and pull request templates, and a code of conduct (it needs a contact for reports) |
-| Repository profile | Only seen once public | Description, website, topics, social preview image |
+- **Rulesets** (Settings > Rules > Rulesets):
+  - **main and dev**, on both branches, for everyone (no bypass list):
+    no deletion, no force push, changes only through a pull request (no
+    approvals required, as you can't approve your own; merge commits or
+    squash), and CI's `lint`, `webui`, `site`, `test` and `build` checks
+    must pass (from GitHub Actions only).
+  - **release tags**, on `v*`: tags can't be moved or deleted. Release
+    tags set versions, so they must never move.
+- **General**: default branch `main`; Wiki and Projects off; merge
+  commits and squash merging allowed, rebase merging off; head branches
+  deleted after merging.
+- **Actions**: workflows get read-only repository access by default and
+  can't approve pull requests; runs from outside contributors' pull
+  requests wait for approval.
+- **Environments**: `dev.eyetek.io` and `eyetek.io`, for the Site
+  workflow ([`site/infra/README.md`](site/infra/README.md)). `eyetek.io`
+  only deploys from `main` and `v*` tags.
+- **Advanced Security**: Dependabot alerts and security updates, secret
+  scanning with push protection, private vulnerability reporting
+  ([`SECURITY.md`](SECURITY.md)), and CodeQL code scanning (default
+  setup).
+
+A direct push to `main` or `dev` is refused (`git push origin dev:main`
+says so); work goes through a branch and a pull request:
+
+    git switch -c my-change dev
+    git push -u origin my-change
+    gh pr create --base dev
+
+
+## Still to do on GitHub
+
+| To do | How |
+|---|---|
+| Require the Platforms checks on `main` | Once Platforms has run on a pull request into `main`, add its checks to a ruleset on `main` only (the `main and dev` ruleset covers `dev` too, where Platforms doesn't run on pull requests) |
+| More Python versions in CI | Add a `python` matrix (3.12, 3.14) to `ci.yml`'s `test` job, if Platforms on pull requests into `main` isn't soon enough |
+| Coverage report and badge | Run the CI tests with `--cov --cov-report=xml`, upload with `codecov/codecov-action`, connect the repository at codecov.io |
+| More README badges | Coverage, PyPI version and Python versions, after the first PyPI release |
+| Code of conduct | Needs a contact for reports. Then link it from `CONTRIBUTING.md` |
+| Repository profile | Website (`https://eyetek.io`, once it's deployed) and a social preview image (Settings > General; 1280×640) |
+| `eyetek.io`'s CloudFront pricing plan | `dev.eyetek.io` is on a flat-rate plan with its firewall; choose one for `eyetek.io` too, in the CloudFront console |
 
 
 ## Other open items
@@ -144,7 +119,6 @@ comment marks where each belongs.
 | Citation (`CITATION.cff`) and its authors | Comment in `README.md` |
 | Tested steps to start Eyetek at login on macOS and Windows | `docs/user-guide.md#start-eyetek-at-login` |
 | Whether uv's prebuilt Python works on a Pi 5 (simpler than pyenv) | Comment in `docs/raspberry-pi.md` |
-| A contact for security reports (`SECURITY.md`) | Repository root |
 
 `docs/status.md` is the one place for platform and feature status; the
 README's platform table summarizes it. Update both when a status changes.
