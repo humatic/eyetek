@@ -37,10 +37,6 @@ left to do.
 | `site.yml` (Site) | by hand only | builds `site/` and deploys it to `dev.eyetek.io` or `eyetek.io` ([`site/infra/README.md`](site/infra/README.md)) |
 | CodeQL | GitHub's default setup (Settings > Advanced Security), not a file here | code scanning of Python, JavaScript/TypeScript and the workflows |
 
-Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens
-grouped version-update pull requests into `dev` monthly, and security
-updates as they come.
-
 Every job has a timeout, workflows only get read access to the repository,
 and a newer run on the same branch cancels the older one (except a site
 deploy, which finishes first).
@@ -77,10 +73,10 @@ them there, and update this list.
 - **Environments**: `dev.eyetek.io` and `eyetek.io`, for the Site
   workflow ([`site/infra/README.md`](site/infra/README.md)). `eyetek.io`
   only deploys from `main` and `v*` tags.
-- **Advanced Security**: Dependabot alerts and security updates, secret
-  scanning with push protection, private vulnerability reporting
-  ([`SECURITY.md`](SECURITY.md)), and CodeQL code scanning (default
-  setup).
+- **Advanced Security**: Dependabot alerts (no automatic update pull
+  requests), secret scanning with push protection, private vulnerability
+  reporting ([`SECURITY.md`](SECURITY.md)), and CodeQL code scanning
+  (default setup).
 
 A direct push to `main` or `dev` is refused (`git push origin dev:main`
 says so); work goes through a branch and a pull request:
