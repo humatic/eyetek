@@ -21,9 +21,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/humatic/eyetek" alt="License: Apache 2.0"></a>
 </p>
 
-<!-- More badges (coverage, PyPI version, Python versions) once there's a
-     PyPI release and coverage reporting: see MAINTAINING.md. -->
-
 <!-- Hero: to be replaced by a short video or GIF of Eyetek in use. -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/gestures-dark.png">

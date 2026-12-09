@@ -2,13 +2,10 @@ name: Installers
 
 # Builds the desktop app's installers (installers/build.py): a Setup.exe
 # for Windows, a .pkg for macOS and an AppImage for Linux, with Velopack.
-# On v* tags, and on the pyapp branch while packaging is being set up
-# (workflow_dispatch only works from the default branch). macOS minutes
-# count 10x on a private repository: see MAINTAINING.md.
+# On v* tags, and by hand.
 
 on:
   push:
-    branches: [pyapp]
     tags: ["v*"]
   workflow_dispatch:
 

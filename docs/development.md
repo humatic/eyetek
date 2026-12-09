@@ -252,8 +252,8 @@ To keep the docs easy to extend:
 - Where content is still to come, leave an HTML comment
   (`<!-- Add here: ... -->`), not visible "to do" text.
 
-Some screenshots are still placeholders, listed in
-[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
+Some screenshots are still placeholders: their alt text starts with
+"Screenshot coming soon".
 
 
 ## Packaging the desktop app

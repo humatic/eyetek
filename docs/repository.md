@@ -1,8 +1,8 @@
 # Repository and builds
 
 How the repository is organized, how its packages are built and versioned,
-and what CI checks. For operating the GitHub repository (settings,
-releases, what's left to do), see
+and what CI checks. For releases and the GitHub repository's settings,
+see
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 - [Layout](#layout)
@@ -165,17 +165,17 @@ generated file.
 
 ## Continuous integration
 
-GitHub Actions runs two workflows (`.github/workflows/`):
+GitHub Actions runs these workflows (`.github/workflows/`):
 
 - **CI** (`ci.yml`), on pushes to `main` and `dev`, and on pull requests:
-  linting, the web app's checks and build, the tests, the generated-code
-  check, and the distributions' build. It runs on Linux only, to save
-  Actions minutes while the repository is private.
-- **Platforms** (`platforms.yml`), started by hand: the tests on every
-  supported Python version, and on macOS and Windows.
-
-[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md)
-has the details, and what changes once the repository is public.
+  linting, the web app's checks and build, the site's build, the tests,
+  the generated-code check, and the distributions' build, on Linux.
+- **Platforms** (`platforms.yml`), on pull requests into `main`, weekly,
+  and by hand: the tests on every supported Python version, and on macOS
+  and Windows.
+- **Installers** (`installers.yml`), on `v*` tags and by hand: the
+  desktop installers.
+- **Site** (`site.yml`), by hand: deploys the website.
 
 
 ## Bundled assets
