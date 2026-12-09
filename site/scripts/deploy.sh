@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-: "${SITE_BUCKET:?Set SITE_BUCKET to the S3 bucket's name}"
+: "${SITE_BUCKET:?Set SITE_BUCKET to the name of the S3 bucket}"
 if [ ! -f dist/index.html ]; then
     echo "dist/ has no build. Run: npm run build" >&2
     exit 1
