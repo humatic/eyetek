@@ -1,9 +1,10 @@
 # Release QA
 
-Run one of these checklists on the release commit before tagging it
-([Releasing](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md#releasing)).
-Tag only once every item is checked. Copy the list into the release's
-pull request and tick it off there.
+Run one of these checklists on the `dev` → `main` release pull request,
+before merging and tagging it (step 2 of
+[Releasing](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md#releasing)).
+Copy the list into the pull request and tick it off there; merge and tag
+only once every item is checked.
 
 - **Quick QA**: development builds and low-risk changes (docs, small
   fixes).

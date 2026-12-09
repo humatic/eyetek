@@ -436,7 +436,7 @@ entry, a LaunchAgent, the registry's Run key).
 - `just check` and `just webui-check` (if you changed the web app) should
   pass before you push; CI runs them too.
 
-Releases go from `dev` to `main`; see
+Releases go from `dev` to `main`, after [Release QA](release-qa.md); see
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 

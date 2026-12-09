@@ -11,12 +11,11 @@
 
 ## Releasing
 
-Before tagging, run [Release QA](docs/release-qa.md) on the release
-commit: Quick QA for development builds, In-depth QA for production
-releases.
-
 1. In `CHANGELOG.md`, move the *Unreleased* entries under the new version.
-2. Merge a `dev` → `main` pull request.
+2. Open a `dev` → `main` pull request and run [Release
+   QA](docs/release-qa.md) on it: Quick QA for development builds,
+   In-depth QA for production releases. Tick the list off in the pull
+   request, then merge it.
 3. Tag the merge commit on `main` and push the tag. The tag sets the
    packages' version ([Versions](docs/repository.md#versions)), so
    release tags can't be moved or deleted.

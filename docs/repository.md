@@ -3,7 +3,8 @@
 How the repository is organized, how its packages are built and versioned,
 and what CI checks. For releases and the GitHub repository's settings,
 see
-[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
+[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md);
+for the checks before a release, [Release QA](release-qa.md).
 
 - [Layout](#layout)
 - [Packages](#packages)
