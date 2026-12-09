@@ -7,9 +7,10 @@ you teach it, like raised eyebrows, a wink, a smile, a head tilt or a
 shrug.
 
 It runs on your own computer as a small server, with a web app to set it
-up, and sends what it sees to your apps as events. It doesn't move the
-mouse pointer, click or type by itself: apps built on it do that. The
-included demo keyboard shows how
+up, and sends what it sees to your apps as events. Eyetek Mouse, a
+desktop app of its own (`pip install eyetek-mouse`), moves the mouse
+pointer where you point and clicks with your gestures. Typing is up to
+apps built on Eyetek; the included demo keyboard shows how
 ([video](https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm)).
 
 Eyetek is alpha software, developed on Linux; its tests also pass on

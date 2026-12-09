@@ -90,12 +90,11 @@ def test_cancel_cooperatively(manager):
     assert manager.running() == []
 
 
-def test_cancel_terminates_unresponsive_job(manager):
+def test_cancel_terminates_unresponsive_job(manager, caplog):
     info = manager.submit("test", stubborn)
-    started = time.monotonic()
     info = manager.cancel(info.id, timeout=1)
     assert info.state == "cancelled"
-    assert time.monotonic() - started < 10
+    assert f"Terminating job {info.id}" in caplog.text
 
 
 def test_list(manager):

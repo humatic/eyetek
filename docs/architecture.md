@@ -206,14 +206,17 @@ The engine (`engine.py`) is the long-lived core of the server:
 - **Models and settings**: `registry.py` lists calibrations and gesture
   models (a model's ID is its file name; metadata lives next to it in a
   JSON file), and `settings.py` keeps the settings: the machine's in
-  `settings.json`, and the active profile's tracking and gesture settings
-  (the Default profile's also in `settings.json`, the others' in
+  `settings.json`, and the active profile's tracking, gesture and mouse
+  settings (the Default profile's also in `settings.json`, the others' in
   `profiles/`). `SettingsStore` merges the two for every read, and splits
   every write between them, so the rest of the engine sees one
   `Settings`.
 - **Status**: changes to the pipeline, recordings, sessions and jobs are
   published on the bus as engine events, which the API forwards as
-  `status` and `job` events.
+  `status` and `job` events. The settings travel the same way, as
+  `settings` events, whenever the saved settings in use change or another
+  profile becomes active: the store's `on_change` tells the engine, which
+  publishes them.
 
 
 ## The HTTP API and the web app
@@ -232,6 +235,12 @@ The engine (`engine.py`) is the long-lived core of the server:
 - **Clients**: the API's OpenAPI schema is the contract. The Python
   client's models and the web app's types are generated from it (see
   [Repository and builds](repository.md#generated-code)).
+- **Eyetek Mouse** ([`packages/eyetek-mouse/`](https://github.com/humatic/eyetek/tree/main/packages/eyetek-mouse)):
+  a desktop app on the public API, through the Python client: `status`,
+  `settings`, `position`, `joystick` and `gesture` events in, the
+  operating system's mouse pointer out. Nothing in the server is specific
+  to it except its settings section, `mouse` (and the web app's Mouse
+  page, which edits it).
 
 `server.py`'s `ServerManager` is a legacy control layer kept for the Qt
 demo app (`eyetek-demo`) until it moves to the engine and the API. New code

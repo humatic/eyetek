@@ -266,6 +266,8 @@ class Engine(MultiprocMixin):
         self._lock = threading.RLock()
         self._emit_lock = threading.Lock()
         self._event_socket = None
+        # Settings changes go out as events (needs _emit_lock, above)
+        self.settings.on_change = self._on_settings_change
 
         # Pipeline
         self._instance = None
@@ -353,6 +355,12 @@ class Engine(MultiprocMixin):
 
     def _on_job_update(self, info):
         self._emit(dict(type="job", job=info.model_dump()))
+
+    def _on_settings_change(self, settings):
+        """The settings in use changed (see SettingsStore.on_change)."""
+        self._emit(
+            dict(type="settings", settings=settings.model_dump(mode="json"))
+        )
 
     # --- Status -------------------------------------------------------------
 

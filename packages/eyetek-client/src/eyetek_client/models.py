@@ -366,6 +366,317 @@ class ModelUpdate(BaseModel):
     label: Annotated[str | None, Field(title="Label")] = None
 
 
+class MouseActionMeta(BaseModel):
+    """
+    An action of Eyetek Mouse that a gesture can trigger.
+    """
+
+    id: Annotated[
+        Literal[
+            "left_click",
+            "double_click",
+            "right_click",
+            "middle_click",
+            "scroll",
+            "pause",
+            "settings",
+        ],
+        Field(title="MouseAction"),
+    ]
+    """
+    What a gesture can trigger.
+    """
+    label: Annotated[str, Field(title="Label")]
+    description: Annotated[str, Field(title="Description")]
+    kind: Annotated[Literal["click", "hold", "special"], Field(title="Kind")]
+    """
+    click: fires when the gesture starts; hold: lasts as long as the gesture does (a button stays down, so a short gesture clicks and a long one drags); special: controls the mouse itself.
+    """
+
+
+class MouseBindings(BaseModel):
+    """
+    The gesture that triggers each of the mouse's actions, or null for none.
+    A gesture triggers at most one action. The actions and what they do are
+    listed by /meta (`mouse.actions`).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    left_click: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    The left button is down while the gesture lasts: a short gesture clicks, a long one drags.
+    """
+    double_click: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    Two left clicks where you point.
+    """
+    right_click: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    The right button is down while the gesture lasts.
+    """
+    middle_click: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    The middle button is down while the gesture lasts.
+    """
+    scroll: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    While the gesture lasts, looking above or below where it started scrolls up or down.
+    """
+    pause: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    Stops the mouse from moving and clicking until the gesture is made again. Held, it opens the mouse's menu.
+    """
+    settings: (
+        Literal[
+            "SHOULDER_UP_LEFT",
+            "SHOULDER_UP_RIGHT",
+            "SHOULDER_UP_BOTH",
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT",
+            "HEAD_NOD_UP",
+            "HEAD_NOD_DOWN",
+            "HEAD_TILT_LEFT",
+            "HEAD_TILT_RIGHT",
+            "HEAD_TILT_EITHER",
+            "BROWS_UP",
+            "BROWS_DOWN",
+            "BLINK_LEFT",
+            "BLINK_RIGHT",
+            "BLINK_EITHER",
+            "BLINK_BOTH",
+            "PUCKER",
+            "SMILE",
+            "SMIRK_LEFT",
+            "SMIRK_RIGHT",
+        ]
+        | None
+    )
+    """
+    Opens the mouse's settings in the web app. The menu offers them too.
+    """
+
+
+class MouseCursorSettings(BaseModel):
+    """
+    The circle the mouse draws where the user points, with a crosshair at
+    its center.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    diameter_mm: Annotated[float, Field(gt=0.0, le=300.0, title="Diameter Mm")]
+    """
+    Diameter on the screen, in mm. A click lands within it, on the likeliest control.
+    """
+    opacity: Annotated[float, Field(ge=0.0, le=1.0, title="Opacity")]
+    """
+    How opaque the circle is, from 0 (invisible) to 1.
+    """
+    color: Annotated[str, Field(pattern="^#[0-9A-Fa-f]{6}$", title="Color")]
+    """
+    The circle's color, as a CSS hex color (#rrggbb).
+    """
+    crosshair: Annotated[bool, Field(title="Crosshair")]
+    """
+    Draw a small crosshair at the circle's center.
+    """
+
+
+class MouseDwellSettings(BaseModel):
+    """
+    Clicking by holding the circle still, as well as with gestures.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    Click where the circle stays still for `time_ms`.
+    """
+    time_ms: Annotated[int, Field(ge=300, le=3000, title="Time Ms")]
+    """
+    How long the circle stays still to click (ms).
+    """
+    toolbar: Annotated[bool, Field(title="Toolbar")]
+    """
+    Show a toolbar of click types (left, double, right, drag, and dwell clicking off), chosen by dwelling on one, for the next dwell click.
+    """
+
+
+class MouseTargetingSettings(BaseModel):
+    """
+    Where a click lands.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    mode: Annotated[Literal["snap", "exact"], Field(title="Mode")]
+    """
+    snap: on the likeliest control within the circle (a button, link or field, found through the system's accessibility tree, else from the screen's pixels); exact: on the crosshair.
+    """
+    zoom: Annotated[
+        Literal["never", "when_unsure", "always"], Field(title="Zoom")
+    ]
+    """
+    When a click first magnifies what's under the circle, to pick within it: never, when the control is unsure, or always.
+    """
+    magnification: Annotated[
+        float, Field(ge=1.5, le=8.0, title="Magnification")
+    ]
+    """
+    How much the zoom magnifies.
+    """
+
+
 class Ports(BaseModel):
     event_sink: Annotated[int, Field(title="Event Sink")]
     event_pub: Annotated[int, Field(title="Event Pub")]
@@ -871,18 +1182,34 @@ class HTTPValidationError(BaseModel):
     )
 
 
-class Meta(BaseModel):
-    gestures: Annotated[list[GestureMeta], Field(title="Gestures")]
-    gesture_groups: Annotated[
-        list[GestureGroupMeta], Field(title="Gesture Groups")
+class MouseSettings(BaseModel):
+    """
+    The settings of Eyetek Mouse, a desktop app to come (a separate package,
+    built on the API) that moves the system's pointer where the user points
+    and clicks with gestures. Each profile has its own.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    bindings: MouseBindings
+    cursor: MouseCursorSettings
+    follow: Annotated[Literal["always", "click"], Field(title="Follow")]
+    """
+    When the pointer moves: always, following the circle (so hovering works), or only when a click fires.
+    """
+    targeting: MouseTargetingSettings
+    monitor: Annotated[str | None, Field(title="Monitor")]
+    """
+    The monitor tracking was calibrated on, by name; null for the main one.
+    """
+    lost_after_ms: Annotated[
+        int, Field(ge=100, le=10000, title="Lost After Ms")
     ]
-    track_modes: Annotated[list[TrackModeMeta], Field(title="Track Modes")]
-    dwell_presets: Annotated[
-        list[DwellPresetMeta], Field(title="Dwell Presets")
-    ]
-    tracking_calibration: TrackingCalibrationMeta
-    gesture_calibration: GestureCalibrationMeta
-    target_recording: TargetRecordingMeta
+    """
+    Without a position for this long (ms), the circle shows that the face is lost, and clicks are ignored.
+    """
+    dwell: MouseDwellSettings
 
 
 class PipelineConfig(BaseModel):
@@ -959,13 +1286,14 @@ class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Annotated[Literal[5], Field(title="Version")]
+    version: Annotated[Literal[7], Field(title="Version")]
     autostart: Annotated[bool, Field(title="Autostart")]
     """
     Start the pipeline when the server starts.
     """
     tracking: TrackingSettings
     gestures: GestureSettings
+    mouse: MouseSettings
     extra_cameras: Annotated[list[str], Field(title="Extra Cameras")]
     """
     More cameras to stream while tracking runs, e.g. to watch or record them: UIDs, names, device paths, or indexes. They don't affect tracking or gestures.
@@ -990,6 +1318,18 @@ class RawPositionEvent(BaseModel):
     head: RawPositionPartModel
 
 
+class SettingsEvent(BaseModel):
+    """
+    The settings in use changed: the machine's, with the active profile's,
+    as GET /settings returns them. Sent when the saved settings change, and
+    when another profile becomes active; and first on an event stream that
+    asks for settings events.
+    """
+
+    type: Annotated[Literal["settings"], Field(title="Type")]
+    settings: Settings
+
+
 class EngineStatus(BaseModel):
     version: Annotated[str, Field(title="Version")]
     time_ms: Annotated[int, Field(title="Time Ms")]
@@ -1008,10 +1348,36 @@ class EngineStatus(BaseModel):
     ports: Ports
 
 
+class MouseMeta(BaseModel):
+    """
+    What the mouse settings (`mouse`) can hold: the actions a gesture can
+    trigger (the fields of `bindings`), and the defaults.
+    """
+
+    actions: Annotated[list[MouseActionMeta], Field(title="Actions")]
+    defaults: MouseSettings
+
+
 class StatusEvent(BaseModel):
     """
-    The server's status changed (sent first on every event stream).
+    The server's status changed (sent first on an event stream that asks
+    for status events, as the default types do).
     """
 
     type: Annotated[Literal["status"], Field(title="Type")]
     status: EngineStatus
+
+
+class Meta(BaseModel):
+    gestures: Annotated[list[GestureMeta], Field(title="Gestures")]
+    gesture_groups: Annotated[
+        list[GestureGroupMeta], Field(title="Gesture Groups")
+    ]
+    track_modes: Annotated[list[TrackModeMeta], Field(title="Track Modes")]
+    dwell_presets: Annotated[
+        list[DwellPresetMeta], Field(title="Dwell Presets")
+    ]
+    tracking_calibration: TrackingCalibrationMeta
+    gesture_calibration: GestureCalibrationMeta
+    target_recording: TargetRecordingMeta
+    mouse: MouseMeta

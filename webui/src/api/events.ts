@@ -15,6 +15,7 @@ export type EventType =
   | "joystick"
   | "status"
   | "job"
+  | "settings"
 
 export type ServerEvent =
   | Schemas["PositionEvent"]
@@ -26,6 +27,7 @@ export type ServerEvent =
   | Schemas["JoystickEvent"]
   | Schemas["StatusEvent"]
   | Schemas["JobEvent"]
+  | Schemas["SettingsEvent"]
 
 const RETRY_MS = [500, 1000, 2000, 4000]
 

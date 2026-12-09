@@ -17,6 +17,7 @@ from eyetek_client import (
     BadRequest,
     Eyetek,
     NotFound,
+    SettingsEvent,
     StatusEvent,
     Unauthorized,
 )
@@ -124,7 +125,7 @@ def test_events_and_ingest(server):
 
     def listen():
         with Eyetek(url, token=TOKEN) as client:
-            for event in client.events(["status", "target"]):
+            for event in client.events(["status", "settings", "target"]):
                 received.append(event)
                 if event.type == "target":
                     return
@@ -138,6 +139,8 @@ def test_events_and_ingest(server):
             if not listener.is_alive():
                 break
     assert isinstance(received[0], StatusEvent)
+    assert isinstance(received[1], SettingsEvent)  # the current settings
+    assert received[1].settings.mouse.bindings.left_click == "PUCKER"
     assert received[-1].coord == (5.0, 6.0)
 
 

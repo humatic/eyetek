@@ -8,57 +8,29 @@ import { Activity, Check, Dot } from "lucide-react"
 import { Link } from "react-router"
 import { toast } from "sonner"
 
-import { api, type GestureMeta, type GestureRecording, type Settings } from "@/api/client"
+import type { GestureMeta, GestureRecording } from "@/api/client"
 import { CameraChecklist } from "@/components/CameraSelect"
 import { PageHeader, SettingRow } from "@/components/common"
 import { OverriddenBadge } from "@/components/Overrides"
-import { useProfileId } from "@/components/Profiles"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Switch } from "@/components/ui/switch"
-import { findCameras, trackingCameras } from "@/lib/cameras"
+import { reportedGestures } from "@/lib/gestures"
 import { formatDate, gestureLabel, groupLabel } from "@/lib/labels"
 import { useServer } from "@/state/server"
-import { useData } from "@/state/useData"
+import { useGestureModel } from "@/state/useGestureModel"
 import { useGestureTraining } from "@/state/useGestureTraining"
 import { useSettings } from "@/state/useSettings"
 
-// Gestures that can be reported given what's trained: trained ones, and
-// combined ones with a trained part
-export function availableGestures(gestures: GestureMeta[], trained: string[]) {
-  return gestures
-    .filter((g) => (g.trainable ? trained.includes(g.name) : g.components.some((c) => trained.includes(c))))
-    .map((g) => g.name)
-}
-
-// The gestures reported: the settings' list, where null means all available
-export function reportedGestures(settings: Settings, available: string[]) {
-  const chosen = settings.gestures.gestures
-  return chosen == null ? available : chosen.filter((g) => available.includes(g))
-}
-
 export function GesturesPage() {
   const { meta } = useServer()
-  const profileId = useProfileId()
   const { settings, update, saving } = useSettings()
-  const { data: cameras } = useData(api.cameras, [])
   // The gesture cameras, default the tracking ones; the model and recordings
   // shown are the first one's
-  const gestureCameras =
-    settings && cameras
-      ? findCameras(settings.gestures.cameras, cameras).length
-        ? findCameras(settings.gestures.cameras, cameras)
-        : trackingCameras(settings.tracking.cameras, cameras)
-      : []
-  const camera = gestureCameras[0]
-  const { data, reload } = useData(
-    () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
-    [camera?.camera_uid, profileId],
-  )
+  const { camera, cameras, gestureCameras, data, reload, trained, available } = useGestureModel()
   const model = data?.model
-  const trained = model?.gestures ?? []
   const recordings = Object.fromEntries((data?.recordings ?? []).map((r) => [r.gesture, r]))
   const pending = (data?.recordings ?? []).filter((r) => !r.trained)
 
@@ -69,7 +41,6 @@ export function GesturesPage() {
   })
   const startTraining = () =>
     train().catch((e: Error) => toast.error("Couldn't start training", { description: e.message }))
-  const available = meta ? availableGestures(meta.gestures, trained) : []
   const reported = settings ? reportedGestures(settings, available) : []
 
   const setReported = (name: string, on: boolean) => {

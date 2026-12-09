@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketDisconnect
 
 from eyetek.api.app import WebUIFiles, create_app
+from eyetek.api.ws import DEFAULT_EVENT_TYPES
 from eyetek.api.security import SecurityConfig
 from eyetek.camera import CameraInfo
 from eyetek.common import ZmqManager, mp_context
@@ -22,7 +23,12 @@ from eyetek.engine import (
 )
 from eyetek.event_proxy import EventProxy, send_event, subscribe_events
 from eyetek.events import bus_to_event
-from eyetek.messages import DiscreteGesture, FilteredPosition, StreamSample
+from eyetek.messages import (
+    DiscreteGesture,
+    EngineEvent,
+    FilteredPosition,
+    StreamSample,
+)
 from eyetek.pipeline import PipelineError
 from eyetek.registry import ModelRegistry
 from eyetek.settings import (
@@ -180,6 +186,16 @@ def test_meta(client):
     assert presets[default_preset]["default"] is True
     assert meta["gesture_calibration"]["defaults"]["repeat"] == 8
 
+    # The mouse's actions are the bindings' fields, with the defaults
+    actions = {a["id"]: a for a in meta["mouse"]["actions"]}
+    defaults = meta["mouse"]["defaults"]
+    assert list(actions) == list(defaults["bindings"])
+    assert actions["left_click"]["kind"] == "hold"
+    assert actions["double_click"]["kind"] == "click"
+    assert actions["pause"]["kind"] == "special"
+    assert all(a["label"] and a["description"] for a in actions.values())
+    assert defaults == client.get("/api/v1/settings").json()["mouse"]
+
 
 def test_pipeline(client, engine):
     r = client.put("/api/v1/pipeline", json=dict(tracking=dict(mode="eyes")))
@@ -286,6 +302,15 @@ def test_settings(client):
     r = client.patch("/api/v1/settings", json=dict(nope=1))
     assert r.status_code == 422
 
+    patch = dict(mouse=dict(bindings=dict(pause=None), follow="click"))
+    r = client.patch("/api/v1/settings", json=patch)
+    assert r.status_code == 200
+    mouse = client.get("/api/v1/settings").json()["mouse"]
+    assert mouse["bindings"]["pause"] is None and mouse["follow"] == "click"
+    patch = dict(mouse=dict(bindings=dict(pause="SMILE")))  # SMILE is taken
+    r = client.patch("/api/v1/settings", json=patch)
+    assert r.status_code == 422
+
 
 def test_settings_from_a_newer_eyetek_are_not_saved_over(client, engine):
     # Written by a newer Eyetek after this one loaded the settings
@@ -362,7 +387,13 @@ def test_profiles(client):
 
 def test_openapi_includes_event_schemas(client):
     schema = client.get("/openapi.json").json()
-    for name in ("PositionEvent", "GestureEvent", "TargetEventModel"):
+    for name in (
+        "PositionEvent",
+        "GestureEvent",
+        "TargetEventModel",
+        "SettingsEvent",
+        "MouseSettings",
+    ):
         assert name in schema["components"]["schemas"]
     ops = {
         op["operationId"]
@@ -507,6 +538,48 @@ def test_events_websocket(client, bus):
 def test_events_websocket_rejects_unknown_types(client, bus):
     with client.websocket_connect(WS + "/api/v1/events?types=nope") as ws:
         assert ws.receive_json()["type"] == "error"
+
+
+def test_settings_come_first_when_asked_for(client):
+    # Not among the default types, which old clients rely on
+    assert "settings" not in DEFAULT_EVENT_TYPES
+    current = client.get("/api/v1/settings").json()
+    with client.websocket_connect(WS + "/api/v1/events?types=settings") as ws:
+        assert ws.receive_json() == dict(type="settings", settings=current)
+
+
+def test_settings_events_websocket(client, bus):
+    published = dict(type="settings", settings=dict(tag="published"))
+    done = threading.Event()
+
+    def publish():
+        # Until received (see test_events_websocket)
+        with ZmqManager() as zmq_mgr:
+            sink = zmq_mgr.connect("PUB", f"tcp://127.0.0.1:{_sink_port()}")
+            while not done.wait(0.05):
+                send_event(sink, EngineEvent(published))
+
+    publisher = threading.Thread(target=publish, daemon=True)
+    publisher.start()
+    try:
+        url = WS + "/api/v1/events?types=status,settings"
+        with client.websocket_connect(url) as ws:
+            # The current status and settings come first
+            assert ws.receive_json()["type"] == "status"
+            current = client.get("/api/v1/settings").json()
+            assert ws.receive_json() == dict(type="settings", settings=current)
+            while True:
+                event = ws.receive_json()
+                assert event["type"] == "settings"
+                if event == published:
+                    break
+        with client.websocket_connect(
+            WS + "/api/v1/events?types=settings"
+        ) as ws:
+            assert ws.receive_json() == dict(type="settings", settings=current)
+    finally:
+        done.set()
+        publisher.join(5)
 
 
 def test_ingest_websocket(client, bus):

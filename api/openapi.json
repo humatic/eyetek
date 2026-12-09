@@ -828,7 +828,7 @@
     "/api/v1/settings": {
       "get": {
         "summary": "Get Settings",
-        "description": "The settings in use: the machine's, with the active profile's tracking\nand gesture settings.",
+        "description": "The settings in use: the machine's, with the active profile's\ntracking, gesture and mouse settings.",
         "operationId": "get_settings",
         "responses": {
           "200": {
@@ -845,7 +845,7 @@
       },
       "patch": {
         "summary": "Update Settings",
-        "description": "Merge a partial settings object. Tracking and gesture settings are\nsaved in the active profile; the others are the machine's, which every\nprofile shares. In the calibrations and models maps, null removes a\ncamera's entry.",
+        "description": "Merge a partial settings object. Tracking, gesture and mouse settings\nare saved in the active profile; the others are the machine's, which\nevery profile shares. In the calibrations and models maps, null removes\na camera's entry.",
         "operationId": "update_settings",
         "requestBody": {
           "content": {
@@ -907,7 +907,7 @@
       },
       "post": {
         "summary": "Create Profile",
-        "description": "Add a profile: its own tracking and gesture settings, starting as a\ncopy of another profile's. It isn't made active.",
+        "description": "Add a profile: its own tracking, gesture and mouse settings, starting\nas a copy of another profile's. It isn't made active.",
         "operationId": "create_profile",
         "requestBody": {
           "content": {
@@ -1063,7 +1063,7 @@
     "/api/v1/profiles/{profile_id}/settings": {
       "get": {
         "summary": "Get Profile Settings",
-        "description": "The settings with a profile's tracking and gesture settings, whether or\nnot it's the active profile.",
+        "description": "The settings with a profile's tracking, gesture and mouse settings,\nwhether or not it's the active profile.",
         "operationId": "get_profile_settings",
         "parameters": [
           {
@@ -1101,7 +1101,7 @@
       },
       "patch": {
         "summary": "Update Profile Settings",
-        "description": "Merge a partial settings object into a profile's, whether or not it's\nthe active profile; returns its settings. As with PATCH /settings, the\nsettings other than tracking and gestures are the machine's.",
+        "description": "Merge a partial settings object into a profile's, whether or not it's\nthe active profile; returns its settings. As with PATCH /settings, the\nsettings other than tracking, gestures and mouse are the machine's.",
         "operationId": "update_profile_settings",
         "parameters": [
           {
@@ -2185,6 +2185,9 @@
           },
           "target_recording": {
             "$ref": "#/components/schemas/TargetRecordingMeta"
+          },
+          "mouse": {
+            "$ref": "#/components/schemas/MouseMeta"
           }
         },
         "type": "object",
@@ -2195,7 +2198,8 @@
           "dwell_presets",
           "tracking_calibration",
           "gesture_calibration",
-          "target_recording"
+          "target_recording",
+          "mouse"
         ],
         "title": "Meta"
       },
@@ -2332,6 +2336,350 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ModelUpdate"
+      },
+      "MouseAction": {
+        "type": "string",
+        "enum": [
+          "left_click",
+          "double_click",
+          "right_click",
+          "middle_click",
+          "scroll",
+          "pause",
+          "settings"
+        ],
+        "title": "MouseAction",
+        "description": "What a gesture can trigger."
+      },
+      "MouseActionMeta": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MouseAction"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "click",
+              "hold",
+              "special"
+            ],
+            "title": "Kind",
+            "description": "click: fires when the gesture starts; hold: lasts as long as the gesture does (a button stays down, so a short gesture clicks and a long one drags); special: controls the mouse itself."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "description",
+          "kind"
+        ],
+        "title": "MouseActionMeta",
+        "description": "An action of Eyetek Mouse that a gesture can trigger."
+      },
+      "MouseBindings": {
+        "properties": {
+          "left_click": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The left button is down while the gesture lasts: a short gesture clicks, a long one drags.",
+            "default": "PUCKER"
+          },
+          "double_click": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Two left clicks where you point.",
+            "default": "SMILE"
+          },
+          "right_click": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The right button is down while the gesture lasts.",
+            "default": "BLINK_EITHER"
+          },
+          "middle_click": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The middle button is down while the gesture lasts."
+          },
+          "scroll": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the gesture lasts, looking above or below where it started scrolls up or down."
+          },
+          "pause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stops the mouse from moving and clicking until the gesture is made again. Held, it opens the mouse's menu.",
+            "default": "BROWS_UP"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GestureName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opens the mouse's settings in the web app. The menu offers them too."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "left_click",
+          "double_click",
+          "right_click",
+          "middle_click",
+          "scroll",
+          "pause",
+          "settings"
+        ],
+        "title": "MouseBindings",
+        "description": "The gesture that triggers each of the mouse's actions, or null for none.\nA gesture triggers at most one action. The actions and what they do are\nlisted by /meta (`mouse.actions`)."
+      },
+      "MouseCursorSettings": {
+        "properties": {
+          "diameter_mm": {
+            "type": "number",
+            "maximum": 300.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Diameter Mm",
+            "description": "Diameter on the screen, in mm. A click lands within it, on the likeliest control.",
+            "default": 25
+          },
+          "opacity": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Opacity",
+            "description": "How opaque the circle is, from 0 (invisible) to 1.",
+            "default": 0.35
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "title": "Color",
+            "description": "The circle's color, as a CSS hex color (#rrggbb).",
+            "default": "#cd33e6"
+          },
+          "crosshair": {
+            "type": "boolean",
+            "title": "Crosshair",
+            "description": "Draw a small crosshair at the circle's center.",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "diameter_mm",
+          "opacity",
+          "color",
+          "crosshair"
+        ],
+        "title": "MouseCursorSettings",
+        "description": "The circle the mouse draws where the user points, with a crosshair at\nits center."
+      },
+      "MouseDwellSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Click where the circle stays still for `time_ms`.",
+            "default": false
+          },
+          "time_ms": {
+            "type": "integer",
+            "maximum": 3000.0,
+            "minimum": 300.0,
+            "title": "Time Ms",
+            "description": "How long the circle stays still to click (ms).",
+            "default": 800
+          },
+          "toolbar": {
+            "type": "boolean",
+            "title": "Toolbar",
+            "description": "Show a toolbar of click types (left, double, right, drag, and dwell clicking off), chosen by dwelling on one, for the next dwell click.",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "time_ms",
+          "toolbar"
+        ],
+        "title": "MouseDwellSettings",
+        "description": "Clicking by holding the circle still, as well as with gestures."
+      },
+      "MouseMeta": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/MouseActionMeta"
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/MouseSettings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actions",
+          "defaults"
+        ],
+        "title": "MouseMeta",
+        "description": "What the mouse settings (`mouse`) can hold: the actions a gesture can\ntrigger (the fields of `bindings`), and the defaults."
+      },
+      "MouseSettings": {
+        "properties": {
+          "bindings": {
+            "$ref": "#/components/schemas/MouseBindings"
+          },
+          "cursor": {
+            "$ref": "#/components/schemas/MouseCursorSettings"
+          },
+          "follow": {
+            "type": "string",
+            "enum": [
+              "always",
+              "click"
+            ],
+            "title": "Follow",
+            "description": "When the pointer moves: always, following the circle (so hovering works), or only when a click fires.",
+            "default": "always"
+          },
+          "targeting": {
+            "$ref": "#/components/schemas/MouseTargetingSettings"
+          },
+          "monitor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitor",
+            "description": "The monitor tracking was calibrated on, by name; null for the main one."
+          },
+          "lost_after_ms": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 100.0,
+            "title": "Lost After Ms",
+            "description": "Without a position for this long (ms), the circle shows that the face is lost, and clicks are ignored.",
+            "default": 1000
+          },
+          "dwell": {
+            "$ref": "#/components/schemas/MouseDwellSettings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bindings",
+          "cursor",
+          "follow",
+          "targeting",
+          "monitor",
+          "lost_after_ms",
+          "dwell"
+        ],
+        "title": "MouseSettings",
+        "description": "The settings of Eyetek Mouse, a desktop app to come (a separate package,\nbuilt on the API) that moves the system's pointer where the user points\nand clicks with gestures. Each profile has its own."
+      },
+      "MouseTargetingSettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "snap",
+              "exact"
+            ],
+            "title": "Mode",
+            "description": "snap: on the likeliest control within the circle (a button, link or field, found through the system's accessibility tree, else from the screen's pixels); exact: on the crosshair.",
+            "default": "snap"
+          },
+          "zoom": {
+            "type": "string",
+            "enum": [
+              "never",
+              "when_unsure",
+              "always"
+            ],
+            "title": "Zoom",
+            "description": "When a click first magnifies what's under the circle, to pick within it: never, when the control is unsure, or always.",
+            "default": "when_unsure"
+          },
+          "magnification": {
+            "type": "number",
+            "maximum": 8.0,
+            "minimum": 1.5,
+            "title": "Magnification",
+            "description": "How much the zoom magnifies.",
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "zoom",
+          "magnification"
+        ],
+        "title": "MouseTargetingSettings",
+        "description": "Where a click lands."
       },
       "PipelineConfig": {
         "properties": {
@@ -2739,9 +3087,9 @@
         "properties": {
           "version": {
             "type": "integer",
-            "const": 5,
+            "const": 7,
             "title": "Version",
-            "default": 5
+            "default": 7
           },
           "autostart": {
             "type": "boolean",
@@ -2754,6 +3102,9 @@
           },
           "gestures": {
             "$ref": "#/components/schemas/GestureSettings"
+          },
+          "mouse": {
+            "$ref": "#/components/schemas/MouseSettings"
           },
           "extra_cameras": {
             "items": {
@@ -2782,6 +3133,7 @@
           "autostart",
           "tracking",
           "gestures",
+          "mouse",
           "extra_cameras",
           "screen",
           "cameras"
@@ -3673,8 +4025,28 @@
         "title": "RawPositionPartModel",
         "type": "object"
       },
+      "SettingsEvent": {
+        "description": "The settings in use changed: the machine's, with the active profile's,\nas GET /settings returns them. Sent when the saved settings change, and\nwhen another profile becomes active; and first on an event stream that\nasks for settings events.",
+        "properties": {
+          "type": {
+            "const": "settings",
+            "default": "settings",
+            "title": "Type",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          }
+        },
+        "required": [
+          "type",
+          "settings"
+        ],
+        "title": "SettingsEvent",
+        "type": "object"
+      },
       "StatusEvent": {
-        "description": "The server's status changed (sent first on every event stream).",
+        "description": "The server's status changed (sent first on an event stream that asks\nfor status events, as the default types do).",
         "properties": {
           "type": {
             "const": "status",

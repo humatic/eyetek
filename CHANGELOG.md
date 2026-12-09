@@ -1,9 +1,95 @@
 # Changelog
 
 Notable changes to Eyetek, newest first. Its packages, `eyetek`,
-`eyetek-client` and `eyetek-demo`, share these versions, which come from
-the repository's `v*` tags. See [Status and roadmap](docs/status.md) for
-what's planned.
+`eyetek-client`, `eyetek-demo`, `eyetek-mouse` and `eyetek-app`, share
+these versions, which come from the repository's `v*` tags. See
+[Status and roadmap](docs/status.md) for what's planned.
+
+
+## Unreleased
+
+### Added
+
+- **Eyetek Mouse**, a desktop app in a package of its own (`eyetek-mouse`),
+  moves the computer's mouse pointer where you point and clicks with your
+  gestures. A semi-transparent circle follows where you point (from
+  `position` events, or `joystick` events in the Body mode), and the pointer
+  follows it, or only moves to click. A click lands where you pointed just
+  before the gesture began, since making a face moves it. Clicks are holds:
+  a short gesture clicks, and one held about a second drags once the circle
+  moves away, following the circle and dropping where you looked as it
+  ended. The circle goes past the calibrated monitor's edges onto the
+  monitors beside it. While a scroll gesture
+  lasts, looking above or below where it started scrolls. The pause gesture
+  pauses and resumes; held for a second, it opens a menu of four big tiles
+  (Resume, Settings, Calibrate, Quit), chosen by looking at one until it
+  fills. While your face is lost, held buttons are let go and gestures don't
+  click. Moving a real mouse pauses it for 3 seconds (except under Wayland),
+  and a tray icon, where the desktop has one, pauses and quits it too. Its
+  settings are on the web app's **Mouse** page, and changes apply while it
+  runs. A click goes to the likeliest control near where you pointed: the
+  one you pointed at, else the nearest the circle reaches, outlined a
+  moment. The controls come from the system's accessibility tree (UI
+  Automation on Windows, the AX API on macOS, AT-SPI on Linux), else from
+  shapes in the screen's pixels. When two are about as near, a zoom
+  magnifies what's around the circle, and the click gesture made again
+  clicks what you point at in it. Dwell clicking, if turned on, clicks
+  where the circle stays still a moment (a ring fills meanwhile), once per
+  look, as a toolbar at the screen's edge chooses: left, double, right,
+  drag (a dwell presses, the next drops), or off. Run it with `eyetek mouse` (or
+  `eyetek-mouse`) while `eyetek serve` runs: it starts tracking if it isn't
+  running, and stops it again on quit (`--no-start` leaves it alone).
+  `eyetek mouse doctor` checks the pointer backend and its permission, the
+  monitors, the server, calibration and the bound gestures; `--dry-run`
+  draws the circle and logs clicks without moving the pointer or clicking.
+  It moves the pointer with SendInput on Windows, Quartz events on macOS
+  (with the Accessibility permission), XTest on Linux with X11, and
+  `/dev/uinput` on Wayland (with permission to write it). Where the circle
+  can't be drawn (Wayland, X11 without a compositor), desktop
+  notifications say what its badge would, and the menu opens full screen. It has only been tried on Linux with X11 so far. A source
+  install includes it; with pip, `pip install eyetek-mouse`.
+- **Eyetek App** (`eyetek-app`, a package of its own) runs Eyetek as one
+  desktop app, for installers to start: a tray icon (a menu bar item on
+  macOS) that starts Eyetek's server and Eyetek Mouse as its child
+  processes, opens the web app once the server answers, and stops both on
+  **Quit**. Its menu opens Eyetek, pauses or resumes the mouse, turns
+  **Mouse control** on or off (remembered), opens the mouse's settings,
+  turns **Start at login** on or off (an XDG autostart entry, a
+  LaunchAgent, or the registry's Run key, with `--login`: no browser), and
+  opens the logs folder (the app's, the server's and the mouse's logs, in
+  Eyetek's data folder). A server or the mouse that crashes starts again,
+  until it has crashed three times in a minute. A server already running,
+  or starting, is used and left running. Starting the app again while it
+  runs opens the web app. Where there's no tray, a small window has the
+  same actions. Run it with `eyetek-app`. It has only been tried on Linux
+  so far, and isn't packaged as an installer yet.
+- **Mouse** in the web app, a new page after Gestures, holds the settings
+  of Eyetek Mouse. **Mouse → Gestures** chooses the gesture for each
+  action (left, double, right and middle click, scroll, pause and
+  settings; a gesture triggers at most one), **Mouse → Cursor** the circle
+  the mouse draws where you point (diameter, opacity, color, crosshair),
+  **Mouse → Clicking** when the pointer follows the circle, where a click
+  lands (the likeliest control within the circle, or its crosshair) and
+  whether a click first zooms in and by how much, and how long without a
+  position counts as lost, **Mouse → Dwell clicking** whether holding the
+  circle still clicks, after how long, and with the toolbar, and **Mouse →
+  Screen** the monitor tracking was calibrated on. Over the API, it's the
+  `mouse` section of the settings, kept per profile like `tracking` and
+  `gestures` (`bindings`, `cursor`, `follow`, `targeting`, `monitor`,
+  `lost_after_ms` and `dwell`), with the actions and the
+  section's defaults in `/meta` (`mouse`). The overview has a Mouse card.
+- `settings` events: the settings in use (the machine's with the active
+  profile's, as `GET /api/v1/settings` returns them), sent whenever the
+  saved settings change or another profile becomes active. Ask for them
+  by name over the WebSocket (the default types are unchanged), where the
+  current settings come first; the ZeroMQ relay forwards them like the
+  rest. Python client: `SettingsEvent`.
+
+### Changed
+
+- The settings file is version 7, and profiles version 6; older ones are
+  updated, gaining the `mouse` section with its defaults (dwell clicking
+  off).
 
 
 ## 0.10.0 (2026-11-06)

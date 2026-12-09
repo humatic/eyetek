@@ -24,7 +24,7 @@ from ..pipeline import PipelineError
 from ..registry import ModelNotFound
 from ..settings import ProfileError, ProfileNotFound, SettingsTooNew
 from . import routes, sessions, video, ws
-from .schemas import API_VERSION, JobEvent, StatusEvent
+from .schemas import API_VERSION, JobEvent, SettingsEvent, StatusEvent
 from .security import SecurityConfig, SecurityMiddleware
 
 
@@ -56,6 +56,7 @@ EVENT_MODELS = [
     JoystickEvent,
     StatusEvent,
     JobEvent,
+    SettingsEvent,
 ]
 
 

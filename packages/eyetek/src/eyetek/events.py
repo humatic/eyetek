@@ -149,6 +149,7 @@ EVENT_TYPES = {
     "joystick": ep.JOYSTICK_EVENT,
     "status": ep.ENGINE_EVENT,
     "job": ep.ENGINE_EVENT,
+    "settings": ep.ENGINE_EVENT,
 }
 
 EventTypeName = Literal[
@@ -161,6 +162,7 @@ EventTypeName = Literal[
     "joystick",
     "status",
     "job",
+    "settings",
 ]
 assert set(EventTypeName.__args__) == set(EVENT_TYPES)
 

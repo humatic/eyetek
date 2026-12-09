@@ -34,6 +34,37 @@ export const LEAN_SOURCES: Record<Schemas["JoystickSettings"]["landmarks"], stri
   shoulders: "Shoulder landmarks",
 }
 
+interface Choice {
+  label: string
+  description: string
+}
+
+// When Eyetek Mouse moves the system's pointer (mouse.follow)
+export const MOUSE_FOLLOW: Record<Schemas["MouseSettings"]["follow"], Choice> = {
+  always: { label: "Always", description: "The pointer follows the circle, so hovering works." },
+  click: {
+    label: "On clicks",
+    description: "The pointer only moves when a click fires, so looking around doesn't open menus.",
+  },
+}
+
+// Where a click lands (mouse.targeting.mode)
+export const MOUSE_TARGETING: Record<Schemas["MouseTargetingSettings"]["mode"], Choice> = {
+  snap: {
+    label: "On the likeliest control",
+    description:
+      "A button, link or field within the circle, found through the system's accessibility tree, else from the screen's pixels.",
+  },
+  exact: { label: "On the crosshair", description: "Exactly at the circle's center, whatever is there." },
+}
+
+// When a click first zooms in on what's under the circle (mouse.targeting.zoom)
+export const MOUSE_ZOOM: Record<Schemas["MouseTargetingSettings"]["zoom"], string> = {
+  never: "Never",
+  when_unsure: "When unsure",
+  always: "Always",
+}
+
 export function formatDate(ms?: number | null) {
   if (!ms) return "Unknown date"
   return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })

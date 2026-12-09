@@ -81,6 +81,22 @@ webui-check:
 webui-build:
     cd webui && npm run build
 
+# Install the site's dependencies (Node: see site/.nvmrc)
+site-setup:
+    cd site && npm ci
+
+# Run the site's dev server, with the docs copied from this checkout
+site-dev *args:
+    cd site && npm run dev -- {{args}}
+
+# Build the site into site/dist, with the docs copied from this checkout
+site-build:
+    cd site && npm run build
+
+# Deploy site/dist to S3 and CloudFront (SITE_BUCKET, SITE_DISTRIBUTION_ID)
+site-deploy:
+    cd site && npm run deploy
+
 # Run the Qt demo app
 demo *args:
     uv run eyetek demo {{args}}

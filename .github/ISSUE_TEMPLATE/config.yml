@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/humatic/eyetek/security/advisories/new
+    about: Report it privately, not in an issue.
+  - name: Documentation
+    url: https://eyetek.io/docs/
+    about: Installation, the user guide, troubleshooting and the FAQ.

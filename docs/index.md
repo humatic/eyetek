@@ -3,7 +3,8 @@
 Eyetek is an open-source engine for webcam eye, head and gesture
 tracking. It follows your head and eyes to tell where on the screen you're
 looking, and recognizes facial and body gestures that you teach it. Apps
-built on it turn those into actions. New here? Start with the
+built on it turn those into actions, like Eyetek Mouse, which moves the
+mouse pointer and clicks. New here? Start with the
 [README](https://github.com/humatic/eyetek#readme).
 
 
@@ -12,7 +13,8 @@ built on it turn those into actions. New here? Start with the
 - [Installation](installation.md): requirements, installing, and where
   Eyetek keeps your data.
 - [User guide](user-guide.md): the web app, calibrating tracking,
-  teaching gestures, and starting Eyetek at login.
+  teaching gestures, moving the mouse pointer with [Eyetek
+  Mouse](user-guide.md#eyetek-mouse), and starting Eyetek at login.
 - [Raspberry Pi 5](raspberry-pi.md): installing on a Raspberry Pi.
 
 

@@ -1,22 +1,19 @@
-import { Crosshair, Hand, Play, Square, Target, TriangleAlert, X } from "lucide-react"
+import { Crosshair, Hand, MousePointer2, Play, Square, Target, TriangleAlert, X } from "lucide-react"
 import { Link } from "react-router"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { ErrorAlert, PageHeader, StateBadge } from "@/components/common"
-import { useProfileId } from "@/components/Profiles"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
-import { findCameras, trackingCameras } from "@/lib/cameras"
 import { gestureLabel } from "@/lib/labels"
 import { useAction } from "@/state/useAction"
 import { useServer } from "@/state/server"
-import { useData } from "@/state/useData"
+import { useGestureModel } from "@/state/useGestureModel"
 import { useGestureTraining } from "@/state/useGestureTraining"
-import { useSettings } from "@/state/useSettings"
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -30,17 +27,7 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 // Gestures recorded since the camera's model was last trained: they aren't
 // recognized until it's trained again
 function UntrainedGestures() {
-  const profileId = useProfileId()
-  const { settings } = useSettings()
-  const { data: cameras } = useData(api.cameras, [])
-  const camera =
-    settings && cameras
-      ? (findCameras(settings.gestures.cameras, cameras)[0] ?? trackingCameras(settings.tracking.cameras, cameras)[0])
-      : undefined
-  const { data, reload } = useData(
-    () => (camera ? api.cameraGestures(camera.camera_uid) : Promise.resolve(null)),
-    [camera?.camera_uid, profileId],
-  )
+  const { camera, data, reload } = useGestureModel()
   const { training, train } = useGestureTraining(camera?.camera_uid, (done) => {
     reload()
     if (done.state === "succeeded") toast.success("Gesture model trained")
@@ -203,7 +190,7 @@ export function OverviewPage() {
         </Card>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
@@ -236,6 +223,23 @@ export function OverviewPage() {
           <CardContent className="flex flex-wrap gap-3">
             <Button variant="outline" asChild>
               <Link to="/gestures">Set up gestures</Link>
+            </Button>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <MousePointer2 className="size-5 text-primary" aria-hidden />
+              Mouse
+            </CardTitle>
+            <CardDescription>
+              Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with
+              gestures. Start it with eyetek mouse.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button variant="outline" asChild>
+              <Link to="/mouse">Set up the mouse</Link>
             </Button>
           </CardContent>
         </Card>

@@ -31,6 +31,7 @@ from .models import (
     JobEvent,
     PipelineConfig,
     PositionEvent,
+    SettingsEvent,
     StatusEvent,
 )
 from .screen import px_per_cm
@@ -55,6 +56,7 @@ __all__ = [
     "NotFound",
     "PipelineConfig",
     "PositionEvent",
+    "SettingsEvent",
     "StatusEvent",
     "Unauthorized",
     "models",

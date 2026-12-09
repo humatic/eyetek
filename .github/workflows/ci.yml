@@ -48,6 +48,24 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags give the docs their version
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -76,6 +94,7 @@ jobs:
             --all-extras --group dev -o constraints.txt
           uv pip install --torch-backend cpu -c constraints.txt \
             -e packages/eyetek -e packages/eyetek-client -e packages/eyetek-demo \
+            -e packages/eyetek-mouse -e packages/eyetek-app \
             --group dev
       - run: uv run --no-sync pytest
 

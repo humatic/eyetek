@@ -27,7 +27,7 @@ from eyetek.event_proxy import (
 )
 from eyetek.events import bus_to_event
 from eyetek.gestures import Gesture, GestureState
-from eyetek.messages import DiscreteGesture, RawGesture
+from eyetek.messages import DiscreteGesture, EngineEvent, RawGesture
 from eyetek.pipeline import PipelineError
 from eyetek.settings import ProfileNotFound
 
@@ -38,6 +38,31 @@ def wait_for(predicate, timeout=60, interval=0.1):
         if time.monotonic() > deadline:
             raise TimeoutError("Condition not met")
         time.sleep(interval)
+
+
+def subscribe_engine_events(zmq_mgr):
+    """
+    The engine's events from the bus, once the subscription is known to
+    work: ZMQ drops what's published before it reaches the publisher (its
+    "slow joiner"), so a probe goes through the bus until it comes back,
+    rather than a sleep that a slow runner can outlast. Read with
+    engine_events(), which leaves out the probes still to arrive.
+    """
+    socket = subscribe_events(zmq_mgr, filters=[ENGINE_EVENT])
+    sink = zmq_mgr.connect("PUB", get_event_sink_addr())
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        send_event(sink, EngineEvent(dict(type="probe")))
+        if socket.poll(100) and any(
+            e["type"] == "probe" for e in engine_events(zmq_mgr, socket)
+        ):
+            return socket
+    raise TimeoutError("The bus passes nothing on")
+
+
+def engine_events(zmq_mgr, socket):
+    events = [bus_to_event(*parts) for parts in zmq_mgr.recv_all(socket)]
+    return [e for e in events if e]
 
 
 def state(engine):
@@ -277,19 +302,50 @@ def test_profile_switch_reports_what_cant_run(make_engine, video_camera):
 def test_status_events_reach_the_bus(make_engine, video_camera):
     engine = make_engine([video_camera])
     with ZmqManager() as zmq_mgr:
-        socket = subscribe_events(zmq_mgr, filters=[ENGINE_EVENT])
-        time.sleep(0.5)  # let the subscription propagate
+        socket = subscribe_engine_events(zmq_mgr)
         engine.apply(PipelineConfig())
         events = []
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if socket.poll(200):
-                events.append(bus_to_event(*socket.recv_multipart()))
-                if events[-1]["status"]["pipeline"]["state"] == "running":
+                events += [
+                    e
+                    for e in engine_events(zmq_mgr, socket)
+                    if e["type"] != "probe"
+                ]
+                if events and (
+                    events[-1]["status"]["pipeline"]["state"] == "running"
+                ):
                     break
     assert {e["type"] for e in events} == {"status"}
     states = [e["status"]["pipeline"]["state"] for e in events]
     assert states[0] == "starting" and states[-1] == "running"
+
+
+def test_settings_events_reach_the_bus(make_engine, video_camera):
+    engine = make_engine([video_camera])
+    with ZmqManager() as zmq_mgr:
+        socket = subscribe_engine_events(zmq_mgr)
+        # A change to the settings in use; another profile's own settings
+        # changing isn't one, until that profile becomes active
+        engine.settings.update(dict(tracking=dict(mode="head")))
+        engine.create_profile("Alex")
+        engine.settings.update(dict(tracking=dict(mode="eyes")), "alex")
+        engine.activate_profile("alex")
+        events = []
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and len(events) < 2:
+            if socket.poll(200):
+                events += [
+                    e
+                    for e in engine_events(zmq_mgr, socket)
+                    if e["type"] == "settings"
+                ]
+    modes = [e["settings"]["tracking"]["mode"] for e in events]
+    assert modes == ["head", "eyes"]
+    assert events[-1]["settings"] == engine.settings.get().model_dump(
+        mode="json"
+    )
 
 
 def test_stopping_ends_active_gestures(make_engine, video_camera):

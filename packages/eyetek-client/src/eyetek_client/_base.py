@@ -77,6 +77,7 @@ EVENT_MODELS = {
     "joystick": m.JoystickEvent,
     "status": m.StatusEvent,
     "job": m.JobEvent,
+    "settings": m.SettingsEvent,
 }
 
 DEFAULT_EVENT_TYPES = ("position", "gesture", "status", "job")

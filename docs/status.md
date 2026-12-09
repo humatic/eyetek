@@ -49,7 +49,8 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Several cameras at once | Works: any cameras can track, detect gestures, or both, and extra cameras can stream for watching and recording. Little tested with real webcams so far |
 | Desktop demo app (Qt) | Transitional: its own package, `eyetek-demo`. The web app calibrates and records, and is replacing it |
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
-| Moving the mouse pointer, clicking, typing | Not included. Apps built on Eyetek do this |
+| Moving the mouse pointer and clicking, with [Eyetek Mouse](user-guide.md#eyetek-mouse) | Experimental: its own package, `eyetek-mouse`. Tried on Linux with X11 only so far; Windows, macOS and Wayland are untested |
+| Typing | Not included. Apps built on Eyetek do this |
 | Install with `pip install eyetek` | Not yet: Eyetek isn't on PyPI yet |
 
 <!-- Add features here as they land, with a link to their docs. -->
@@ -59,9 +60,10 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 
 During alpha:
 
-- **One version for everything.** The `eyetek` and `eyetek-client`
-  packages are released together with the same version. Use the same
-  version of both.
+- **One version for everything.** The `eyetek`, `eyetek-client` and
+  `eyetek-mouse` packages are released together with the same version.
+  Use the same version of each (`eyetek-mouse doctor` checks that the
+  server's matches).
 - **The API may change.** The HTTP API is versioned in its paths
   (`/api/v1`). Until 1.0, it and the event formats may still change
   between releases. The changelog lists such changes.
@@ -77,5 +79,8 @@ Planned next:
 - **A release on PyPI**, so that `pip install eyetek` works.
 - **Trying macOS and Windows with real webcams**, and documenting
   starting Eyetek at login there.
+- **Eyetek Mouse's next steps**: trying it on Windows, macOS and Wayland,
+  and on Wayland, a circle and click targeting where the desktop allows
+  them.
 
 <!-- Add planned work here; move it to the changelog when it ships. -->

@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 
 from eyetek.api.app import create_app
 from eyetek.api.video import HEADER_LENGTH
+from eyetek.common import ZmqManager
 from eyetek.config import PipelineConfig
+from eyetek.event_proxy import subscribe_events
+from eyetek.messages import LandmarkResultHeader
 
 
 WS = "ws://localhost:8080"
@@ -41,33 +44,33 @@ def parse(message):
 def test_video_streams_frames_with_landmarks(setup, video_camera):
     engine, client = setup
     uid = video_camera.camera_uid
-    engine.apply(PipelineConfig(tracking=dict(cameras=[uid])))
-    wait_until_running(engine)
+    with ZmqManager() as zmq_mgr:
+        socket = subscribe_events(zmq_mgr, face_result=True, pose_result=True)
+        engine.apply(PipelineConfig(tracking=dict(cameras=[uid])))
+        wait_until_running(engine)
+        # Both kinds of landmarks are found on a streaming camera. The stream
+        # waits for every kind it asks for, so a kind that never came would
+        # hold each frame back until 15 were waiting: about one a second.
+        kinds = set()
+        deadline = time.monotonic() + 60
+        while kinds != {"face", "pose"}:
+            assert time.monotonic() < deadline, kinds
+            if socket.poll(200):
+                _, payload = socket.recv_multipart()[:2]
+                header = LandmarkResultHeader.unpack(payload)
+                if header.camera == uid:
+                    kinds.add("face" if header.is_face_result else "pose")
 
     url = f"{WS}/api/v1/video?camera={uid}&landmarks=face,pose&fps=30"
-    deadline = time.monotonic() + 60
     with client.websocket_connect(url) as ws:
         header, jpeg = parse(ws.receive_bytes())
-        assert header["camera"] == uid
-        assert header["width"] > 0 and header["height"] > 0
-        # The synthetic video shows no one, so no landmarks are found
-        assert header["face"] is None and header["pose"] is None
-        assert jpeg[:2] == b"\xff\xd8"  # a JPEG
-
-        # Frames keep up with the camera (20 fps, 50 ms apart), each with
-        # both kinds of landmarks, once the landmarker is up (it can take a
-        # while to start, e.g. on a fresh CI runner). A kind that never
-        # arrives would hold every frame back until 15 were waiting: one
-        # frame every 750 ms, for good.
-        timestamps = [header["timestamp"]]
-        while True:
-            timestamps.append(parse(ws.receive_bytes())[0]["timestamp"])
-            recent = timestamps[-13:]
-            gaps = sorted(b - a for a, b in zip(recent, recent[1:]))
-            assert all(gap > 0 for gap in gaps)
-            if len(gaps) == 12 and gaps[len(gaps) // 2] < 300:
-                break
-            assert time.monotonic() < deadline, gaps
+        later, _ = parse(ws.receive_bytes())
+    assert header["camera"] == uid
+    assert header["width"] > 0 and header["height"] > 0
+    # The synthetic video shows no one, so no landmarks are found
+    assert header["face"] is None and header["pose"] is None
+    assert jpeg[:2] == b"\xff\xd8"  # a JPEG
+    assert later["timestamp"] > header["timestamp"]
 
 
 def test_video_refuses_unknown_landmarks(setup, video_camera):

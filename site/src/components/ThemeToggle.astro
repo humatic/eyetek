@@ -1,0 +1,39 @@
+---
+// Switches light and dark, and remembers the choice. Base.astro applies it
+// before paint; this only toggles the class and saves.
+---
+
+<button
+  type="button"
+  id="theme-toggle"
+  class="ml-1 inline-flex size-9 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-foreground"
+  aria-label="Switch to dark mode"
+>
+  <svg class="size-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4"></circle>
+    <path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"></path>
+  </svg>
+  <svg class="hidden size-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"></path>
+  </svg>
+</button>
+
+<script>
+  const button = document.getElementById("theme-toggle")
+  const root = document.documentElement
+  const label = () => {
+    button?.setAttribute(
+      "aria-label",
+      root.classList.contains("dark") ? "Switch to light mode" : "Switch to dark mode",
+    )
+  }
+  label()
+  button?.addEventListener("click", () => {
+    const dark = root.classList.toggle("dark")
+    try {
+      localStorage.setItem("theme", dark ? "dark" : "light")
+    } catch {}
+    label()
+    document.dispatchEvent(new CustomEvent("themechange", { detail: { dark } }))
+  })
+</script>

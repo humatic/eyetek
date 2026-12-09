@@ -1,0 +1,9 @@
+Eyetek
+Copyright 2026 Humatic Labs
+
+This product includes software developed at Humatic Labs.
+
+This product bundles MediaPipe model files (face_landmarker.task and
+pose_landmarker_lite.task) from Google's MediaPipe project
+(https://github.com/google-ai-edge/mediapipe), licensed under the Apache
+License, Version 2.0.

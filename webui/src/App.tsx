@@ -8,6 +8,7 @@ import { GestureCalibratePage } from "@/pages/GestureCalibrate"
 import { GesturesPage } from "@/pages/Gestures"
 import { GestureTestPage } from "@/pages/GestureTest"
 import { MonitorPage } from "@/pages/Monitor"
+import { MousePage } from "@/pages/Mouse"
 import { OverviewPage } from "@/pages/Overview"
 import { ScreenSizePage } from "@/pages/ScreenSize"
 import { SystemPage } from "@/pages/System"
@@ -41,6 +42,7 @@ export function App() {
                 <Route path="/gestures" element={<GesturesPage />} />
                 <Route path="/gestures/calibrate/:name" element={<GestureCalibratePage />} />
                 <Route path="/gestures/test" element={<GestureTestPage />} />
+                <Route path="/mouse" element={<MousePage />} />
                 <Route path="/monitor" element={<MonitorPage />} />
                 <Route path="/cameras/:uid" element={<CameraPage />} />
                 <Route path="/system" element={<SystemPage />} />

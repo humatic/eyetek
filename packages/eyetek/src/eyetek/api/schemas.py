@@ -18,6 +18,8 @@ from ..gestures import (
     Gesture,
     get_gesture_group,
 )
+from ..mouse import MOUSE_ACTIONS, MouseAction, MouseActionKind
+from ..settings import MouseSettings, Settings
 from ..tracking import DEFAULT_TRACK_MODE, TRACK_MODES
 
 
@@ -40,10 +42,25 @@ class Info(ResponseModel):
 
 
 class StatusEvent(ResponseModel):
-    """The server's status changed (sent first on every event stream)."""
+    """
+    The server's status changed (sent first on an event stream that asks
+    for status events, as the default types do).
+    """
 
     type: Literal["status"] = "status"
     status: EngineStatus
+
+
+class SettingsEvent(ResponseModel):
+    """
+    The settings in use changed: the machine's, with the active profile's,
+    as GET /settings returns them. Sent when the saved settings change, and
+    when another profile becomes active; and first on an event stream that
+    asks for settings events.
+    """
+
+    type: Literal["settings"] = "settings"
+    settings: Settings
 
 
 class JobEvent(ResponseModel):
@@ -172,6 +189,29 @@ class DwellPresetMeta(ResponseModel):
     default: bool = False
 
 
+class MouseActionMeta(ResponseModel):
+    """An action of Eyetek Mouse that a gesture can trigger."""
+
+    id: MouseAction
+    label: str
+    description: str
+    kind: MouseActionKind = Field(
+        description="click: fires when the gesture starts; hold: lasts as "
+        "long as the gesture does (a button stays down, so a short gesture "
+        "clicks and a long one drags); special: controls the mouse itself."
+    )
+
+
+class MouseMeta(ResponseModel):
+    """
+    What the mouse settings (`mouse`) can hold: the actions a gesture can
+    trigger (the fields of `bindings`), and the defaults.
+    """
+
+    actions: list[MouseActionMeta]
+    defaults: MouseSettings
+
+
 class Range(ResponseModel):
     min: float
     max: float
@@ -248,6 +288,7 @@ class Meta(ResponseModel):
     tracking_calibration: TrackingCalibrationMeta
     gesture_calibration: GestureCalibrationMeta
     target_recording: TargetRecordingMeta
+    mouse: MouseMeta
 
 
 # What calibration sessions accept, and what clients start from
@@ -357,6 +398,18 @@ def get_meta():
         target_recording=TargetRecordingMeta(
             defaults=TargetRecordingDefaults(**TARGET_RECORDING_DEFAULTS),
             limits=_ranges(TARGET_RECORDING_LIMITS),
+        ),
+        mouse=MouseMeta(
+            actions=[
+                MouseActionMeta(
+                    id=action,
+                    label=info.label,
+                    description=info.description,
+                    kind=info.kind,
+                )
+                for action, info in MOUSE_ACTIONS.items()
+            ],
+            defaults=MouseSettings(),
         ),
     )
 

@@ -10,7 +10,9 @@ apps that use it.
 - [Tracking](#tracking)
 - [Calibrate tracking](#calibrate-tracking)
 - [Test tracking](#test-tracking)
+- [Record targets](#record-targets)
 - [Gestures](#gestures)
+- [Eyetek Mouse](#eyetek-mouse)
 - [Monitor](#monitor)
 - [Tips for good results](#tips-for-good-results)
 - [Start Eyetek at login](#start-eyetek-at-login)
@@ -33,7 +35,9 @@ event comes many times a second. A gesture event comes whenever a gesture
 starts or stops.
 
 Eyetek itself doesn't move your mouse pointer or press keys. Apps built on
-it decide what a position or a gesture does. See
+it decide what a position or a gesture does. [Eyetek
+Mouse](#eyetek-mouse), which comes with Eyetek, is one: it moves the
+pointer where you point, and clicks with your gestures. See
 [Integration](integration.md) for how apps connect.
 
 Everything runs on your computer. Video is processed as it arrives, and
@@ -275,6 +279,293 @@ gestures you want first, then train once.
 ![Screenshot coming soon: testing gestures](images/gesture-test.png)
 
 
+## Eyetek Mouse
+
+Eyetek Mouse moves your computer's mouse pointer where you point, and
+clicks when you make a gesture. It's a desktop app that comes with
+Eyetek, and runs while `eyetek serve` does. You set it up on the web
+app's [Mouse page](#the-mouse-page). It's new and experimental: so far,
+it has only been tried on Linux with X11.
+
+### Start Eyetek Mouse
+
+1. **Get Eyetek ready**: [calibrate tracking](#calibrate-tracking), and
+   [record and train](#gestures) the gestures you want to click with. To
+   start with, Pucker left-clicks, Smile double-clicks, Blink either
+   right-clicks and Brows up pauses; the **Mouse** page changes that.
+2. **Check your setup**, with `eyetek serve` running:
+
+    ```bash
+    eyetek mouse doctor
+    ```
+
+    It checks that the pointer can be moved, with any permission it
+    needs (see [Set up your computer](#set-up-your-computer)), your
+    monitors, that the circle can be drawn, that Eyetek is running and
+    the same version, tracking and its calibration, the screen size,
+    that each gesture you've chosen is trained and reported, and whether
+    clicks can find controls (the accessibility tree, and grabbing the
+    screen). Fix what it marks as a problem.
+
+3. **Try your gestures safely**: `eyetek mouse --dry-run` draws the
+   circle and writes each click in the terminal, without moving the
+   pointer or clicking.
+4. **Start it**:
+
+    ```bash
+    eyetek mouse
+    ```
+
+    It starts tracking if it isn't running, and then stops it again when
+    it quits (`--no-start` leaves tracking alone). If Eyetek isn't
+    running yet, it keeps trying to connect. A badge at the top of the
+    screen says what's wrong, if anything: e.g. that tracking is off, or
+    that gestures are off for the profile, so the circle moves but
+    nothing clicks.
+
+A source install includes Eyetek Mouse; with pip, install it with `pip
+install eyetek-mouse`. `eyetek-mouse` is the same command. Its options
+are in [Command line](cli.md#eyetek-mouse).
+
+### Point and click
+
+A semi-transparent circle follows where you point, with a small crosshair
+at its center. It goes on past the edges of the monitor you calibrated on,
+onto your other monitors, as your display settings arrange them (at the
+calibrated monitor's pixel density, so it's most accurate when they're
+alike). With **Mouse → Clicking → Pointer follows** set to
+*Always*, the pointer follows the circle; with *On clicks*, it only moves
+to click. In the Body tracking mode, leaning moves the circle like a
+joystick.
+
+- **Click**: make the left-click gesture. The click lands where you
+  pointed just before the gesture began, since making a face moves your
+  head a little.
+- **Drag**: hold the left-click gesture for about a second while you
+  look away from where it went down (by the circle's radius, and at
+  least 5 mm), then look where to drop. The button stays down while the
+  gesture lasts, and what you drag follows the circle. Eyetek notices a
+  gesture's end about half a second late, so the drop goes back to where
+  the circle was then: where you looked when you ended the gesture. A
+  shorter gesture is a click, wherever you look as it ends.
+- **Double click**: two left clicks where you point.
+- **Right click** and **middle click** work like the left click, and hold
+  too.
+- **Scroll**, if you give it a gesture: hold the gesture, and look above
+  or below where it started, beyond the circle's edge. The farther you
+  look, the faster it scrolls.
+- **Settings**, if you give it a gesture, opens the Mouse page in your
+  browser.
+
+### Where a click lands
+
+A click goes to the likeliest control near where you pointed, so that it
+needn't be exact:
+
+- **On a control** (a button, link, field, check box, tab, menu item, list
+  row...): there, kept a little inside its edges.
+- **Beside one**: on the nearest control the circle reaches. It's outlined
+  a moment, so you see what was clicked.
+- **Between two about as near**: the **zoom** opens instead. It shows
+  what's around the circle, magnified, in a box with a colored border.
+  Point at what you want in it, and make the click gesture again: it
+  clicks there. Look before you click: a gesture made the instant the zoom
+  appears is ignored, as your eyes hadn't reached it yet. Any click gesture works in the zoom (a double click, a
+  right click). The pause gesture closes it, as does pointing outside it
+  or leaving it for 10 seconds.
+- **Anywhere else**: on the crosshair.
+
+The controls come from the system's accessibility tree, which apps keep
+for screen readers. It says what can be clicked, and where. Where an app
+has none, Eyetek Mouse looks at the screen's pixels for shapes the size
+of a control. On Linux, GTK apps publish their controls, but browsers,
+Electron and Qt apps only once the desktop's accessibility is on. On
+GNOME:
+
+```bash
+gsettings set org.gnome.desktop.interface toolkit-accessibility true
+```
+
+Restart those apps after turning it on. Under Wayland, neither the
+accessibility tree nor the screen's pixels can be read, so clicks land on
+the crosshair, and there's no zoom. While Eyetek Mouse looks at the
+screen's pixels, or opens the zoom, the circle disappears for an instant,
+so that it isn't in the picture.
+
+To always click on the crosshair, or to use the zoom never or every time,
+see **Clicking** on [the Mouse page](#the-mouse-page).
+
+While your face is lost, while Eyetek Mouse is paused, and while tracking
+is off or Eyetek can't be reached, it lets go of any button held, and
+gestures don't click. When you resume, or your face is found again,
+gestures wait a moment (0.3 seconds) before they click again.
+
+Settings you change on the Mouse page apply right away, while Eyetek
+Mouse runs.
+
+### Dwell clicking
+
+With **Dwell click** on (on the Mouse page, under **Dwell clicking**),
+holding the circle still also clicks, for when gestures are tiring, or
+aren't trained yet. A ring around the circle fills while it stays still;
+when it's full (after 0.8 seconds, to start with), it clicks where the
+circle was, on the likeliest control there, as a gesture would. To click
+again, move the circle at least its own width away first: one look, one
+click. A gesture's click counts too, so holding still after one doesn't
+click twice. When Eyetek Mouse starts or resumes, or your face comes
+back, the circle needs to move before a dwell clicks, and none count
+while you make the pause gesture.
+
+A toolbar at the screen's right edge chooses what the next dwell click
+does: dwell on one of its tiles (or click it) to pick **Left** (the
+usual), **Double**, **Right**, or **Drag**: a dwell presses, the pointer
+follows the circle, and the next dwell drops. Double, right and drag are
+for one click, then it's back to left. **Off** stops dwell clicking until
+you pick another. **Toolbar** on the Mouse page hides it, if it's in the
+way; dwell clicks are then left clicks.
+
+In the zoom, a dwell on what it shows picks it, as the click that opened
+it (a gesture's, or the toolbar's kind), once you've looked at it.
+Under Wayland the toolbar can't be shown, nor the ring: dwell clicks are
+left clicks there.
+
+### Pause, the menu, and quitting
+
+- **Pause**: make the pause gesture (Brows up, to start with). The circle
+  dims, and a badge says how to resume. Make the gesture again to resume.
+- **The menu**: hold the pause gesture for a second. Four big tiles
+  appear: **Resume**, **Settings** (opens the Mouse page), **Calibrate**
+  (opens a new calibration in the web app, and pauses) and **Quit**. Look
+  at a tile for 1.5 seconds, until it fills, or look at it and make the
+  left-click gesture. The pause gesture closes the menu.
+- **Take over with a real mouse**: moving it pauses Eyetek Mouse for 3
+  seconds ("Paused while you use the mouse"), so that you or a helper can
+  use it. Under Wayland, Eyetek Mouse can't tell, so pause it first.
+- **The tray icon**, where your desktop has a tray, has **Pause** (or
+  **Resume**), **Open the menu**, **Settings** and **Quit**. GNOME shows
+  tray icons only with an extension.
+- **Quit** from the menu or the tray, or with Ctrl+C in its terminal.
+  Eyetek Mouse lets go of any button held as it quits.
+
+### Set up your computer
+
+| Platform | Moves the pointer with | Finds controls with | Setup | The circle |
+|---|---|---|---|---|
+| Windows | SendInput | UI Automation | None | Yes |
+| macOS | Quartz events | The AX API | The Accessibility permission, and Screen Recording for the zoom | Yes |
+| Linux, X11 | XTest | AT-SPI | None (the desktop's accessibility for browsers) | Yes, with a compositing manager |
+| Linux, Wayland | `/dev/uinput` | Nothing: clicks land on the crosshair | Permission to write `/dev/uinput` | No: notifications say what it would |
+
+Linux with X11 has been tried, and GNOME under Wayland in part (the menu
+and the notifications); Windows and macOS are untested. `eyetek mouse doctor` says what's missing on yours.
+
+- **Windows**: the windows of programs running as administrator ignore
+  Eyetek Mouse, unless it runs as administrator too. The circle is left
+  out of screen captures (from Windows 10 version 2004), so that it's not
+  in the zoom's picture: it doesn't show in screen recordings or shared
+  screens either.
+- **macOS**: the app that runs Eyetek Mouse, such as Terminal, needs the
+  Accessibility permission, in System Settings > Privacy & Security >
+  Accessibility. `eyetek mouse doctor` asks for it. Start Eyetek Mouse
+  again after allowing it. To find controls in the screen's pixels where
+  an app doesn't publish them, and for the zoom, it needs the Screen
+  Recording permission too, in the same place: Eyetek Mouse and its
+  doctor ask for it. Chrome and Electron apps
+  may not publish their web pages' controls until a screen reader has
+  asked them; there, clicks snap from the pixels.
+- **Linux, X11**: browsers, Electron and Qt apps publish their controls
+  only once the desktop's accessibility is on (see [Where a click
+  lands](#where-a-click-lands)).
+- **Linux, Wayland**: Eyetek Mouse moves the pointer through a virtual
+  input device, `/dev/uinput`, which needs permission to write it. A udev
+  rule gives it to the person logged in at the computer. Create
+  `/etc/udev/rules.d/60-eyetek-uinput.rules` containing:
+
+    ```text
+    KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+    ```
+
+    Then load the module and apply the rule:
+
+    ```bash
+    sudo modprobe uinput
+    sudo udevadm control --reload && sudo udevadm trigger
+    ```
+
+    Note that any program you run can then send input as a mouse.
+
+The circle needs a desktop that can draw see-through windows over the
+others: Windows, macOS, or X11 with a compositing manager (GNOME, KDE and
+most desktops have one). Under Wayland, and on X11 without a compositor,
+the pointer still moves and clicks, but the circle isn't drawn. What its
+badge would say (paused, resumed, Eyetek out of reach, tracking off)
+comes as desktop notifications instead, and the menu opens full screen.
+Under Wayland, clicks also land on the crosshair, with no zoom, as apps
+there can't tell where their controls are, nor the screen be grabbed.
+
+### Start Eyetek Mouse at login
+
+Eyetek Mouse has to run in your desktop session, where it can reach the
+screen. Start it with your desktop's own startup applications (an
+autostart entry that runs `eyetek mouse`), not as a service like the one
+for `eyetek serve` in [Start Eyetek at login](#start-eyetek-at-login). It
+connects once Eyetek is up.
+
+### The Mouse page
+
+<!-- Screenshot to come: docs/images/mouse.png, once the page is final. -->
+
+The **Mouse** page in the web app holds Eyetek Mouse's settings.
+
+- **Gestures**: the gesture that triggers each action, or none. A gesture
+  can trigger only one action. To start with, Pucker left-clicks, Smile
+  double-clicks, Blink either right-clicks and Brows up pauses. A
+  combined gesture fires with its parts, so while *Blink either* has an
+  action, *Blink left* and *Blink right* can't have another. At the top
+  of the card, the page says when gestures are off, or a gesture you've
+  chosen isn't trained or reported, with a button to turn them on,
+  report them, or go and record them.
+    - **Left click**, **Right click** and **Middle click** hold the
+      button down while the gesture lasts: a short gesture clicks, a long
+      one drags.
+    - **Double click**: two left clicks where you point.
+    - **Scroll**: while the gesture lasts, looking above or below where it
+      started scrolls up or down.
+    - **Pause**: stops the mouse from moving and clicking until you make
+      the gesture again. Held, it opens the mouse's menu.
+    - **Settings**: opens this page in your browser. The mouse's menu
+      offers it too.
+- **Cursor**: the circle the mouse draws where you point, with a preview:
+  its **Diameter** on the screen, in millimeters (a click lands within
+  it), its **Opacity** and **Color**, and whether a **Crosshair** marks
+  its center.
+- **Clicking**: how the pointer and clicks follow the circle.
+    - **Pointer follows**: *Always* keeps the system's pointer on the
+      circle, so hovering works; *On clicks* moves it only when a click
+      fires, so looking around doesn't open menus.
+    - **Click lands**: *On the likeliest control* near where you pointed
+      (see [Where a click lands](#where-a-click-lands)), or *On the
+      crosshair*, the circle's center, whatever is there.
+    - **Zoom**: whether a click first magnifies what's around the
+      circle, for you to point at what you want and click again:
+      *Never*, *When unsure* (when two controls are about as near) or
+      *Always*. **Magnification** sets how much.
+    - **Lost after**: without a position for this long, the circle shows
+      that your face is lost, and clicks are ignored.
+- **Dwell clicking**: **Dwell click** turns it on, **Hold still for**
+  sets how long the circle stays still to click (0.3 to 3 seconds), and
+  **Toolbar** shows or hides its toolbar of click types. See [Dwell
+  clicking](#dwell-clicking).
+- **Screen**: the **Monitor** your tracking was calibrated on, by name
+  (empty for the main one; the circle goes onto the others too), and the
+  **Screen size**, which turns Eyetek's centimeters into pixels and so
+  sets the circle's size (96 pixels per inch until it's set); **Set**
+  takes you to where you measure it.
+- **Reset to defaults** puts every setting on the page back.
+
+Changes are saved right away, in the active profile.
+
+
 ## Monitor
 
 The **Monitor** page shows what the cameras see, live, while tracking
@@ -414,9 +705,10 @@ see [Security and remote access](integration.md#security-and-remote-access).
 ## Profiles
 
 Profiles let several people share one computer, each with their own
-tracking and gesture settings: the camera, mode, steadiness, active
-calibration, and gestures. The header shows the active profile; choose
-another there. Everything you change applies to the active profile.
+tracking, gesture and mouse settings: the camera, mode, steadiness, active
+calibration, gestures, and the [Mouse](#the-mouse-page) page's settings.
+The header shows the active profile; choose another there. Everything you
+change applies to the active profile.
 
 Some settings belong to the computer, and every profile shares them: the
 screen size, the cameras' details, extra cameras on the Monitor page, and
