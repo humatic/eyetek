@@ -50,7 +50,7 @@ dependencies = [
     "rich>=13.8.0",
     "torch>=2.3.1",
     # zmq.asyncio needs it for Windows' default (proactor) event loop
-    "tornado>=6.1; sys_platform == 'win32'",
+    "tornado>=6.6.1; sys_platform == 'win32'",
     "uvicorn>=0.42.0",
 ]
 
