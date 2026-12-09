@@ -36,8 +36,13 @@ a release's docs; `dev.eyetek.io` takes any branch.
 The workflow signs in to AWS without stored keys: GitHub's OIDC provider
 (`token.actions.githubusercontent.com`, registered in IAM) issues the run
 a token, and each deploy role trusts only runs of this repository in its
-own environment (`repo:humatic/eyetek:environment:<site>`). Each role may
-only write its own bucket and invalidate its own distribution.
+own environment. The token's subject names them, as
+`repo:humatic@4943090/eyetek@1433569705:environment:<site>`: the
+repository uses immutable subjects, which carry the owner's and the
+repository's numeric IDs, so a renamed or recreated repository doesn't
+inherit the roles (`gh api repos/humatic/eyetek/actions/oidc/customization/sub`
+shows the prefix). Each role may only write its own bucket and invalidate
+its own distribution.
 
 By hand, from `site/`, signed in to the AWS CLI:
 
@@ -85,7 +90,8 @@ infrastructure tool you prefer):
 4. **DNS**: Route 53 alias records (A and AAAA) from the site's name to
    the distribution.
 5. **Deploying**: an IAM role trusting the GitHub OIDC provider for
-   `repo:humatic/eyetek:environment:<site>`, allowed `s3:ListBucket` on
+   `repo:humatic@4943090/eyetek@1433569705:environment:<site>` (the
+   subject above), allowed `s3:ListBucket` on
    the bucket, `s3:PutObject` and `s3:DeleteObject` on its objects, and
    `cloudfront:CreateInvalidation` and `cloudfront:GetInvalidation` on the
    distribution. Then a GitHub environment named after the site, with the
