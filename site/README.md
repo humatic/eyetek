@@ -1,7 +1,7 @@
 # Eyetek's site
 
-The landing page and documentation site at [eyetek.io](https://eyetek.io)
-(for now, `dev.eyetek.io`): a static site built with
+The landing page and documentation site at [eyetek.io](https://eyetek.io),
+with a staging copy at `dev.eyetek.io`: a static site built with
 [Astro](https://astro.build), TypeScript and Tailwind CSS, and hosted on
 S3 and CloudFront.
 
@@ -74,11 +74,13 @@ keeps the composition identical.
 
 ## Deploying
 
+With the **Site** workflow: Actions > Site > Run workflow, choosing the
+branch or tag to build and the site (`dev.eyetek.io`, or `eyetek.io`
+from `main` or a release tag):
+
 ```bash
-npm run build
-SITE_BUCKET=<bucket> SITE_DISTRIBUTION_ID=<id> npm run deploy
+gh workflow run site.yml --ref dev -f site=dev.eyetek.io
 ```
 
-[`infra/README.md`](infra/README.md) describes the bucket, distribution
-and the CloudFront Function the site needs, and `SITE_URL` for building
-for another name.
+[`infra/README.md`](infra/README.md) describes both sites' AWS setup,
+how the workflow signs in, and deploying by hand.

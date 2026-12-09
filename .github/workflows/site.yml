@@ -1,0 +1,62 @@
+name: Site
+
+# Builds the site (site/) and deploys it to dev.eyetek.io or eyetek.io.
+# By hand only: Actions > Site > Run workflow, choosing the branch or tag
+# to build ("Use workflow from") and the site to deploy to. Each site is a
+# GitHub environment holding its bucket, distribution and AWS role; the
+# eyetek.io environment only accepts main and v* tags. See
+# site/infra/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Site to deploy to
+        type: choice
+        options: [dev.eyetek.io, eyetek.io]
+        default: dev.eyetek.io
+
+permissions:
+  contents: read
+
+# One deploy per site at a time, and never cancelled halfway
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.site }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ inputs.site }}
+      url: https://${{ inputs.site }}
+    permissions:
+      contents: read
+      id-token: write  # to sign in to AWS as the environment's role
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags give the docs their version
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - name: Build for ${{ vars.SITE_URL }}
+        run: npm run build
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+      - name: Deploy to s3://${{ vars.SITE_BUCKET }}
+        run: npm run deploy
+        env:
+          SITE_BUCKET: ${{ vars.SITE_BUCKET }}
+          SITE_DISTRIBUTION_ID: ${{ vars.SITE_DISTRIBUTION_ID }}
