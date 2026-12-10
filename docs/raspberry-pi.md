@@ -59,7 +59,7 @@ Finally, check the setup, and start Eyetek:
 
 ```bash
 eyetek doctor
-eyetek serve --open
+eyetek serve --public
 ```
 
 Continue with the [user guide](user-guide.md).
