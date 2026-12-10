@@ -31,7 +31,11 @@ OUT = os.path.join(HERE, "out")
 
 PYAPP_VERSION = "0.31.0"
 PYTHON_VERSION = "3.12"
-PACK_ID = "eyetek"  # eyetek_app.autostart.PACK_ID
+# Velopack's pack id. It names the install's folder, on Windows
+# %LOCALAPPDATA%\<id>: there "eyetek" would be Eyetek's own data folder
+# (%LOCALAPPDATA%\Eyetek, as Windows ignores case), which uninstalling
+# empties. Elsewhere it's eyetek_app.autostart.PACK_ID.
+PACK_ID = "eyetek-app" if sys.platform == "win32" else "eyetek"
 BUNDLE_ID = "com.humaticlabs.eyetek"  # eyetek_app.autostart.APP_ID
 TITLE = "Eyetek"
 # What the app is made of (merge_wheels.PACKAGES): not the demo
