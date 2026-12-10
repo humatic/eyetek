@@ -41,7 +41,7 @@
 | CI (`ci.yml`) | On pushes to `main` and `dev`, and on pull requests. Lint, tests, web UI, site build, package build. |
 | Platforms (`platforms.yml`) | By hand, for release QA. Tests on macOS, Windows and each supported Python. |
 | Installers (`installers.yml`) | By hand, for release QA, and on `v*` tags. Builds and tries the desktop installers; on a tag, publishes them as its GitHub release. |
-| PyPI (`pypi.yml`) | On `v*` tags: builds the Python packages and publishes them to PyPI, each from its own environment (`pypi`, `pypi-eyetek-client`, `pypi-eyetek-mouse`, `pypi-eyetek-demo`). By hand, it only builds and checks them. |
+| PyPI (`pypi.yml`) | On `v*` tags: builds the Python packages and publishes them to PyPI, each from its own environment (`pypi-eyetek`, `pypi-eyetek-client`, `pypi-eyetek-mouse`, `pypi-eyetek-demo`). By hand, it only builds and checks them. |
 | Site (`site.yml`) | By hand. Deploys the site to `dev.eyetek.io` or `eyetek.io` ([`site/infra/README.md`](site/infra/README.md)). |
 
 ## Repository settings

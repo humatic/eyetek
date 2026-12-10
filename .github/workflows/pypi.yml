@@ -70,7 +70,7 @@ jobs:
       matrix:
         include:
           # files: the distributions' file names start with this
-          - {package: eyetek, files: "eyetek-[0-9]", environment: pypi}
+          - {package: eyetek, files: "eyetek-[0-9]", environment: pypi-eyetek}
           - {package: eyetek-client, files: eyetek_client-, environment: pypi-eyetek-client}
           - {package: eyetek-mouse, files: eyetek_mouse-, environment: pypi-eyetek-mouse}
           - {package: eyetek-demo, files: eyetek_demo-, environment: pypi-eyetek-demo}
