@@ -82,27 +82,27 @@ It's free, open source, and runs entirely on your own computer.
 - **Recording for research**: records video, face and body landmarks,
   positions, and your own data streams, all time-aligned.
 
-Planned next: trying macOS and Windows with real webcams, and clicks that snap to the likeliest control in Eyetek Mouse.
+Planned next: signed installers, and Eyetek Mouse on Wayland.
 See [Status and roadmap](docs/status.md).
 
 
 ## Platforms
 
-| Platform | Status |
-|---|---|
-| Linux (x86-64) | Tested |
-| Raspberry Pi 5 | Tested (CPU only) |
-| macOS (Apple Silicon), Windows (x64) | Tests pass; not yet tried with a webcam |
-| macOS (Intel), Windows (ARM64) | Not supported |
-
-Eyetek Mouse has only been tried on Linux with X11 so far. Details in
-[Status and roadmap](docs/status.md#platforms).
+Linux, macOS (Apple Silicon), Windows and the Raspberry Pi 5. [Status and
+roadmap](docs/status.md#platforms) has the details.
 
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/), which also installs a suitable
-Python:
+**The desktop app**: download the installer for your system from the
+[latest release](https://github.com/humatic/eyetek/releases/latest): a
+Setup.exe for Windows, a `.pkg` for macOS, or an AppImage for Linux. It
+puts Eyetek in the system tray (the menu bar on macOS), with Eyetek Mouse,
+and opens the web app. Its first run downloads what tracking needs, which
+takes a few minutes.
+
+**For developers**, with [uv](https://docs.astral.sh/uv/), which also
+installs a suitable Python:
 
 ```bash
 uv tool install eyetek
@@ -137,8 +137,7 @@ the [Raspberry Pi 5](docs/raspberry-pi.md).
     - **Everyone else:** try the demo keyboard. Stop `eyetek serve` with
       Ctrl+C, then run `eyetek demo`.
     - **To move the mouse pointer:** with `eyetek serve` still running,
-      run `eyetek mouse`. The **Mouse** page chooses which gesture clicks
-      (Pucker, to start with).
+      run `eyetek mouse`. The **Mouse** page chooses which gesture clicks.
 
 The [user guide](docs/user-guide.md) explains every step, with tips for
 good results.
@@ -148,7 +147,7 @@ good results.
 | To | Do this |
 |---|---|
 | Start tracking when Eyetek starts | `eyetek serve --start`, or **System → Start tracking with the server** |
-| Start Eyetek when you log in | See [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
+| Start Eyetek when you log in | **Start at login** in the desktop app's menu, or see [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
 | Move the mouse pointer and click | Run `eyetek mouse`, and set it up on the **Mouse** page ([Eyetek Mouse](docs/user-guide.md#eyetek-mouse)) |
 | Steer with only your head, or only your eyes | **Tracking → Mode** |
 | Steady a jittery position | **Tracking → Steadiness** |
@@ -231,7 +230,7 @@ All of it starts at the [documentation index](docs/index.md).
 
 ## Status and roadmap
 
-Eyetek is alpha software. It works, but expect rough edges, and changes
+Eyetek is beta software, still in development. It works, but expect bugs, and changes
 to its API before version 1.0. [Status and roadmap](docs/status.md) says
 what works on which platform and what's planned. The
 [changelog](CHANGELOG.md) lists what each release changed.

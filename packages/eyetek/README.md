@@ -13,8 +13,8 @@ pointer where you point and clicks with your gestures. Typing is up to
 apps built on Eyetek; the included demo keyboard shows how
 ([video](https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm)).
 
-Eyetek is alpha software, developed on Linux; its tests also pass on
-macOS and Windows. Screenshots, platform support
+Eyetek is beta software, still in development, and works on Linux,
+macOS, Windows and the Raspberry Pi 5. Screenshots, platform support
 and the full documentation are on
 [GitHub](https://github.com/humatic/eyetek).
 

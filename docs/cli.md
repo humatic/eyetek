@@ -23,12 +23,7 @@ Also: [environment variables](#environment-variables).
 
 ## eyetek serve
 
-Runs Eyetek until stopped with Ctrl+C, and prints its address:
-
-```console
-$ eyetek serve
-Eyetek 0.7.0 is running: http://127.0.0.1:8080/
-```
+Runs Eyetek until stopped with Ctrl+C, and prints its address.
 
 | Option | |
 |---|---|
@@ -51,15 +46,8 @@ access](integration.md#security-and-remote-access) before using
 
 ## eyetek status
 
-Shows what a running Eyetek is doing:
-
-```console
-$ eyetek status
-Eyetek 0.7.0 at http://127.0.0.1:8080
-Pipeline: stopped
-```
-
-While tracking runs, it also shows the cameras, what each does and each
+Shows a running Eyetek's version and address, and whether tracking runs.
+While it does, it also shows the cameras, what each does and each
 tracking camera's calibration, and any recording, calibration session or
 training job.
 
@@ -105,8 +93,7 @@ $ eyetek models
 
 Checks Python, PyTorch and the GPU, MediaPipe, the cameras, video encoding,
 the data folder, calibrations, free ports, and the demo app's
-dependencies. See [Installation](installation.md#check-your-setup) for an
-example.
+dependencies.
 
 | Option | |
 |---|---|
@@ -229,7 +216,7 @@ makes; other recordings there are left out.
 | `-o OUT`, `--out OUT` | Model file to write (default: `base_<time>.pt`) |
 | `--camera-specs FILE` | JSON file describing the recordings' cameras (below) |
 | `--default-camera CAMERA` | Camera whose first run is the model's default, by ID or the start of it (default: the first camera fixed to its screen, else the first) |
-| `--epochs N`, `--max-lr LR`, `--batch-size N`, `--split RATIO`, `--seed N` | The training recipe (defaults: 300, 0.03, 5000, 0.75, 0: the shipped model's) |
+| `--epochs N`, `--max-lr LR`, `--batch-size N`, `--split RATIO`, `--seed N` | The training recipe (defaults: the shipped model's; `--help` lists them) |
 | `--allow-assumed-density` | Also train on recordings whose screen density was guessed (their targets' positions in cm are guesses too; measure the screen in the settings before recording) |
 | `--device DEVICE` | `cpu`, `cuda` or `mps` (default: `$EYETEK_DEVICE`) |
 | `-q`, `--quiet` | Don't print each epoch's losses |

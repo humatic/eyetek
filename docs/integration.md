@@ -98,14 +98,12 @@ A position event:
   captured the frame.
 
 **How often**: Eyetek sends a `position` (and the raw events) for each
-camera frame it processes. That's up to the camera's frame rate, which
-Eyetek asks to be 30 per second. When the computer is busy, MediaPipe may
-skip frames.
+camera frame it processes. That's up to the camera's frame rate, fewer when the computer is
+busy.
 
 **When the face is lost**: while the camera can't see a face, Eyetek sends
 no `position` events at all; no event says the face was lost. To show a
-"tracking lost" state, treat a gap without positions as lost. Eyetek's own
-calibration screens use one second.
+"tracking lost" state, treat a gap without positions as lost.
 
 A joystick event:
 
@@ -151,7 +149,7 @@ A gesture becomes `ACTIVE` once it has been likely for a short moment, and
 
 **When the face is lost**: an `ACTIVE` gesture ends (`INACTIVE`) once the
 camera watching for it hasn't seen the face, or the body for shoulder
-gestures, for 0.4 s; with several cameras, once none of them has. So an app
+gestures, for a moment; with several cameras, once none of them has. So an app
 that holds a key or a mouse button down while a gesture is `ACTIVE` won't
 leave it held when the user turns or walks away. That event's timestamp is
 when Eyetek ended the gesture, rather than a frame's. When the face is
@@ -325,52 +323,26 @@ API, and keep only their own choices.
 | Settings: the machine's, and each [profile](#profiles)'s | Eyetek, changed in its web app or over the API | `settings()` and `update_settings()`, which use the active profile |
 | Which profile belongs to which of your users | Your app | By profile ID |
 
-A few rules follow from that:
-
 - **Refer to models by ID; don't read or copy their files.** A model
   belongs to a camera by its [camera UID](glossary.md), which depends on
-  the Eyetek installation, and Eyetek lists, labels and deletes models in
-  its own folders only. A copy elsewhere is invisible to Eyetek and its
-  web app, and goes out of date as soon as the user calibrates again.
-- **Keep per-user settings in profiles.** A profile per user (or per
-  setup) holds their camera, mode, steadiness, calibration, gestures and
-  mouse settings. Your app stores the profile's ID; Eyetek writes the
-  profile, including the changes made in its web app while the profile is
-  active.
-- **Make models where Eyetek keeps them.** Your app can calibrate with
-  its own screens ([custom calibration screens](#custom-calibration-screens)):
-  the new model lands in Eyetek's data folder, and becomes the camera's
-  active model in the active profile (unless `"activate": false`). A
-  `label` names it in the web app.
-- **Expect models to go away.** The user can delete a model in the web
-  app. If the settings name a model that no longer exists, Eyetek uses the
-  camera's newest model instead (and logs it); `pipeline.models` (per
-  tracking camera) and `pipeline.gesture_model_ids` in the status say what
-  actually runs.
-- **Copy data only on purpose,** for example to export a setup for
-  another computer. To move everything, copy the whole data folder,
-  including `.instance-id`; otherwise cameras get new UIDs, and models no
-  longer find their camera.
+  the Eyetek installation, and Eyetek only sees models in its own folders.
+- **Keep per-user settings in profiles**, and store only the profile's ID.
+- **Make models where Eyetek keeps them.** A calibration your app runs
+  ([custom calibration screens](#custom-calibration-screens)) saves its
+  model in Eyetek's data folder, and makes it the camera's active model in
+  the active profile, unless `"activate": false`.
+- **Expect models to go away.** The user can delete one in the web app.
+  If the settings name a model that no longer exists, Eyetek uses the
+  camera's newest model instead; the status's `pipeline.models` and
+  `pipeline.gesture_model_ids` say what actually runs.
 
 ### Profiles
 
-A profile is a named set of tracking, gesture and mouse settings: the
-camera, the mode, steadiness, each camera's active calibration and gesture
-model, which gestures to report, and the settings of Eyetek Mouse, the
-desktop app that moves the mouse pointer (`mouse`: the gestures that click,
-the cursor, where clicks land, and the monitor). The rest of the settings
-(the screen's size, what's known about each camera, extra cameras, and
-startup) belong to the machine, and every profile shares them, as it does
-calibrations, gesture models and recordings.
-
-One profile is active at a time: the Default one, unless the user or an
-app chooses another (in the web app's header, with `eyetek serve --profile
-ID`, or over the API). Everything that reads or changes the settings uses
-the active profile: `settings()` and `update_settings()`, the web app,
-tracking that runs as the settings describe (it restarts with the new
-profile's settings when the profile changes), and calibrations and
-trainings, which make their new model active in the profile that was
-active when they started.
+A [profile](user-guide.md#profiles) holds one person's tracking, gesture
+and mouse settings; the rest of the settings belong to the machine. One
+profile is active at a time, and everything that reads or changes the
+settings uses it, including tracking, which restarts with the new
+profile's settings when the profile changes.
 
 ```python
 alex = eyetek.create_profile("Alex")  # with the Default profile's settings
@@ -379,34 +351,21 @@ eyetek.update_settings({"tracking": {"mode": "head"}})  # Alex's
 print(eyetek.status().profile.name)  # Alex
 ```
 
-- `create_profile(name, profile_id=None, copy_from=None)` starts with
-  another profile's settings (default: the Default profile's), and doesn't
-  activate the new profile. Its ID comes from the name unless given:
-  lowercase letters and digits, in words joined by hyphens. Names are
-  unique.
-- `rename_profile()` and `delete_profile()` don't apply to the Default
-  profile. Deleting the active profile makes the Default one active.
-- An app can read and change any profile's settings without activating
-  it, e.g. to show one user's settings while another's tracking runs:
-  `profile_settings(id)` and `update_profile_settings(id, patch)`. The
-  camera's active model and gesture data take a `profile_id` too:
-  `active_model(kind, camera_uid, profile_id)` and
-  `camera_gestures(camera_uid, profile_id)`.
+- A new profile's ID comes from its name unless given. Names are unique.
+- The Default profile can't be renamed or deleted. Deleting the active
+  profile makes the Default one active.
+- `profile_settings(id)` and `update_profile_settings(id, patch)` read and
+  change a profile without activating it.
 - During a calibration session, profiles can't be switched or deleted
   (`Busy`).
-- Gesture recordings belong to a camera, not a profile: training uses the
-  newest recording of each gesture, whichever profile was active when it
-  was made.
-- On disk, the Default profile's settings are in `settings.json`, with the
-  machine's; each other profile has a file in the `profiles/` folder.
 
 ### Settings of your own
 
-Overrides are for choices that belong to one run rather than to a person:
-for example, an app that only uses gestures can turn them on for its run,
-whatever the profile says. `start()` takes overrides, a partial settings
-object in the same shape as `update_settings()` takes, which apply for
-this run only, on top of the active profile's settings. Nothing is saved.
+Overrides are for choices that belong to one run rather than to a person,
+such as an app that only uses gestures turning them on. `start()` takes
+them as a partial settings object, like `update_settings()`, applied on
+top of the active profile's settings for this run only. Nothing is
+saved.
 
 ```python
 eyetek.start(
@@ -418,14 +377,12 @@ eyetek.start(
 - Overrides may change the `tracking` and `gestures` settings. In the
   `calibrations` and `models` maps, `None` drops the saved choice for a
   camera, so that it uses its newest model.
-- They last while tracking runs. Calling `start()` again without them
-  keeps them (the web app does that when the user changes a setting), and
-  so does switching profiles; `start(overrides=None, client=None)` goes
-  back to the settings alone. `stop()` and `apply()` clear them, and a
-  calibration session restores them afterwards.
-- The status's `pipeline.overrides` and `pipeline.client` say what runs.
-  The web app shows a notice naming the client, marks the settings it
-  overrides, and offers the user to switch back to their own.
+- They last while tracking runs, even when `start()` is called again
+  without them, or the profile changes. `start(overrides=None,
+  client=None)` goes back to the settings alone; `stop()` and `apply()`
+  clear them.
+- The status's `pipeline.overrides` and `pipeline.client` say what runs,
+  and the web app shows the user which settings the client overrides.
 
 ### Example: a profile per user
 
@@ -454,9 +411,8 @@ with Eyetek() as eyetek:
     print("Calibrations in use:", pipeline.models)
 ```
 
-While Alex's profile is active, the user (or a helper) can adjust it in
-Eyetek's web app; the header shows the profile, and every change goes to
-it. When Alex is done, `eyetek.stop()` stops tracking.
+While Alex's profile is active, changes made in Eyetek's web app go to
+it.
 
 ### Linking to the web app
 
@@ -464,13 +420,11 @@ An app with a user interface of its own can link to Eyetek's web app, for
 example for settings it doesn't show itself. Activate the right profile
 first, then open the web app in a new browser tab:
 
-- **Host**: the address of the computer Eyetek runs on, as the browser
-  reaches it. A page of your app served from that computer can take it
-  from its own address (e.g. `location.hostname` in JavaScript), with
-  Eyetek's port (8080 unless `eyetek serve --port` says otherwise).
-- **Remote browsers**: a browser on another device can only reach Eyetek
-  if it runs with `--public`, which requires a token. Add it to the link
-  once (`http://192.168.1.20:8080/tracking?token=...`); the browser then
+- **Address**: the computer Eyetek runs on, as the browser reaches it,
+  and Eyetek's port (8080 unless `eyetek serve --port` says otherwise).
+- **Another device's browser** can only reach Eyetek if it runs with
+  `--public`. Add the token to the link once
+  (`http://192.168.1.20:8080/tracking?token=...`); the browser then
   remembers it.
 - **Pages**: `/` (overview), `/tracking`, `/gestures`, `/mouse`,
   `/monitor`, `/system`.
