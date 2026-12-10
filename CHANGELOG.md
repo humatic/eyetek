@@ -6,10 +6,19 @@ these versions, which come from the repository's `v*` tags. See
 [Status and roadmap](docs/status.md) for what's planned.
 
 
-## Unreleased
+## 0.11.0 (2026-12-10)
 
 ### Added
 
+- **Installers**: a Setup.exe for Windows, a `.pkg` for macOS and an
+  AppImage for Linux, attached to each release on GitHub. They install
+  Eyetek App (below); its first run downloads Python, PyTorch (built for
+  the computer's NVIDIA GPU, if any) and the rest, with a window showing
+  how it's going. They aren't signed yet, so Windows and macOS warn before
+  the first run.
+- **On PyPI**: `eyetek`, `eyetek-client`, `eyetek-mouse` and
+  `eyetek-demo` install with `uv tool install` or `pip install`. With uv,
+  `--torch-backend auto` picks PyTorch's build for the computer.
 - **Eyetek Mouse**, a desktop app in a package of its own (`eyetek-mouse`),
   moves the computer's mouse pointer where you point and clicks with your
   gestures. A semi-transparent circle follows where you point (from
@@ -46,8 +55,9 @@ these versions, which come from the repository's `v*` tags. See
   (with the Accessibility permission), XTest on Linux with X11, and
   `/dev/uinput` on Wayland (with permission to write it). Where the circle
   can't be drawn (Wayland, X11 without a compositor), desktop
-  notifications say what its badge would, and the menu opens full screen. It has only been tried on Linux with X11 so far. A source
-  install includes it; with pip, `pip install eyetek-mouse`.
+  notifications say what its badge would, and the menu opens full screen. It's been tried on Windows, macOS, and
+  Linux with X11. A source install includes it; with pip, `pip install
+  eyetek-mouse`.
 - **Eyetek App** (`eyetek-app`, a package of its own) runs Eyetek as one
   desktop app, for installers to start: a tray icon (a menu bar item on
   macOS) that starts Eyetek's server and Eyetek Mouse as its child
@@ -61,8 +71,8 @@ these versions, which come from the repository's `v*` tags. See
   until it has crashed three times in a minute. A server already running,
   or starting, is used and left running. Starting the app again while it
   runs opens the web app. Where there's no tray, a small window has the
-  same actions. Run it with `eyetek-app`. It has only been tried on Linux
-  so far, and isn't packaged as an installer yet.
+  same actions. The installers install it; from source, run
+  `eyetek-app`.
 - **Mouse** in the web app, a new page after Gestures, holds the settings
   of Eyetek Mouse. **Mouse → Gestures** chooses the gesture for each
   action (left, double, right and middle click, scroll, pause and
@@ -78,6 +88,10 @@ these versions, which come from the repository's `v*` tags. See
   `gestures` (`bindings`, `cursor`, `follow`, `targeting`, `monitor`,
   `lost_after_ms` and `dwell`), with the actions and the
   section's defaults in `/meta` (`mouse`). The overview has a Mouse card.
+- **The site**, [eyetek.io](https://eyetek.io): a landing page, and these
+  docs for the current release.
+- A security policy (`SECURITY.md`): report vulnerabilities privately,
+  through GitHub.
 - `settings` events: the settings in use (the machine's with the active
   profile's, as `GET /api/v1/settings` returns them), sent whenever the
   saved settings change or another profile becomes active. Ask for them
@@ -87,9 +101,12 @@ these versions, which come from the repository's `v*` tags. See
 
 ### Changed
 
+- Eyetek is beta software now, tested on Linux, macOS (Apple Silicon),
+  Windows and the Raspberry Pi 5.
 - The settings file is version 7, and profiles version 6; older ones are
   updated, gaining the `mouse` section with its defaults (dwell clicking
   off).
+- Dependencies updated, with security fixes.
 
 
 ## 0.10.0 (2026-11-06)
