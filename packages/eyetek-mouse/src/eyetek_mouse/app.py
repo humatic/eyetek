@@ -57,9 +57,6 @@ logger = logging.getLogger(__name__)
 TICK_MS = 16
 LOST_MESSAGE = "Can't see your face"
 HANDS_OFF_MESSAGE = "Paused while you use the mouse"
-UNCALIBRATED_MESSAGE = "Calibrate tracking to use the mouse"
-SESSION_HELD = "session"  # while the web app calibrates or records
-BASE_MODEL = "base"  # the model id of a camera without a calibration
 RAISE_EVERY_S = 1.0  # keep the overlay above windows opened since
 ERROR_SHOWN_S = 5.0
 ERROR_LOGGED_EVERY_S = 5.0  # the same backend error, e.g. on every move
@@ -183,7 +180,6 @@ class MouseApp:
         self.start_error = None  # why tracking couldn't be started
         self.pipeline_error = None  # why tracking stopped
         self.no_gestures = None  # why tracking runs without gestures
-        self.held = None  # why the mouse holds off while tracking runs
         self.backend_error = None  # (message, until)
         self._errors_logged = {}  # backend error -> when last logged
         self.last_raise = 0.0
@@ -401,12 +397,8 @@ class MouseApp:
             self.no_gestures = (
                 None if event.status.session else self._no_gestures(pipeline)
             )
-            joystick_only = self._joystick_only(pipeline)
-            self.held = self._held(event.status, joystick_only)
             self.controller.set_tracking(
-                pipeline.state == "running" and self.held is None,
-                joystick_only,
-                hidden=self.held is not None,
+                pipeline.state == "running", self._joystick_only(pipeline)
             )
         elif kind == "settings":
             self.incompatible = None  # its events fit, after all
@@ -423,27 +415,6 @@ class MouseApp:
             (m for m in self.meta.track_modes if m.id == tracking.mode), None
         )
         return mode is not None and mode.weights is None
-
-    @staticmethod
-    def _held(status, joystick_only):
-        """
-        Why the mouse holds off while tracking runs, if it does: during a
-        web app session (calibrating, recording), whose targets the circle
-        would get in the way of, and without a tracking calibration, as the
-        base model alone points too far off to use.
-        """
-        pipeline = status.pipeline
-        if pipeline.state != "running":
-            return None
-        if status.session is not None:
-            return SESSION_HELD
-        uncalibrated = pipeline.tracking_cameras and all(
-            pipeline.models.get(uid, BASE_MODEL) == BASE_MODEL
-            for uid in pipeline.tracking_cameras
-        )
-        if uncalibrated and not joystick_only:
-            return UNCALIBRATED_MESSAGE
-        return None
 
     @staticmethod
     def _no_gestures(pipeline):
@@ -647,7 +618,6 @@ class MouseApp:
         shown = (
             view.toolbar is not None
             and view.mode in (Mode.TRACKING, Mode.ZOOM)
-            and not view.hidden
             and not QGuiApplication.platformName().startswith("wayland")
         )
         if shown:
@@ -692,10 +662,6 @@ class MouseApp:
         if not view.running:
             if self.pipeline_error:
                 return f"Tracking stopped: {self.pipeline_error}"
-            if self.held == SESSION_HELD:
-                return None  # the badge could cover a calibration target
-            if self.held:
-                return self.held
             if self.start_error:
                 return f"Tracking is off: {self.start_error}"
             return "Tracking is off"

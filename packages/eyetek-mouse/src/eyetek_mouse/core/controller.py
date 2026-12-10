@@ -219,7 +219,6 @@ class View:
     dwell: tuple | None = None  # (x, y, progress 0..1) of a dwell click
     toolbar: Toolbar | None = None  # with dwell clicking on
     dwell_kind: str = "left"  # what the next dwell click does
-    hidden: bool = False  # no circle or toolbar (e.g. while calibrating)
 
 
 @dataclass
@@ -251,7 +250,6 @@ class _Tracking:
     joystick_only: bool = False  # e.g. the Body mode: no positions
     running: bool = False
     connected: bool = False
-    hidden: bool = False
 
 
 class Controller:
@@ -359,12 +357,8 @@ class Controller:
             self._pause_hold = None  # its end may never come
         self._tracking.connected = connected
 
-    def set_tracking(self, running, joystick_only=False, hidden=False):
-        """
-        Whether tracking runs, and whether it gives positions. `hidden`:
-        it's held off for something that needs the screen, so nothing is
-        drawn either.
-        """
+    def set_tracking(self, running, joystick_only=False):
+        """Whether tracking runs, and whether it gives positions."""
         if not running:
             self.release_all()
             self._close_zoom()
@@ -373,7 +367,6 @@ class Controller:
             self._history.clear()
         self._tracking.running = running
         self._tracking.joystick_only = joystick_only
-        self._tracking.hidden = hidden
 
     def on_position(self, timestamp_ms, xy_cm, now):
         if self._tracking.joystick_only:
@@ -558,7 +551,6 @@ class Controller:
             dwell=dwell,
             toolbar=self._toolbar,
             dwell_kind=self.dwell_kind,
-            hidden=self._tracking.hidden,
         )
 
     # --- Inside -------------------------------------------------------------
