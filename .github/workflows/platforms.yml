@@ -1,16 +1,10 @@
 name: Platforms
 
 # The test suite on every supported Python version, and on macOS and
-# Windows: on pull requests into main (so every release is tested on all
-# of them), weekly on main (schedules use the default branch; this catches
-# runner image changes breaking a platform), and by hand (Actions >
-# Platforms > Run workflow, from any branch).
+# Windows. By hand only (Actions > Platforms > Run workflow, from any
+# branch), as part of release QA (docs/release-qa.md).
 
 on:
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
   workflow_dispatch:
 
 permissions:

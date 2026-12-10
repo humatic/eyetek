@@ -171,11 +171,9 @@ GitHub Actions runs these workflows (`.github/workflows/`):
 - **CI** (`ci.yml`), on pushes to `main` and `dev`, and on pull requests:
   linting, the web app's checks and build, the site's build, the tests,
   the generated-code check, and the distributions' build, on Linux.
-- **Platforms** (`platforms.yml`), on pull requests into `main`, weekly,
-  and by hand: the tests on every supported Python version, and on macOS
-  and Windows.
-- **Installers** (`installers.yml`), on `v*` tags and by hand: the
-  desktop installers.
+- **Platforms** (`platforms.yml`), by hand: the tests on every supported
+  Python version, and on macOS and Windows.
+- **Installers** (`installers.yml`), by hand: the desktop installers.
 - **Site** (`site.yml`), by hand: deploys the website.
 
 

@@ -2,11 +2,10 @@ name: Installers
 
 # Builds the desktop app's installers (installers/build.py): a Setup.exe
 # for Windows, a .pkg for macOS and an AppImage for Linux, with Velopack.
-# On v* tags, and by hand.
+# By hand only (Actions > Installers > Run workflow, from any branch), as
+# part of release QA (docs/release-qa.md).
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

@@ -33,8 +33,8 @@
 | Workflow | Runs |
 |---|---|
 | CI (`ci.yml`) | On pushes to `main` and `dev`, and on pull requests. Lint, tests, web UI, site build, package build. |
-| Platforms (`platforms.yml`) | On pull requests into `main`, weekly, and by hand. Tests on macOS, Windows and each supported Python. |
-| Installers (`installers.yml`) | On `v*` tags, and by hand. Builds the desktop installers. |
+| Platforms (`platforms.yml`) | By hand, for release QA. Tests on macOS, Windows and each supported Python. |
+| Installers (`installers.yml`) | By hand, for release QA. Builds and tries the desktop installers. |
 | Site (`site.yml`) | By hand. Deploys the site to `dev.eyetek.io` or `eyetek.io` ([`site/infra/README.md`](site/infra/README.md)). |
 
 ## Repository settings
