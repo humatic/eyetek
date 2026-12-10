@@ -73,6 +73,22 @@ def tracking_controller():
     return c
 
 
+def test_a_hidden_view_draws_no_circle(qt):
+    overlay = Overlay()
+    overlay.place(MONITOR)
+    c = tracking_controller()
+    config = MouseConfig()
+
+    def circles():
+        return [what for what, _ in overlay._describe() if what[0] == "cursor"]
+
+    overlay.show_view(c.view(2.0), config, SCREEN)
+    assert circles()
+    c.set_tracking(False, hidden=True)  # e.g. while the web app calibrates
+    overlay.show_view(c.view(2.0), config, SCREEN)
+    assert c.view(2.0).hidden and not circles()
+
+
 def test_windows_stay_shown_while_the_app_is_inactive(qt):
     # macOS hides tool windows of inactive apps, and the mouse never is
     for window in (Overlay(), MenuWindow(lambda item: None)):
