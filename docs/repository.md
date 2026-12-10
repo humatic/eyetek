@@ -178,7 +178,8 @@ GitHub Actions runs these workflows (`.github/workflows/`):
   the generated-code check, and the distributions' build, on Linux.
 - **Platforms** (`platforms.yml`), by hand: the tests on every supported
   Python version, and on macOS and Windows.
-- **Installers** (`installers.yml`), by hand: the desktop installers.
+- **Installers** (`installers.yml`), by hand and on release tags: the
+  desktop installers, which a tag publishes as its GitHub release.
 - **Site** (`site.yml`), by hand: deploys the website.
 
 

@@ -2,11 +2,14 @@ name: Installers
 
 # Builds the desktop app's installers (installers/build.py): a Setup.exe
 # for Windows, a .pkg for macOS and an AppImage for Linux, with Velopack.
-# By hand only (Actions > Installers > Run workflow, from any branch), as
-# part of release QA (docs/release-qa.md).
+# By hand (Actions > Installers > Run workflow, from any branch), as part of
+# release QA (docs/release-qa.md); and on a release tag (v*), which also
+# publishes them as the tag's GitHub release once all three have passed.
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -86,3 +89,44 @@ jobs:
           name: eyetek-${{ matrix.name }}
           path: installers/out/Releases/
           retention-days: 7
+
+  release:
+    # Only for a tag, and only once every installer was built and tried
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5  # for CHANGELOG.md
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Write the release notes
+        # The tag's section of CHANGELOG.md, without its heading
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
+            found
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $version"
+            exit 1
+          fi
+      - name: Publish the release
+        # A re-run (say, after a failed upload) replaces the files of the
+        # release it made before
+        run: |
+          files="artifacts/eyetek-win-Setup.exe artifacts/eyetek-osx-Setup.pkg artifacts/eyetek.AppImage"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber
+          else
+            gh release create "$TAG" $files --verify-tag \
+              --title "Eyetek ${TAG#v}" --notes-file notes.md
+          fi

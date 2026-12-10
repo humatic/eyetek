@@ -8,7 +8,10 @@ a [Velopack](https://velopack.io) Setup.exe (Windows), `.pkg` (macOS) or
 AppImage (Linux). The **Installers** workflow (`installers.yml`) runs it on
 all three, then tries each installer as a user would
 (`installers/smoke.py`): install, first run (with PyTorch for the CPU, as
-runners have no GPU), the server answering, and quitting.
+runners have no GPU), the server answering, and quitting. On a release
+tag, it then publishes the Setup.exe, `.pkg` and AppImage as the tag's
+GitHub release, with the changelog's section for the version as its
+notes.
 
 To build one here, you need uv, Rust (`cargo`), the .NET SDK and
 Velopack's `vpk` (`dotnet tool install -g vpk`), and the web app built:

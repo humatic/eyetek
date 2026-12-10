@@ -11,7 +11,8 @@
 
 ## Releasing
 
-1. In `CHANGELOG.md`, move the *Unreleased* entries under the new version.
+1. In `CHANGELOG.md`, move the *Unreleased* entries under the new version
+   (`## 1.2.0 (date)`), which becomes the release's notes.
 2. Open a `dev` → `main` pull request and run [Release
    QA](docs/release-qa.md) on it: Quick QA for development builds,
    In-depth QA for production releases. Tick the list off in the pull
@@ -24,6 +25,11 @@
        git tag -a v1.2.0 -m "eyetek 1.2.0"
        git push origin v1.2.0
 
+   Pushing the tag runs **Installers**, which builds and tries the three
+   installers, then publishes them as the tag's GitHub release. If a run
+   fails, re-run it; if the tagged code is at fault, release a patch
+   version.
+
 4. Deploy the site from the tag:
 
        gh workflow run site.yml --ref v1.2.0 -f site=eyetek.io
@@ -34,7 +40,7 @@
 |---|---|
 | CI (`ci.yml`) | On pushes to `main` and `dev`, and on pull requests. Lint, tests, web UI, site build, package build. |
 | Platforms (`platforms.yml`) | By hand, for release QA. Tests on macOS, Windows and each supported Python. |
-| Installers (`installers.yml`) | By hand, for release QA. Builds and tries the desktop installers. |
+| Installers (`installers.yml`) | By hand, for release QA, and on `v*` tags. Builds and tries the desktop installers; on a tag, publishes them as its GitHub release. |
 | Site (`site.yml`) | By hand. Deploys the site to `dev.eyetek.io` or `eyetek.io` ([`site/infra/README.md`](site/infra/README.md)). |
 
 ## Repository settings
