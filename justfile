@@ -28,11 +28,15 @@ test *args:
 cov *args:
     uv run pytest --cov=eyetek --cov-report=term-missing {{args}}
 
-# Lint and test, as CI does
-check: lint test
+# Fetch the release tags, and check the version they give this checkout
+version-check:
+    uv run --no-project python scripts/check_version.py
+
+# Check the version, lint and test
+check: version-check lint test
 
 # Build all distributions into dist/ (with the web UI)
-build: webui-build
+build: version-check webui-build
     uv build --all-packages
 
 # Run the server (extra arguments are passed through)

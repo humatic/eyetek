@@ -122,7 +122,12 @@ All five packages take their version from git tags, with
   working tree has uncommitted changes.
 
 Builds therefore need the git history with its tags (`fetch-depth: 0` in
-CI). How releases are tagged is in
+CI). A clone missing the newer tags would quietly build an old version, so
+`just build` and `just check` first run `scripts/check_version.py`: it
+fetches the tags from `origin` (only warning if it can't), then fails if
+the newest tag is behind the latest release in `CHANGELOG.md`. While a
+release is being prepared, its changelog heading comes before its tag, so
+the previous release's tag also passes. How releases are tagged is in
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 The HTTP API has a version of its own, separate from the packages': it's
