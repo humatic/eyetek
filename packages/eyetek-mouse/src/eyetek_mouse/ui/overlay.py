@@ -153,7 +153,7 @@ class Overlay(QWidget):
     def _shows_cursor(view):
         """The circle is drawn here, except over the menu and the zoom
         (which draw it themselves)."""
-        if view.mode == Mode.MENU or view.cursor is None:
+        if view.mode == Mode.MENU or view.cursor is None or view.hidden:
             return False
         return view.zoom is None or not view.zoom.contains(view.cursor)
 
