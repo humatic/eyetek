@@ -71,7 +71,8 @@ The repository builds five Python packages, which share a version:
   `packages/eyetek-mouse/tests`, which pytest runs with the others.
 - **`eyetek-app`**: the desktop app (`eyetek-app`), a tray icon that runs
   the server and Eyetek Mouse as child processes, for installers to
-  start. It depends on both, so on Python 3.12 or newer. Its tests are in
+  start, and isn't published to PyPI. It depends on both, so on Python
+  3.12 or newer. Its tests are in
   `packages/eyetek-app/tests`; their files' names mustn't repeat the
   mouse's (`test_app.py`), as neither folder is a Python package.
 
@@ -180,6 +181,9 @@ GitHub Actions runs these workflows (`.github/workflows/`):
   Python version, and on macOS and Windows.
 - **Installers** (`installers.yml`), by hand and on release tags: the
   desktop installers, which a tag publishes as its GitHub release.
+- **PyPI** (`pypi.yml`), on release tags: publishes `eyetek`,
+  `eyetek-client`, `eyetek-mouse` and `eyetek-demo` to PyPI. By hand, it
+  only builds them.
 - **Site** (`site.yml`), by hand: deploys the website.
 
 
