@@ -49,16 +49,11 @@ source ~/eyetek-venv/bin/activate
 `--system-site-packages` lets the environment also use Python packages
 installed with `apt`, as in the setup this guide follows.
 
-Then install Eyetek's packages. Until Eyetek is on PyPI, build them on
-another computer with a [source install](installation.md#install-from-source)
-(`uv build --all-packages`, after building the web app), copy the `dist`
-folder's `.whl` files to the Pi, and install them there:
+Then install Eyetek:
 
 ```bash
-pip install eyetek_client-*.whl eyetek-*.whl
+pip install eyetek
 ```
-
-Once Eyetek is on PyPI, `pip install eyetek` replaces this step.
 
 Finally, check the setup, and start Eyetek:
 

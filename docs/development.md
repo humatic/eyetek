@@ -279,7 +279,8 @@ What's in an installer, about 18 MB:
 - **PyApp's executable** (`eyetek-pyapp`), built by the script from
   [PyApp](https://ofek.dev/pyapp/)'s source. It embeds one wheel, merged
   from eyetek's, eyetek-client's, eyetek-mouse's and eyetek-app's
-  (`installers/merge_wheels.py`, as they aren't on PyPI; not the demo's),
+  (`installers/merge_wheels.py`, as PyApp embeds a single one; not the
+  demo's),
   whose dependencies are pinned to `uv.lock`'s versions. On first
   run it installs Python and those dependencies into a hidden folder
   (`~/.local/share/pyapp`, `~/Library/Application Support/pyapp`,

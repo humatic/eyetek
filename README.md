@@ -82,8 +82,7 @@ It's free, open source, and runs entirely on your own computer.
 - **Recording for research**: records video, face and body landmarks,
   positions, and your own data streams, all time-aligned.
 
-Planned next: a PyPI release, trying macOS and Windows with real
-webcams, and clicks that snap to the likeliest control in Eyetek Mouse.
+Planned next: trying macOS and Windows with real webcams, and clicks that snap to the likeliest control in Eyetek Mouse.
 See [Status and roadmap](docs/status.md).
 
 
@@ -102,28 +101,21 @@ Eyetek Mouse has only been tried on Linux with X11 so far. Details in
 
 ## Install
 
-Eyetek isn't on PyPI yet, so for now it installs from source. You need
-[git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/), and
-[Node](https://nodejs.org/) 22 or newer (to build the web app). uv installs
-a suitable Python by itself.
+With [uv](https://docs.astral.sh/uv/), which also installs a suitable
+Python:
 
 ```bash
-git clone https://github.com/humatic/eyetek.git
-cd eyetek
-uv sync                       # Eyetek and its dependencies, in .venv
-npm --prefix webui ci         # the web app's dependencies
-npm --prefix webui run build  # build the web app
-source .venv/bin/activate     # Windows: .venv\Scripts\activate
+uv tool install eyetek
 eyetek doctor                 # check that everything works
 ```
 
-On Linux, this downloads PyTorch with NVIDIA GPU support, which is several
-gigabytes. See [Installation](docs/installation.md) for details, and the
-[Raspberry Pi 5](docs/raspberry-pi.md) guide.
+On a computer without an NVIDIA GPU, use
+`uv tool install --torch-backend cpu eyetek` for PyTorch's much smaller
+CPU-only build. Or, with pip, in a virtual environment: `pip install eyetek`.
 
-<!-- After the PyPI release, lead with `uv tool install eyetek` (with
-     `--torch-backend cpu` for computers without an NVIDIA GPU) and
-     `pip install eyetek`, and move the source install to the docs. -->
+[Installation](docs/installation.md) has the details, including Eyetek
+Mouse, the demo app and installing from source, and there's a guide for
+the [Raspberry Pi 5](docs/raspberry-pi.md).
 
 
 ## Quick start

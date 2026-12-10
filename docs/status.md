@@ -51,7 +51,7 @@ machines, but nobody has used Eyetek there with a real webcam yet.
 | Starting at login | By hand, with your system's tools (see the [user guide](user-guide.md#start-eyetek-at-login)) |
 | Moving the mouse pointer and clicking, with [Eyetek Mouse](user-guide.md#eyetek-mouse) | Experimental: its own package, `eyetek-mouse`. Tried on Linux with X11 only so far; Windows, macOS and Wayland are untested |
 | Typing | Not included. Apps built on Eyetek do this |
-| Install with `pip install eyetek` | Not yet: Eyetek isn't on PyPI yet |
+| Installing from PyPI (`uv tool install eyetek`, `pip install eyetek`) | Works |
 
 <!-- Add features here as they land, with a link to their docs. -->
 
@@ -76,7 +76,6 @@ During alpha:
 
 Planned next:
 
-- **A release on PyPI**, so that `pip install eyetek` works.
 - **Trying macOS and Windows with real webcams**, and documenting
   starting Eyetek at login there.
 - **Eyetek Mouse's next steps**: trying it on Windows, macOS and Wayland,
