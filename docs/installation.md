@@ -47,7 +47,7 @@ instead.
 Download the installer for your system from the [latest
 release](https://github.com/humatic/eyetek/releases/latest):
 
-- **Windows**: `eyetek-win-Setup.exe`. Run it. Windows may warn that it
+- **Windows**: `eyetek-app-win-Setup.exe`. Run it. Windows may warn that it
   doesn't know the app: select **More info**, then **Run anyway**.
 - **macOS**: the `.pkg`. Open it and follow its steps. If macOS won't
   open Eyetek, open **System Settings → Privacy & Security**, and select

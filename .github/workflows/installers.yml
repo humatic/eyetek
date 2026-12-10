@@ -123,7 +123,7 @@ jobs:
         # A re-run (say, after a failed upload) replaces the files of the
         # release it made before
         run: |
-          files="artifacts/eyetek-win-Setup.exe artifacts/eyetek-osx-Setup.pkg artifacts/eyetek.AppImage"
+          files="artifacts/eyetek-app-win-Setup.exe artifacts/eyetek-osx-Setup.pkg artifacts/eyetek.AppImage"
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" $files --clobber
           else
