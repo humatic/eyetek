@@ -105,13 +105,14 @@ takes a few minutes.
 installs a suitable Python:
 
 ```bash
-uv tool install eyetek
+uv tool install --torch-backend auto eyetek
 eyetek doctor                 # check that everything works
 ```
 
-On a computer without an NVIDIA GPU, use
-`uv tool install --torch-backend cpu eyetek` for PyTorch's much smaller
-CPU-only build. Or, with pip, in a virtual environment: `pip install eyetek`.
+`--torch-backend auto` installs the PyTorch build for your computer, with
+or without NVIDIA GPU support. With pip, install
+[PyTorch](https://pytorch.org/get-started/locally/) first, then `pip
+install eyetek`.
 
 [Installation](docs/installation.md) has the details, including Eyetek
 Mouse, the demo app and installing from source, and there's a guide for

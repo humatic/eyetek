@@ -92,15 +92,12 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 Then install Eyetek:
 
 ```bash
-uv tool install eyetek
+uv tool install --torch-backend auto eyetek
 ```
 
-On a computer without an NVIDIA GPU, choose PyTorch's much smaller
-CPU-only build:
-
-```bash
-uv tool install --torch-backend cpu eyetek
-```
+`--torch-backend auto` installs the PyTorch build for your computer: with
+NVIDIA GPU support if it has an NVIDIA GPU, else the much smaller CPU-only
+build.
 
 Or with pip, in a virtual environment:
 
@@ -110,8 +107,11 @@ source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install eyetek
 ```
 
-With pip, install PyTorch's CPU-only build first if you have no NVIDIA
-GPU: `pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+With pip, install PyTorch first, in the build for your computer: [PyTorch's
+installation page](https://pytorch.org/get-started/locally/) gives the
+command. Otherwise pip installs PyPI's build, which includes NVIDIA GPU
+support on Linux, a few gigabytes even without a GPU, but not on
+Windows.
 
 
 ## Install from source
@@ -161,8 +161,8 @@ The desktop demo app, with an on-screen keyboard you type on with gaze and
 gestures (`eyetek demo`), is a package of its own, `eyetek-demo`, as it
 brings Qt, which Eyetek itself doesn't need.
 
-Install it with `uv tool install eyetek --with eyetek-demo`, or `pip
-install eyetek-demo`. A source install includes it.
+Install it with `uv tool install --torch-backend auto eyetek --with
+eyetek-demo`, or `pip install eyetek-demo`. A source install includes it.
 
 
 ## Eyetek Mouse
@@ -170,7 +170,8 @@ install eyetek-demo`. A source install includes it.
 Eyetek Mouse (`eyetek mouse`), which moves the mouse pointer where you
 point and clicks with your gestures, is a package of its own,
 `eyetek-mouse`, as it brings Qt too. Install it with `uv tool install
-eyetek --with eyetek-mouse`, or `pip install eyetek-mouse`. A source
+--torch-backend auto eyetek --with eyetek-mouse`, or `pip install
+eyetek-mouse`. A source
 install includes it.
 
 Moving the pointer needs no setup on Windows, or on Linux with X11. On

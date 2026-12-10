@@ -167,9 +167,10 @@ Eyetek runs fastest with an NVIDIA GPU. `eyetek doctor` shows the device
 it uses (*Model device*):
 
 - **It says `cpu`, but there's an NVIDIA GPU**: PyTorch may be a CPU-only
-  build, or the GPU driver may be missing. Reinstall PyTorch with GPU
-  support (see [Installation](installation.md)), and check the driver with
-  `nvidia-smi`.
+  build (what pip installs on Windows), or the GPU driver may be missing.
+  Reinstall with `uv tool install --reinstall --torch-backend auto eyetek`,
+  or PyTorch with GPU support (see [Installation](installation.md#install-from-pypi)),
+  and check the driver with `nvidia-smi`.
 - **"CUDA requested but not available"**: `EYETEK_DEVICE=cuda` is set, but
   PyTorch can't use the GPU. Unset it to let Eyetek choose.
 

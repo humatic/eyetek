@@ -51,7 +51,7 @@ test suite passes there.
 | Starting at login | Works: the desktop app's **Start at login**, or by hand (see the [user guide](user-guide.md#start-eyetek-at-login)) |
 | Moving the mouse pointer and clicking, with [Eyetek Mouse](user-guide.md#eyetek-mouse) | Experimental: its own package, `eyetek-mouse`. Tried on Windows, macOS, and Linux with X11, and in part on GNOME under Wayland (the menu and the notifications); otherwise, Wayland is untested |
 | Typing | Not included. Apps built on Eyetek do this |
-| Installing from PyPI (`uv tool install eyetek`, `pip install eyetek`) | Works |
+| Installing from PyPI (`uv tool install`, `pip install`) | Works |
 
 <!-- Add features here as they land, with a link to their docs. -->
 

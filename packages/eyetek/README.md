@@ -25,11 +25,12 @@ You need Python 3.12 or newer, and a webcam. With
 [uv](https://docs.astral.sh/uv/), which also installs Python if needed:
 
 ```bash
-uv tool install eyetek
+uv tool install --torch-backend auto eyetek
 ```
 
-On a computer without an NVIDIA GPU, add `--torch-backend cpu` for a much
-smaller download. Or, with pip, in a virtual environment:
+`--torch-backend auto` installs the PyTorch build for your computer, with
+or without NVIDIA GPU support. Or, with pip, in a virtual environment,
+install [PyTorch](https://pytorch.org/get-started/locally/) first, then:
 
 ```bash
 pip install eyetek
