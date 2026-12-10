@@ -182,8 +182,8 @@ GitHub Actions runs these workflows (`.github/workflows/`):
 - **Installers** (`installers.yml`), by hand and on release tags: the
   desktop installers, which a tag publishes as its GitHub release.
 - **PyPI** (`pypi.yml`), on release tags: publishes `eyetek`,
-  `eyetek-client`, `eyetek-mouse` and `eyetek-demo` to PyPI. By hand, it
-  only builds them.
+  `eyetek-client`, `eyetek-mouse` and `eyetek-demo` to PyPI. On pull
+  requests into `main`, and by hand, it only builds them.
 - **Site** (`site.yml`), by hand: deploys the website.
 
 

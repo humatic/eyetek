@@ -1,8 +1,9 @@
 name: PyPI
 
 # Builds the Python packages and, on a release tag (v*), publishes them to
-# PyPI with trusted publishing (no API token). By hand (Actions > PyPI >
-# Run workflow), it only builds and checks them.
+# PyPI with trusted publishing (no API token). On pull requests into main
+# (the release pull request), and by hand (Actions > PyPI > Run workflow),
+# it only builds and checks them.
 #
 # Each package publishes from its own GitHub environment, which PyPI's
 # trusted publisher for that project names: PyPI won't register one
@@ -11,6 +12,8 @@ name: PyPI
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     tags: ["v*"]
 
