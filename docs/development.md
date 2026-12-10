@@ -314,6 +314,10 @@ Known gaps:
   still runs, to open the web app: the update takes effect after Quit.
 - Uninstalling leaves PyApp's folder (gigabytes, with uv's downloads):
   `eyetek-pyapp self remove` removes the install, not the downloads.
+- On Windows the app installs into `%LOCALAPPDATA%\eyetek-app` (Velopack's
+  pack id there; `eyetek` elsewhere). `%LOCALAPPDATA%\eyetek` would be
+  Eyetek's data folder, as Windows ignores case, and uninstalling empties
+  the install's folder.
 - Nothing is signed yet: macOS and Windows warn before the first run
   (macOS: **System Settings → Privacy & Security → Open Anyway**;
   Windows: **More info → Run anyway**).

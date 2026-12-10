@@ -75,7 +75,7 @@ jobs:
           python3 installers/smoke.py installers/out/Releases/eyetek.AppImage
       - name: Try it (Windows)
         if: runner.os == 'Windows'
-        run: python installers/smoke.py installers/out/Releases/eyetek-win-Setup.exe
+        run: python installers/smoke.py installers/out/Releases/eyetek-app-win-Setup.exe
       - name: Try it (macOS)
         if: runner.os == 'macOS'
         run: |
