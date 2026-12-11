@@ -82,48 +82,41 @@ It's free, open source, and runs entirely on your own computer.
 - **Recording for research**: records video, face and body landmarks,
   positions, and your own data streams, all time-aligned.
 
-Planned next: a PyPI release, trying macOS and Windows with real
-webcams, and clicks that snap to the likeliest control in Eyetek Mouse.
+Planned next: signed installers, and Eyetek Mouse on Wayland.
 See [Status and roadmap](docs/status.md).
 
 
 ## Platforms
 
-| Platform | Status |
-|---|---|
-| Linux (x86-64) | Tested |
-| Raspberry Pi 5 | Tested (CPU only) |
-| macOS (Apple Silicon), Windows (x64) | Tests pass; not yet tried with a webcam |
-| macOS (Intel), Windows (ARM64) | Not supported |
-
-Eyetek Mouse has only been tried on Linux with X11 so far. Details in
-[Status and roadmap](docs/status.md#platforms).
+Linux, macOS (Apple Silicon), Windows and the Raspberry Pi 5. [Status and
+roadmap](docs/status.md#platforms) has the details.
 
 
 ## Install
 
-Eyetek isn't on PyPI yet, so for now it installs from source. You need
-[git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/), and
-[Node](https://nodejs.org/) 22 or newer (to build the web app). uv installs
-a suitable Python by itself.
+**The desktop app**: download the installer for your system from the
+[latest release](https://github.com/humatic/eyetek/releases/latest): a
+Setup.exe for Windows, a `.pkg` for macOS, or an AppImage for Linux. It
+puts Eyetek in the system tray (the menu bar on macOS), with Eyetek Mouse,
+and opens the web app. Its first run downloads what tracking needs, which
+takes a few minutes.
+
+**For developers**, with [uv](https://docs.astral.sh/uv/), which also
+installs a suitable Python:
 
 ```bash
-git clone https://github.com/humatic/eyetek.git
-cd eyetek
-uv sync                       # Eyetek and its dependencies, in .venv
-npm --prefix webui ci         # the web app's dependencies
-npm --prefix webui run build  # build the web app
-source .venv/bin/activate     # Windows: .venv\Scripts\activate
+uv tool install --torch-backend auto eyetek
 eyetek doctor                 # check that everything works
 ```
 
-On Linux, this downloads PyTorch with NVIDIA GPU support, which is several
-gigabytes. See [Installation](docs/installation.md) for details, and the
-[Raspberry Pi 5](docs/raspberry-pi.md) guide.
+`--torch-backend auto` installs the PyTorch build for your computer, with
+or without NVIDIA GPU support. With pip, install
+[PyTorch](https://pytorch.org/get-started/locally/) first, then `pip
+install eyetek`.
 
-<!-- After the PyPI release, lead with `uv tool install eyetek` (with
-     `--torch-backend cpu` for computers without an NVIDIA GPU) and
-     `pip install eyetek`, and move the source install to the docs. -->
+[Installation](docs/installation.md) has the details, including Eyetek
+Mouse, the demo app and installing from source, and there's a guide for
+the [Raspberry Pi 5](docs/raspberry-pi.md).
 
 
 ## Quick start
@@ -145,8 +138,7 @@ gigabytes. See [Installation](docs/installation.md) for details, and the
     - **Everyone else:** try the demo keyboard. Stop `eyetek serve` with
       Ctrl+C, then run `eyetek demo`.
     - **To move the mouse pointer:** with `eyetek serve` still running,
-      run `eyetek mouse`. The **Mouse** page chooses which gesture clicks
-      (Pucker, to start with).
+      run `eyetek mouse`. The **Mouse** page chooses which gesture clicks.
 
 The [user guide](docs/user-guide.md) explains every step, with tips for
 good results.
@@ -156,7 +148,7 @@ good results.
 | To | Do this |
 |---|---|
 | Start tracking when Eyetek starts | `eyetek serve --start`, or **System → Start tracking with the server** |
-| Start Eyetek when you log in | See [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
+| Start Eyetek when you log in | **Start at login** in the desktop app's menu, or see [Start Eyetek at login](docs/user-guide.md#start-eyetek-at-login) |
 | Move the mouse pointer and click | Run `eyetek mouse`, and set it up on the **Mouse** page ([Eyetek Mouse](docs/user-guide.md#eyetek-mouse)) |
 | Steer with only your head, or only your eyes | **Tracking → Mode** |
 | Steady a jittery position | **Tracking → Steadiness** |
@@ -239,7 +231,7 @@ All of it starts at the [documentation index](docs/index.md).
 
 ## Status and roadmap
 
-Eyetek is alpha software. It works, but expect rough edges, and changes
+Eyetek is beta software, still in development. It works, but expect bugs, and changes
 to its API before version 1.0. [Status and roadmap](docs/status.md) says
 what works on which platform and what's planned. The
 [changelog](CHANGELOG.md) lists what each release changed.

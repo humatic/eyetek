@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 dynamic = ["version"]
 keywords = ["eye tracking", "gaze tracking", "hands-free", "demo"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
 ]

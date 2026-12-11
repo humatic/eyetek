@@ -6,12 +6,9 @@ the system tray (the menu bar on macOS) and runs Eyetek's server and
 [Eyetek Mouse](https://pypi.org/project/eyetek-mouse/) for you. Settings
 stay in Eyetek's web app, which the icon opens.
 
-```bash
-pip install eyetek-app
-eyetek-app
-```
-
-Its installers start the same thing. From the icon's menu:
+Install it with Eyetek's installers, from the [latest
+release](https://github.com/humatic/eyetek/releases/latest). From a
+source checkout, `uv run eyetek-app` starts the same thing. From the icon's menu:
 
 - **Open Eyetek**: Eyetek's web app, in your browser. Starting the app
   again while it runs does the same.

@@ -119,7 +119,7 @@ token with `--public`, and the JSON relay only sends.
    USB location).
    Calibrations and gesture models refer to their camera by it.
 2. **Landmarks** (`landmarker.py`, `mediapipe.py`): MediaPipe's Face
-   Landmarker finds 478 face landmarks, blendshapes (e.g. how far each eye
+   Landmarker finds the face's landmarks, blendshapes (e.g. how far each eye
    looks up), and the head's transformation matrix. Its Pose Landmarker
    finds the shoulders and body, for shoulder gestures. Both models ship
    with Eyetek (`assets/mediapipe/`).
@@ -135,8 +135,7 @@ token with `--public`, and the JSON relay only sends.
    estimates more; with several cameras, also each camera's calibration
    error where they're looking, from its error map, `error_maps.py`),
    then mixes the three, weighted by how precise each is
-   and by the tracking mode (`tracking.py`; Head + Eyes is 1 : 1 : 3 for
-   left eye, right eye and head). An adaptive filter smooths the result,
+   and by the tracking mode's weights (`tracking.py`). An adaptive filter smooths the result,
    with the Steadiness setting as its threshold. The result is the
    `position` event.
 5. **Body joystick** (`body.py`): in the Body tracking mode, the gaze
@@ -146,15 +145,14 @@ token with `--public`, and the JSON relay only sends.
    turns, nods and tilts, which hardly move it); or from pose landmarks,
    as how far left or right they are and how big they look, which grows
    when leaning towards the camera. The filter subtracts the
-   resting posture (the median of the last minute, so a lean held for half
-   of it becomes the new rest), smooths the lean with a One Euro filter,
+   resting posture (a running median, so a lean held long enough
+   becomes the new rest), smooths the lean with a One Euro filter,
    and turns it into a velocity beyond a dead zone. The result is the
    `joystick` event; apps move the cursor with it.
 6. **Body assist** (`assist.py`): in the other modes, the joystick offsets
    the positions, like a joystick that sets a position rather than a
-   speed: 10 cm per unit of its velocity, up to the offset at 6 degrees
-   past the dead zone (6 cm at the default sensitivity). At rest there's
-   no offset, so the positions are as without it.
+   speed, up to a limit. At rest there's no offset, so the positions are
+   as without it.
 
 The generic model (`assets/base.pt`) works with any camera. A calibration
 is a copy of it fine-tuned for one camera and seat (`model/finetuner.py`).
@@ -173,7 +171,7 @@ moves on once they have. The steady moments become the training data.
 - **Live** (`gestures/processor.py`): the inference worker runs the models
   on every frame, publishing `raw_gesture` probabilities. The filter turns
   them into `gesture` events: a gesture becomes active once its (smoothed)
-  probability stays above 0.5 for 0.15 s, and inactive when it drops
+  probability stays high for a short moment, and inactive when it drops
   again.
 - **Training** (`gestures/train.py`): a gesture recording follows a target
   sweeping out and back, so its timing says when the gesture should be
@@ -194,7 +192,7 @@ The engine (`engine.py`) is the long-lived core of the server:
   (`settings.py`'s `apply_overrides`); the engine keeps them, and resolves
   with them, until the pipeline stops or is replaced.
 - **Supervision**: watches the workers, restarts the pipeline when one
-  dies (up to three times in two minutes), and reports a camera that
+  dies (unless it keeps dying), and reports a camera that
   doesn't start.
 - **Sessions**: a calibration claims the engine, so that other changes
   are refused until it ends (`EngineBusy`, HTTP 409). The previous
@@ -255,22 +253,23 @@ should use the engine.
 | `engine.py` | The engine: pipeline, supervision, sessions, recording, jobs |
 | `config.py`, `pipeline.py`, `tracking.py` | What runs: the pipeline config, its resolution, tracking modes |
 | `server.py` | `ServerInstance`: the worker processes of one pipeline |
-| `camera.py` | Finding cameras, their UIDs, and the camera worker |
+| `camera.py`, `uid_migration.py` | Finding cameras, their UIDs, and the camera worker |
+| `camera_specs.py`, `fov.py`, `screen.py` | What's known about the cameras and the screen, and measuring a camera's angles of view |
 | `landmarker.py`, `mediapipe.py` | The landmarker worker, and MediaPipe glue |
-| `inference.py` | The inference worker and the filter |
-| `model/` | The gaze model, camera intrinsics, and calibration fine-tuning |
+| `inference.py`, `error_maps.py` | The inference worker and the filter |
+| `body.py`, `assist.py` | The body joystick, and Body assist |
+| `model/` | The gaze model, camera intrinsics, calibration fine-tuning and training |
 | `dwell.py` | Detecting when the user looks steadily at a target |
 | `gestures/` | Gesture types, models, live processing, training, evaluation |
 | `event_proxy.py`, `messages.py` | The bus and its binary messages |
 | `events.py`, `relay.py` | Public JSON events, and their ZeroMQ relay |
-| `recorder.py`, `video_writer.py`, `data_loader.py`, `plugin.py` | Recording, and reading recordings back |
+| `recorder.py`, `video_writer.py`, `video_broadcast.py`, `data_loader.py`, `plugin.py` | Recording, broadcasting video, and reading recordings back |
 | `registry.py`, `settings.py`, `jobs.py` | Models, settings, background jobs |
-| `screen.py` | The screen's pixel density, from its size (a setting), for converting pixels to centimeters |
+| `mouse.py` | Eyetek Mouse's actions and settings, as the server knows them |
 | `api/` | The HTTP API and the web app's serving |
 | `common/` | Multiprocessing, ZeroMQ, shared memory, logging, app directories |
 | `addresses.py`, `device.py` | Ports, and the PyTorch device |
-| `assets/` | Bundled models: the generic gaze model, MediaPipe's models, camera specs |
-| `demo/` | The Qt demo app (legacy) |
+| `assets/` | Bundled models: the generic gaze model and MediaPipe's |
 
 
 ## Where to start reading

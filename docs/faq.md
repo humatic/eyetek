@@ -52,13 +52,10 @@ makers of interactive installations.
 
 ## Can I use it to control my computer?
 
-Yes, with Eyetek Mouse, which comes with Eyetek. It's new and
-experimental, and has only been tried on Linux with X11 so far. It moves
-your mouse pointer where you point, and clicks when you make a gesture:
-to start with, pucker your lips to click (hold it to drag), smile to
-double-click, and blink to right-click. Raised eyebrows pause it. Start
-Eyetek, then run `eyetek mouse`, and choose the gestures on the web
-app's **Mouse** page. See [Eyetek Mouse](user-guide.md#eyetek-mouse).
+Yes, with Eyetek Mouse, which comes with Eyetek. It's
+experimental (see [Status and roadmap](status.md)). It moves
+your mouse pointer where you point, and clicks, drags and scrolls with the
+gestures you choose. See [Eyetek Mouse](user-guide.md#eyetek-mouse).
 
 Eyetek itself is the engine underneath. It reports where you look and
 which gestures you make, and an app decides what those do.
@@ -96,16 +93,14 @@ it and share it, including in commercial products.
 
 ## Who makes it?
 
-[Humatic Labs](https://humaticlabs.com). Eyetek is alpha software; see
+[Humatic Labs](https://humaticlabs.com). Eyetek is beta software; see
 [Status and roadmap](status.md) for what works today and what's planned.
 
 
 ## What do I need?
 
-- **A computer** running Linux, or a Raspberry Pi 5. On macOS (Apple
-  Silicon) and Windows, Eyetek's tests pass, but it hasn't been used
-  there with a real webcam yet. See [Status and
-  roadmap](status.md#platforms).
+- **A computer** running Linux, macOS (Apple Silicon) or Windows, or a
+  Raspberry Pi 5. See [Status and roadmap](status.md#platforms).
 - **A webcam**: a built-in one, or any USB webcam.
 - **Optionally, an NVIDIA graphics card**, which makes Eyetek faster. It
   runs without one too.
@@ -131,9 +126,9 @@ else](user-guide.md#set-it-up-for-someone-else).
 
 ## Does it start by itself when the computer starts?
 
-Not by default. Eyetek can be set to start at login with your system's
-own tools: see [Start Eyetek at login](user-guide.md#start-eyetek-at-login).
-Steps for Linux are there; macOS and Windows aren't documented yet.
+Not by default. In the desktop app, turn on **Start at login** in its
+icon's menu. Otherwise, use your system's own tools: see [Start Eyetek at
+login](user-guide.md#start-eyetek-at-login).
 
 
 ## What languages is it in?

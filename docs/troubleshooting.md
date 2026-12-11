@@ -50,17 +50,6 @@ example an app's own Eyetek and one you installed. Either:
 
 Keep the file you moved to use it with the newer Eyetek again.
 
-**Settings are back to their defaults after using another version of
-Eyetek**: Eyetek 0.8.0 and older set aside settings and profile files from
-newer versions as if they were invalid, and start with the default
-settings. The files are still in the data folder, renamed with
-`.invalid-` and a number, e.g. `settings.json.invalid-1793600000`. Stop
-Eyetek, and rename them back (e.g. to `settings.json`) to use them with
-the newer version. To go back to your settings in the older version
-instead, rename the copy the newer one kept when it updated them, if any
-(e.g. `settings.json.v3`), to `settings.json`. To keep using both
-versions, give each its own data folder with `EYETEK_HOME`.
-
 
 ## The web app
 
@@ -94,9 +83,9 @@ another app. Then:
 
 - **Linux**: your user needs access to `/dev/video*`, usually by being in
   the `video` group.
-- **macOS**: allow camera access for the app that starts Eyetek, usually
-  your terminal app, such as Terminal or iTerm (System Settings → Privacy &
-  Security → Camera). This applies however Eyetek was installed.
+- **macOS**: allow camera access for the app that starts Eyetek: Eyetek
+  itself, with the desktop app, else your terminal app, such as Terminal
+  or iTerm (System Settings → Privacy & Security → Camera).
 - **Windows**: allow desktop apps to use the camera (Settings → Privacy &
   security → Camera).
 
@@ -105,7 +94,7 @@ call) may be using the camera; most cameras serve one app at a time. Close
 that app, and start tracking again.
 
 **"Stopped unexpectedly"**: part of the pipeline crashed. Eyetek restarts
-it, but gives up after three crashes in two minutes. Run `eyetek serve -v`
+it, but gives up if it keeps crashing. Run `eyetek serve -v`
 to see why in the log.
 
 **The wrong camera is used**: choose the camera on the **Tracking** page.
@@ -178,9 +167,10 @@ Eyetek runs fastest with an NVIDIA GPU. `eyetek doctor` shows the device
 it uses (*Model device*):
 
 - **It says `cpu`, but there's an NVIDIA GPU**: PyTorch may be a CPU-only
-  build, or the GPU driver may be missing. Reinstall PyTorch with GPU
-  support (see [Installation](installation.md)), and check the driver with
-  `nvidia-smi`.
+  build (what pip installs on Windows), or the GPU driver may be missing.
+  Reinstall with `uv tool install --reinstall --torch-backend auto eyetek`,
+  or PyTorch with GPU support (see [Installation](installation.md#install-from-pypi)),
+  and check the driver with `nvidia-smi`.
 - **"CUDA requested but not available"**: `EYETEK_DEVICE=cuda` is set, but
   PyTorch can't use the GPU. Unset it to let Eyetek choose.
 

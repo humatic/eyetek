@@ -7,11 +7,15 @@ built on it turn those into actions, like Eyetek Mouse, which moves the
 mouse pointer and clicks. New here? Start with the
 [README](https://github.com/humatic/eyetek#readme).
 
+> **Eyetek is beta software, still in development.** Expect bugs, and
+> changes between releases, including to its API and settings. See
+> [Status and roadmap](status.md) for what works where.
+
 
 ## Get started
 
-- [Installation](installation.md): requirements, installing, and where
-  Eyetek keeps your data.
+- [Installation](installation.md): requirements, the desktop app,
+  installing from PyPI, and where Eyetek keeps your data.
 - [User guide](user-guide.md): the web app, calibrating tracking,
   teaching gestures, moving the mouse pointer with [Eyetek
   Mouse](user-guide.md#eyetek-mouse), and starting Eyetek at login.
@@ -61,3 +65,5 @@ mouse pointer and clicks. New here? Start with the
   contributing.
 - [Repository and builds](repository.md): the repository's layout,
   packaging, versions, generated code, and CI.
+- [Release QA](release-qa.md): the checklists to run before tagging a
+  release.

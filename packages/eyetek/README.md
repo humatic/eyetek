@@ -13,8 +13,8 @@ pointer where you point and clicks with your gestures. Typing is up to
 apps built on Eyetek; the included demo keyboard shows how
 ([video](https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm)).
 
-Eyetek is alpha software, developed on Linux; its tests also pass on
-macOS and Windows. Screenshots, platform support
+Eyetek is beta software, still in development, and works on Linux,
+macOS, Windows and the Raspberry Pi 5. Screenshots, platform support
 and the full documentation are on
 [GitHub](https://github.com/humatic/eyetek).
 
@@ -25,11 +25,12 @@ You need Python 3.12 or newer, and a webcam. With
 [uv](https://docs.astral.sh/uv/), which also installs Python if needed:
 
 ```bash
-uv tool install eyetek
+uv tool install --torch-backend auto eyetek
 ```
 
-On a computer without an NVIDIA GPU, add `--torch-backend cpu` for a much
-smaller download. Or, with pip, in a virtual environment:
+`--torch-backend auto` installs the PyTorch build for your computer, with
+or without NVIDIA GPU support. Or, with pip, in a virtual environment,
+install [PyTorch](https://pytorch.org/get-started/locally/) first, then:
 
 ```bash
 pip install eyetek

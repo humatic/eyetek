@@ -1,0 +1,99 @@
+name: PyPI
+
+# Builds the Python packages and, on a release tag (v*), publishes them to
+# PyPI with trusted publishing (no API token). On pull requests into main
+# (the release pull request), and by hand (Actions > PyPI > Run workflow),
+# it only builds and checks them.
+#
+# Each package publishes from its own GitHub environment, which PyPI's
+# trusted publisher for that project names: PyPI won't register one
+# publisher for several new projects. eyetek-app isn't published: the
+# installers bundle it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false  # never stop a publish halfway
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags are needed for the version
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: webui/.nvmrc
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - run: just webui-setup
+      - run: just build
+      - name: Check the wheel includes the web UI
+        run: unzip -l dist/eyetek-[0-9]*.whl | grep -q 'eyetek/webui/index.html'
+      - name: Check the version matches the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          bad=0
+          for f in dist/*; do
+            case "$f" in
+              *-"$version"-*.whl|*-"$version".tar.gz) ;;
+              *) echo "::error::$f isn't version $version"; bad=1 ;;
+            esac
+          done
+          exit $bad
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish ${{ matrix.package }}
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # files: the distributions' file names start with this
+          - {package: eyetek, files: "eyetek-[0-9]", environment: pypi-eyetek}
+          - {package: eyetek-client, files: eyetek_client-, environment: pypi-eyetek-client}
+          - {package: eyetek-mouse, files: eyetek_mouse-, environment: pypi-eyetek-mouse}
+          - {package: eyetek-demo, files: eyetek_demo-, environment: pypi-eyetek-demo}
+    environment:
+      name: ${{ matrix.environment }}
+      url: https://pypi.org/project/${{ matrix.package }}/
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Pick this package's files
+        run: |
+          mkdir out
+          mv dist/${{ matrix.files }}* out/
+          ls out
+          [ "$(ls out | wc -l)" -eq 2 ]  # a wheel and a source distribution
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: out/
+          skip-existing: true  # a re-run after a partial upload

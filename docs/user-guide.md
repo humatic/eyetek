@@ -46,6 +46,13 @@ isn't sent anywhere.
 
 ## Start Eyetek
 
+**With the desktop app**, start Eyetek from your applications. It puts
+an icon in the system tray (the menu bar on macOS), starts Eyetek and
+Eyetek Mouse, and opens the web app. **Open Eyetek** in the icon's menu
+opens it again, and **Quit** stops everything.
+
+**From the command line**, run:
+
 ```bash
 eyetek serve --open
 ```
@@ -105,8 +112,8 @@ app calls it the *cursor*. Apps often draw it as one.)
       right, forward (up) or back (down), and the farther you lean from how
       you usually sit, the faster it moves. Small leans, within a few
       degrees, don't move it. It needs no calibration, and it learns your
-      resting posture as you go: a lean held for about half a minute
-      becomes the new rest.
+      resting posture as you go: a lean held for a while becomes the new
+      rest.
 - **Steadiness**: damps cursor movements smaller than this many
   centimeters on the screen, such as jitter; larger ones pass through
   unchanged. Higher holds the cursor stiller, but makes small, deliberate
@@ -121,8 +128,8 @@ app calls it the *cursor*. Apps often draw it as one.)
   in its own section): lean to move the cursor onto the exact spot when
   the head and eyes put it a little off. Your head and eyes move the
   cursor as before; leaning past the dead zone shifts it from where they
-  put it, the farther you lean the more, up to 6 cm at the default
-  sensitivity (and in proportion to it). Sit back up and it's where your
+  put it, the farther you lean the more, up to a limit the sensitivity
+  sets. Sit back up and it's where your
   head and eyes put it again, so hold the lean while you click. Leaning
   moves your head too, which moves the cursor as well: lean until it's on
   the spot.
@@ -284,15 +291,14 @@ gestures you want first, then train once.
 Eyetek Mouse moves your computer's mouse pointer where you point, and
 clicks when you make a gesture. It's a desktop app that comes with
 Eyetek, and runs while `eyetek serve` does. You set it up on the web
-app's [Mouse page](#the-mouse-page). It's new and experimental: so far,
-it has only been tried on Linux with X11.
+app's [Mouse page](#the-mouse-page). It's experimental: see [Status and
+roadmap](status.md) for where it's been tried.
 
 ### Start Eyetek Mouse
 
 1. **Get Eyetek ready**: [calibrate tracking](#calibrate-tracking), and
-   [record and train](#gestures) the gestures you want to click with. To
-   start with, Pucker left-clicks, Smile double-clicks, Blink either
-   right-clicks and Brows up pauses; the **Mouse** page changes that.
+   [record and train](#gestures) the gestures you want to click with
+   (see [the Mouse page](#the-mouse-page) for which ones do what).
 2. **Check your setup**, with `eyetek serve` running:
 
     ```bash
@@ -333,21 +339,18 @@ A semi-transparent circle follows where you point, with a small crosshair
 at its center. It goes on past the edges of the monitor you calibrated on,
 onto your other monitors, as your display settings arrange them (at the
 calibrated monitor's pixel density, so it's most accurate when they're
-alike). With **Mouse → Clicking → Pointer follows** set to
-*Always*, the pointer follows the circle; with *On clicks*, it only moves
-to click. In the Body tracking mode, leaning moves the circle like a
+alike). The system's pointer follows it, or only moves to click
+(**Pointer follows**, on the Mouse page). In the Body tracking mode, leaning moves the circle like a
 joystick.
 
 - **Click**: make the left-click gesture. The click lands where you
   pointed just before the gesture began, since making a face moves your
   head a little.
 - **Drag**: hold the left-click gesture for about a second while you
-  look away from where it went down (by the circle's radius, and at
-  least 5 mm), then look where to drop. The button stays down while the
-  gesture lasts, and what you drag follows the circle. Eyetek notices a
-  gesture's end about half a second late, so the drop goes back to where
-  the circle was then: where you looked when you ended the gesture. A
-  shorter gesture is a click, wherever you look as it ends.
+  look away from where it went down, then look where to drop. The button
+  stays down while the gesture lasts, and what you drag follows the
+  circle. It drops where you looked as you ended the gesture. A shorter
+  gesture is a click.
 - **Double click**: two left clicks where you point.
 - **Right click** and **middle click** work like the left click, and hold
   too.
@@ -372,7 +375,7 @@ needn't be exact:
   clicks there. Look before you click: a gesture made the instant the zoom
   appears is ignored, as your eyes hadn't reached it yet. Any click gesture works in the zoom (a double click, a
   right click). The pause gesture closes it, as does pointing outside it
-  or leaving it for 10 seconds.
+  for a while.
 - **Anywhere else**: on the crosshair.
 
 The controls come from the system's accessibility tree, which apps keep
@@ -398,7 +401,7 @@ see **Clicking** on [the Mouse page](#the-mouse-page).
 While your face is lost, while Eyetek Mouse is paused, and while tracking
 is off or Eyetek can't be reached, it lets go of any button held, and
 gestures don't click. When you resume, or your face is found again,
-gestures wait a moment (0.3 seconds) before they click again.
+gestures wait a moment before they click again.
 
 Settings you change on the Mouse page apply right away, while Eyetek
 Mouse runs.
@@ -408,7 +411,7 @@ Mouse runs.
 With **Dwell click** on (on the Mouse page, under **Dwell clicking**),
 holding the circle still also clicks, for when gestures are tiring, or
 aren't trained yet. A ring around the circle fills while it stays still;
-when it's full (after 0.8 seconds, to start with), it clicks where the
+when it's full, it clicks where the
 circle was, on the likeliest control there, as a gesture would. To click
 again, move the circle at least its own width away first: one look, one
 click. A gesture's click counts too, so holding still after one doesn't
@@ -431,15 +434,15 @@ left clicks there.
 
 ### Pause, the menu, and quitting
 
-- **Pause**: make the pause gesture (Brows up, to start with). The circle
+- **Pause**: make the pause gesture. The circle
   dims, and a badge says how to resume. Make the gesture again to resume.
 - **The menu**: hold the pause gesture for a second. Four big tiles
   appear: **Resume**, **Settings** (opens the Mouse page), **Calibrate**
   (opens a new calibration in the web app, and pauses) and **Quit**. Look
-  at a tile for 1.5 seconds, until it fills, or look at it and make the
+  at a tile until it fills, or look at it and make the
   left-click gesture. The pause gesture closes the menu.
-- **Take over with a real mouse**: moving it pauses Eyetek Mouse for 3
-  seconds ("Paused while you use the mouse"), so that you or a helper can
+- **Take over with a real mouse**: moving it pauses Eyetek Mouse for a
+  few seconds ("Paused while you use the mouse"), so that you or a helper can
   use it. Under Wayland, Eyetek Mouse can't tell, so pause it first.
 - **The tray icon**, where your desktop has a tray, has **Pause** (or
   **Resume**), **Open the menu**, **Settings** and **Quit**. GNOME shows
@@ -456,15 +459,15 @@ left clicks there.
 | Linux, X11 | XTest | AT-SPI | None (the desktop's accessibility for browsers) | Yes, with a compositing manager |
 | Linux, Wayland | `/dev/uinput` | Nothing: clicks land on the crosshair | Permission to write `/dev/uinput` | No: notifications say what it would |
 
-Linux with X11 has been tried, and GNOME under Wayland in part (the menu
-and the notifications); Windows and macOS are untested. `eyetek mouse doctor` says what's missing on yours.
+`eyetek mouse doctor` says what's missing on yours.
 
 - **Windows**: the windows of programs running as administrator ignore
   Eyetek Mouse, unless it runs as administrator too. The circle is left
   out of screen captures (from Windows 10 version 2004), so that it's not
   in the zoom's picture: it doesn't show in screen recordings or shared
   screens either.
-- **macOS**: the app that runs Eyetek Mouse, such as Terminal, needs the
+- **macOS**: the app that runs Eyetek Mouse (Eyetek, with the desktop
+  app; else the terminal it's started from, such as Terminal) needs the
   Accessibility permission, in System Settings > Privacy & Security >
   Accessibility. `eyetek mouse doctor` asks for it. Start Eyetek Mouse
   again after allowing it. To find controls in the screen's pixels where
@@ -505,8 +508,9 @@ there can't tell where their controls are, nor the screen be grabbed.
 
 ### Start Eyetek Mouse at login
 
-Eyetek Mouse has to run in your desktop session, where it can reach the
-screen. Start it with your desktop's own startup applications (an
+With the desktop app, its **Start at login** starts Eyetek Mouse too.
+Otherwise, Eyetek Mouse has to run in your desktop session, where it can
+reach the screen. Start it with your desktop's own startup applications (an
 autostart entry that runs `eyetek mouse`), not as a service like the one
 for `eyetek serve` in [Start Eyetek at login](#start-eyetek-at-login). It
 connects once Eyetek is up.
@@ -524,17 +528,8 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
   action, *Blink left* and *Blink right* can't have another. At the top
   of the card, the page says when gestures are off, or a gesture you've
   chosen isn't trained or reported, with a button to turn them on,
-  report them, or go and record them.
-    - **Left click**, **Right click** and **Middle click** hold the
-      button down while the gesture lasts: a short gesture clicks, a long
-      one drags.
-    - **Double click**: two left clicks where you point.
-    - **Scroll**: while the gesture lasts, looking above or below where it
-      started scrolls up or down.
-    - **Pause**: stops the mouse from moving and clicking until you make
-      the gesture again. Held, it opens the mouse's menu.
-    - **Settings**: opens this page in your browser. The mouse's menu
-      offers it too.
+  report them, or go and record them. The actions are those in [Point
+  and click](#point-and-click), and [Pause](#pause-the-menu-and-quitting).
 - **Cursor**: the circle the mouse draws where you point, with a preview:
   its **Diameter** on the screen, in millimeters (a click lands within
   it), its **Opacity** and **Color**, and whether a **Crosshair** marks
@@ -543,17 +538,14 @@ The **Mouse** page in the web app holds Eyetek Mouse's settings.
     - **Pointer follows**: *Always* keeps the system's pointer on the
       circle, so hovering works; *On clicks* moves it only when a click
       fires, so looking around doesn't open menus.
-    - **Click lands**: *On the likeliest control* near where you pointed
-      (see [Where a click lands](#where-a-click-lands)), or *On the
-      crosshair*, the circle's center, whatever is there.
-    - **Zoom**: whether a click first magnifies what's around the
-      circle, for you to point at what you want and click again:
-      *Never*, *When unsure* (when two controls are about as near) or
-      *Always*. **Magnification** sets how much.
+    - **Click lands**: *On the likeliest control* (see [Where a click
+      lands](#where-a-click-lands)), or *On the crosshair*.
+    - **Zoom**: *Never*, *When unsure* or *Always*, and its
+      **Magnification**.
     - **Lost after**: without a position for this long, the circle shows
       that your face is lost, and clicks are ignored.
 - **Dwell clicking**: **Dwell click** turns it on, **Hold still for**
-  sets how long the circle stays still to click (0.3 to 3 seconds), and
+  sets how long the circle stays still to click, and
   **Toolbar** shows or hides its toolbar of click types. See [Dwell
   clicking](#dwell-clicking).
 - **Screen**: the **Monitor** your tracking was calibrated on, by name
@@ -611,7 +603,7 @@ many recordings, which note them, or note them as unknown.
   brightness. Then select **Measure** and hold the chessboard up to the
   camera, whole and flat, at different angles and distances, holding it
   fairly still at each: views of a board on the move don't count. Once
-  Eyetek has 15 different views, it fits the angles, leaving out corners
+  Eyetek has enough different views, it fits the angles, leaving out corners
   (and views) that fit badly. Save the result if
   the fit error is small (under a pixel). Or enter the angles from the
   camera's specifications. Measuring pauses tracking until it's done.
@@ -639,8 +631,14 @@ More in [Troubleshooting](troubleshooting.md).
 
 ## Start Eyetek at login
 
-Eyetek doesn't install itself as a service. To run it whenever you log
-in, use your system's own tools. Combine this with **System → Start
+**With the desktop app**, turn on **Start at login** in its icon's menu.
+Eyetek and Eyetek Mouse then start whenever you log in, without opening
+the browser. On macOS, it first asks to move the app to Applications if
+it isn't there.
+
+**Installed from PyPI or from source**, Eyetek doesn't install itself as
+a service. To run it whenever you log in, use your system's own tools.
+Combine this with **System → Start
 tracking with the server**, or add `--start` to the command, to start
 tracking too.
 
@@ -677,11 +675,11 @@ shows whether it runs, and `journalctl --user -u eyetek` shows its log.
 
 ### macOS and Windows
 
-Not documented yet. A LaunchAgent (macOS) or a Task Scheduler task
-(Windows) that runs `eyetek serve` at login should work, but hasn't been
-tested.
+Use the desktop app's **Start at login**. Without the app, a
+LaunchAgent (macOS) or a Task Scheduler task (Windows) that runs
+`eyetek serve` at login should work, but isn't documented here yet.
 
-<!-- Add tested macOS and Windows steps here. -->
+<!-- Add tested macOS and Windows steps for PyPI installs here. -->
 
 
 ## Set it up for someone else
@@ -744,13 +742,11 @@ remove recordings, delete them from the data folder's `calib/` and
 
 The web app is built to be easy to see and use:
 
-- Buttons and other controls are at least 44 pixels tall, and the base
-  text size is 17 pixels.
+- Large controls and text.
 - It follows your system's light or dark setting.
 - Every control has a label for screen readers, and works with the
   keyboard.
-- It's tested in Chrome. Calibration and the tests use fullscreen.
-- It's in English only, for now.
+- Calibration and the tests use fullscreen.
 
 If something gets in your way, please [open an
 issue](https://github.com/humatic/eyetek/issues), or write to

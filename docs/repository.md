@@ -3,7 +3,8 @@
 How the repository is organized, how its packages are built and versioned,
 and what CI checks. For releases and the GitHub repository's settings,
 see
-[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
+[MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md);
+for the checks before a release, [Release QA](release-qa.md).
 
 - [Layout](#layout)
 - [Packages](#packages)
@@ -70,7 +71,8 @@ The repository builds five Python packages, which share a version:
   `packages/eyetek-mouse/tests`, which pytest runs with the others.
 - **`eyetek-app`**: the desktop app (`eyetek-app`), a tray icon that runs
   the server and Eyetek Mouse as child processes, for installers to
-  start. It depends on both, so on Python 3.12 or newer. Its tests are in
+  start, and isn't published to PyPI. It depends on both, so on Python
+  3.12 or newer. Its tests are in
   `packages/eyetek-app/tests`; their files' names mustn't repeat the
   mouse's (`test_app.py`), as neither folder is a Python package.
 
@@ -121,7 +123,12 @@ All five packages take their version from git tags, with
   working tree has uncommitted changes.
 
 Builds therefore need the git history with its tags (`fetch-depth: 0` in
-CI). How releases are tagged is in
+CI). A clone missing the newer tags would quietly build an old version, so
+`just build` and `just check` first run `scripts/check_version.py`: it
+fetches the tags from `origin` (only warning if it can't), then fails if
+the newest tag is behind the latest release in `CHANGELOG.md`. While a
+release is being prepared, its changelog heading comes before its tag, so
+the previous release's tag also passes. How releases are tagged is in
 [MAINTAINING.md](https://github.com/humatic/eyetek/blob/main/MAINTAINING.md).
 
 The HTTP API has a version of its own, separate from the packages': it's
@@ -170,11 +177,13 @@ GitHub Actions runs these workflows (`.github/workflows/`):
 - **CI** (`ci.yml`), on pushes to `main` and `dev`, and on pull requests:
   linting, the web app's checks and build, the site's build, the tests,
   the generated-code check, and the distributions' build, on Linux.
-- **Platforms** (`platforms.yml`), on pull requests into `main`, weekly,
-  and by hand: the tests on every supported Python version, and on macOS
-  and Windows.
-- **Installers** (`installers.yml`), on `v*` tags and by hand: the
-  desktop installers.
+- **Platforms** (`platforms.yml`), by hand: the tests on every supported
+  Python version, and on macOS and Windows.
+- **Installers** (`installers.yml`), by hand and on release tags: the
+  desktop installers, which a tag publishes as its GitHub release.
+- **PyPI** (`pypi.yml`), on release tags: publishes `eyetek`,
+  `eyetek-client`, `eyetek-mouse` and `eyetek-demo` to PyPI. On pull
+  requests into `main`, and by hand, it only builds them.
 - **Site** (`site.yml`), by hand: deploys the website.
 
 

@@ -45,7 +45,7 @@ page. Changes there apply while the mouse runs.
 circle and logs the clicks without moving the pointer or clicking, to try
 your gestures safely.
 
-Eyetek Mouse is alpha software, like Eyetek: see [Status and
+Eyetek Mouse is beta software, like Eyetek: see [Status and
 roadmap](https://github.com/humatic/eyetek/blob/main/docs/status.md). It
 needs the same version of Eyetek.
 

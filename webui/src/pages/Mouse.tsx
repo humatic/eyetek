@@ -62,7 +62,7 @@ export function MousePage() {
     <>
       <PageHeader
         title="Mouse"
-        description="Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with gestures. Start it on the computer whose pointer it moves: eyetek mouse."
+        description="Settings for Eyetek Mouse, the desktop app that moves the pointer where you point and clicks with gestures. Turn Eyetek Mouse on or off from the tray icon. Without the Eyetek app, start it on the computer whose pointer it moves: eyetek mouse."
         actions={
           <Button
             variant="outline"

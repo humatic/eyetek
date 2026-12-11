@@ -21,7 +21,8 @@ import sys
 
 NAME = "Eyetek"
 APP_ID = "com.humaticlabs.eyetek"  # the LaunchAgent's label
-# Velopack's pack id (vpk --packId): its AppImage has <id>.desktop at the top
+# Velopack's pack id on Linux (vpk --packId; installers/build.py): its
+# AppImage has <id>.desktop at the top
 PACK_ID = "eyetek"
 LOGIN_ARGS = ["--login"]
 LAUNCHER_ENV = "EYETEK_LAUNCHER"
