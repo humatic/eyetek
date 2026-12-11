@@ -13,7 +13,7 @@
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/index.md">Documentation</a> ·
-  <a href="https://share.humaticlabs.com/site/videos/eyetek-keyboard-typing-1280x780.webm">Watch a demo</a>
+  <a href="https://share.humaticlabs.com/site/videos/eyetek-intro-1080p.mp4">Video intro</a>
 </p>
 
 <p align="center">
